@@ -1,4 +1,14 @@
 module,address,level1,level2,level3,level4,name,note
+zam_serv.dll,0x418995e8,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
+zam_serv.dll,0x41899abc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zam_serv.dll,0x41899b40,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
+zam_serv.dll,0x4189a090,Services,Media,Marshal,,Req18_VP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req18_VP
+zam_serv.dll,0x4189a134,Services,Media,Marshal,,Req1c_VVP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req1c_VVP
+zam_serv.dll,0x4189a1dc,Services,Media,Marshal,,Req14_VV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_VV
+zam_serv.dll,0x4189a330,Services,Media,Marshal,,Req20_VVVP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VVVP
+zam_serv.dll,0x4189a3e0,Services,Media,Marshal,,Req18_VVV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req18_VVV
+zam_serv.dll,0x4189a52c,Services,Media,Marshal,,Req10_V,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_V
+zam_serv.dll,0x4189a5bc,Services,Media,Marshal,,Req14_P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_P
 zam_serv.dll,0x4189aa34,Services,AudioManager,Ioctl,,Dispatch204,pass 2: ZAM_IOControl code 0x204
 zam_serv.dll,0x4189ec68,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
 zam_serv.dll,0x4189ed54,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath

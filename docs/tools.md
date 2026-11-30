@@ -29,6 +29,9 @@ from `zq show` substitutes them as well.
 | 9 | `zq twins` | Identical functions across modules (same fingerprint). `--suggest` spreads a name only when every module has exactly one copy and the copies agree on system calls and strings. |
 | 10 | `zq name` / `adopt` / `status` | Add a validated name; move suggestions into `names/<module>.csv` (duplicate paths get `_2`, ...); see coverage per module and the unnamed frontier per cut-line integration. |
 
+Also `zq cases <dispatcher>`: a switch's case → adapter(ctx, handler) table, which
+`tools/zme_commands.py` uses to write `docs/zme-commands.md`.
+
 Supporting files: `tools/comkb.py` (COM knowledge base, from the installed SDK headers),
 `tools/suggest.ps1` with `ZuneSuggestNames.java` (debug-string names), and
 `ZuneApplyNames.java` (applies the CSVs in Ghidra).
@@ -38,10 +41,10 @@ Supporting files: `tools/comkb.py` (COM knowledge base, from the installed SDK h
 | Level 1 | Covers |
 |---|---|
 | `UI` | XUI classes and scenes: `UI::<ClassName>::<Method>`; shared code goes under the base class or `UI::Shared` |
-| `Library` | the music library database (`zunedb.dat`) |
+| `Library` | the music library on top of the database engine: zmedia_serv's global database for `zunedb.dat` |
 | `Media` | playback: queue, DirectShow graph, filters |
 | `Services` | service plumbing: `Services::<Service>::Ioctl::Dispatch<code>` |
-| `Platform` | wrappers over Windows CE: paths, registry, files, threads |
+| `Platform` | wrappers over Windows CE (paths, registry, files, threads) and shared engines linked into several modules (`Platform::Database`: the store engine behind zunedb.dat and zconfig_serv's store) |
 | `Runtime` | C runtime and compiler support: `Runtime::Crt::*`, `Runtime::Security::*` |
 
 ## Known limits

@@ -1,4 +1,6 @@
 module,address,level1,level2,level3,level4,name,note
+xuidll.dll,0x41804d10,UI,Shared,,,DestroyInstance,[twins] twin of gemstone!UI::Shared::DestroyInstance
+xuidll.dll,0x418058e4,UI,Shared,,,SharedSlot_0002aca0,[twins] twin of gemstone!UI::Shared::SharedSlot_0002aca0
 xuidll.dll,0x41863c6c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 xuidll.dll,0x41863d98,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 xuidll.dll,0x41863ee8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie

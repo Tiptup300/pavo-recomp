@@ -1,4 +1,10 @@
 module,address,level1,level2,level3,level4,name,note
+zcontent_serv.dll,0x418d536c,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
+zcontent_serv.dll,0x418d53fc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zcontent_serv.dll,0x418d5480,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
+zcontent_serv.dll,0x418d54d8,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
+zcontent_serv.dll,0x418d5c18,Services,Media,Marshal,,Req1c_VVVV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req1c_VVVV
+zcontent_serv.dll,0x418d5d68,Services,Media,Marshal,,Req14_VV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_VV
 zcontent_serv.dll,0x418d63b8,Services,Content,Ioctl,,Dispatch206,pass 2: ZCN_IOControl code 0x206
 zcontent_serv.dll,0x418d6588,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zcontent_serv.dll,0x418d66b4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit

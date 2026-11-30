@@ -1,4 +1,12 @@
 module,address,level1,level2,level3,level4,name,note
+zhud_serv.dll,0x419b56f4,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
+zhud_serv.dll,0x419b6044,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zhud_serv.dll,0x419b60c8,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
+zhud_serv.dll,0x419b6120,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
+zhud_serv.dll,0x419b61b8,Services,Media,Marshal,,Req10_V,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_V
+zhud_serv.dll,0x419b62b4,Services,Media,Marshal,,Req14_P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_P
+zhud_serv.dll,0x419b65fc,Services,Media,Marshal,,Req14_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_NoArgs
+zhud_serv.dll,0x419b6824,Services,Media,Marshal,,Req20_VW10P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VW10P
 zhud_serv.dll,0x419b68d8,Services,Hud,Ioctl,,Dispatch208,pass 2: ZHD_IOControl code 0x208
 zhud_serv.dll,0x419b9808,UI,ZuneBatteryIcon,,,Unregister,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar"
 zhud_serv.dll,0x419b9814,UI,ZunePlayIcon,,,Unregister,"[vtables] XUI class ZunePlayIcon, base XuiControl"
@@ -181,6 +189,7 @@ zhud_serv.dll,0x419d16cc,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_se
 zhud_serv.dll,0x419d18c4,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
 zhud_serv.dll,0x419d2a30,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
 zhud_serv.dll,0x419d4ef0,UI,ZuneBatteryIcon,,,Constructor,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar (called from CreateInstance)"
+zhud_serv.dll,0x419d5280,UI,ZuneBatteryIcon,,,Virtual01,[twins] twin of gemstone!UI::ZuneBatteryIcon::Virtual01
 zhud_serv.dll,0x419d5348,UI,ZunePlayIcon,,,Constructor,"[vtables] XUI class ZunePlayIcon, base XuiControl (called from CreateInstance)"
 zhud_serv.dll,0x419d5650,UI,ZunePlayIcon,,,Virtual01,"[vtables] XUI class ZunePlayIcon, base XuiControl, vtable 0x419b4c48 slot 1"
 zhud_serv.dll,0x419d5740,UI,ZuneWifiIcon,,,Constructor,"[vtables] XUI class ZuneWifiIcon, base XuiControl (called from CreateInstance)"

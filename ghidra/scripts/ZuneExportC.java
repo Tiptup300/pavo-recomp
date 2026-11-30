@@ -53,7 +53,10 @@ public class ZuneExportC extends GhidraScript {
         count.forEach((k, v) -> { if (v > 1) flat.remove(k); });
     }
 
+    private static final Pattern LIBRARY = Pattern.compile("\\b[A-Za-z0-9_]+\\.(?:DLL|dll|EXE|exe)::");
+
     private String flatten(String c) {
+        c = LIBRARY.matcher(c).replaceAll("");   // COREDLL.DLL::CreateFileW -> CreateFileW
         Matcher q = QUALIFIED.matcher(c);
         c = q.replaceAll(m -> Matcher.quoteReplacement(m.group(1).replace("::", "__")));
         if (flat.isEmpty()) return c;
@@ -72,7 +75,11 @@ public class ZuneExportC extends GhidraScript {
 
         buildFlatNames();
         DecompInterface ifc = new DecompInterface();
-        ifc.setOptions(new DecompileOptions());
+        // Print every name fully qualified (Ghidra's default prints names relative to the
+        // current function's namespace, which would flatten to partial A__B names).
+        DecompileOptions opts = new DecompileOptions();
+        opts.setNamespaceStrategy(DecompileOptions.NamespaceStrategy.All);
+        ifc.setOptions(opts);
         ifc.openProgram(currentProgram);
 
         int ok = 0, failed = 0;

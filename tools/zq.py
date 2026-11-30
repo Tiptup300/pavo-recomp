@@ -18,6 +18,7 @@ Function references: "zmedia_serv!0x41a35d84", "zmedia_serv!FUN_41a35d84",
   zq vtables  [module] [--suggest]   function-pointer tables and XUI classes
   zq twins    [--suggest]            identical functions across modules, name propagation
   zq name     <fn> <L1/../Name> [note]   add or replace a names/<module>.csv row (validated)
+  zq cases    <fn>                   dispatcher switch: case -> adapter(ctx, handler) table
   zq adopt    <module> [--tag T]     move suggested rows into names/<module>.csv
   zq status   [--frontier N]         naming coverage and the unnamed cut-line frontier
 """
@@ -807,6 +808,64 @@ def cmd_name(w, args):
     print(f"{short(k[0])}!0x{k[1]:08x} -> {args.path}  (names/{k[0]}.csv; run tools/rename.ps1 to re-export)")
 
 
+def switch_cases(w, key):
+    """[(case value, adapter key or None, handler key or None)] for a dispatcher whose switch
+    cases call adapter(ctx, handler); follows "pcVar = handler; goto LAB_x" shortcuts.
+    Function tokens may be FUN_xxxxxxxx or flattened names (A__B__C)."""
+    m = key[0]
+    text = w.ctext(m).get(key[1], "")
+    index = {}
+    for (mm, a), f in w.funcs.items():
+        if mm == m:
+            index[f["n"].replace("::", "__")] = a
+    for a, path in w.overlay.get(m, {}).items():
+        index[path.replace("::", "__")] = a
+
+    def k(tok):
+        if not tok:
+            return None
+        tok = tok.removeprefix("thunk_")
+        if re.fullmatch(r"FUN_[0-9a-f]{8}", tok):
+            return (m, int(tok[4:], 16))
+        return (m, index[tok]) if tok in index else None
+    labels = {mt.group(1): mt.end() for mt in re.finditer(r"^(LAB_[0-9a-f]{8}):", text, re.M)}
+    cases = list(re.finditer(r"^\s*case (0x[0-9a-f]+|\d+):", text, re.M))
+    fn = r"([A-Za-z_]\w*)"
+    out = []
+    for i, cm in enumerate(cases):
+        end = cases[i + 1].start() if i + 1 < len(cases) else len(text)
+        body = text[cm.end():end]
+        adapter = handler = None
+        call = re.search(fn + r"\(\(int \*\)&local_\w+,\s*" + fn + r"(?:\s*,[^()]*)?\)", body)
+        if call and not call.group(2).startswith("pcVar"):
+            adapter, handler = call.group(1), call.group(2)
+        else:
+            pm = re.search(r"pcVar\d+ = " + fn + ";", body)
+            gm = re.search(r"goto (LAB_[0-9a-f]{8});", body)
+            handler = pm.group(1) if pm else None
+            seg = body if not gm else text[labels.get(gm.group(1), 0):]
+            am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+\)", seg)
+            if not am and pm and not gm:
+                # "pcVar = handler; break;": the adapter call follows the switch
+                tail_start = cases[-1].end() if cases else 0
+                am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+\)", text[tail_start:])
+            adapter = am.group(1) if am else None
+        out.append((int(cm.group(1), 0), k(adapter), k(handler)))
+    return out
+
+
+def cmd_cases(w, args):
+    key = w.resolve(args.fn)
+    rows = switch_cases(w, key)
+    for val, ad, hd in rows:
+        callees = ""
+        if hd:
+            cs = [t for t, _ in w.callees(hd)]
+            callees = ", ".join(sorted({(w.name(t) if isinstance(t, tuple) else t.split("::")[-1]) for t in cs}))
+        print(f"  0x{val:02x}  adapter={w.name(ad) if ad else '?':28} handler={w.name(hd) if hd else '?':28} -> {callees[:110]}")
+    print(f"{len(rows)} cases")
+
+
 def cmd_adopt(w, args):
     """Move rows from names/<module>.suggested.csv into names/<module>.csv. Duplicate paths
     get _2, _3, ...; addresses that already have a name are left alone."""
@@ -930,6 +989,8 @@ def main():
     p.add_argument("fn")
     p.add_argument("path")
     p.add_argument("note", nargs="?")
+    p = sp.add_parser("cases")
+    p.add_argument("fn")
     p = sp.add_parser("adopt")
     p.add_argument("module")
     p.add_argument("--tag", help="only rows whose note has [tag]")
@@ -942,7 +1003,7 @@ def main():
      "link": lambda: cmd_link(w, args), "ioctl": lambda: cmd_ioctl(w, args), "com": lambda: cmd_com(w, args),
      "vtables": lambda: cmd_vtables(w, args), "twins": lambda: cmd_twins(w, args),
      "name": lambda: cmd_name(w, args), "status": lambda: cmd_status(w, args),
-     "adopt": lambda: cmd_adopt(w, args)}[args.cmd]()
+     "adopt": lambda: cmd_adopt(w, args), "cases": lambda: cmd_cases(w, args)}[args.cmd]()
 
 
 if __name__ == "__main__":

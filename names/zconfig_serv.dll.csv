@@ -1,4 +1,12 @@
 module,address,level1,level2,level3,level4,name,note
+zconfig_serv.dll,0x418f21fc,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
+zconfig_serv.dll,0x418f2290,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zconfig_serv.dll,0x418f2314,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
+zconfig_serv.dll,0x418f25ac,Services,Media,Marshal,,Req10_0,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_0
+zconfig_serv.dll,0x418f263c,Services,Media,Marshal,,Req14_P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_P
+zconfig_serv.dll,0x418f26d8,Services,Media,Marshal,,Req18_VVV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req18_VVV
+zconfig_serv.dll,0x418f2774,Services,Media,Marshal,,Req10_V,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_V
+zconfig_serv.dll,0x418f2804,Services,Media,Marshal,,Req20_VVVP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VVVP
 zconfig_serv.dll,0x418f28ac,Services,Config,Ioctl,,Dispatch202,pass 2: ZCO_IOControl code 0x202
 zconfig_serv.dll,0x418f2eec,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 zconfig_serv.dll,0x418f3260,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
@@ -6,4 +14,4 @@ zconfig_serv.dll,0x418f3988,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d
 zconfig_serv.dll,0x418f3ab4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zconfig_serv.dll,0x418f3c04,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 zconfig_serv.dll,0x418f3cb8,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
-zconfig_serv.dll,0x418f5078,Library,Database,,,Open,[twins] twin of zmedia_serv!Library::Database::Open
+zconfig_serv.dll,0x418f5078,Platform,Database,,,Open,pass 2: twin of zmedia_serv Platform::Database::Open (shared database engine)

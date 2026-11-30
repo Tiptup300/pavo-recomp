@@ -1,10 +1,48 @@
 module,address,level1,level2,level3,level4,name,note
+zmedia_serv.dll,0x41a17940,Services,Media,Marshal,CallerBuffer,Close,"pass 2: CeFreeAsynchronousBuffer if async, then CeCloseCallerBuffer"
+zmedia_serv.dll,0x41a17bd4,Services,Media,Marshal,CallerBuffer,Open,"pass 2: CeOpenCallerBuffer, then CeAllocAsynchronousBuffer when asked"
+zmedia_serv.dll,0x41a18274,Services,Media,Marshal,,Req10_0,"pass 2: adapter: request size 0x10; handler args 0 (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19968,Services,Media,Marshal,,Req14_VV,"pass 2: adapter: request size 0x14; handler args VV (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19ac8,Services,Media,Marshal,,Req18_VVV,"pass 2: adapter: request size 0x18; handler args VVV (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19b64,Services,Media,Marshal,,Req20_VVVP,"pass 2: adapter: request size 0x20; handler args VVVP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19c14,Services,Media,Marshal,,Req18_VP,"pass 2: adapter: request size 0x18; handler args VP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19cb8,Services,Media,Marshal,,Req814_VP,"pass 2: adapter: request size 0x814; handler args VP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19d64,Services,Media,Marshal,,Req24_VP,"pass 2: adapter: request size 0x24; handler args VP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19e08,Services,Media,Marshal,,Req28_VPPP,"pass 2: adapter: request size 0x28; handler args VPPP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19ed8,Services,Media,Marshal,,Req94_VP,"pass 2: adapter: request size 0x94; handler args VP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a19f7c,Services,Media,Marshal,,Req2bc_VP,"pass 2: adapter: request size 0x2bc; handler args VP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1a020,Services,Media,Marshal,,Req1c_VVVV,"pass 2: adapter: request size 0x1c; handler args VVVV (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
 zmedia_serv.dll,0x41a1a0b8,Services,Media,Ioctl,,Dispatch201,pass 2: ZME_IOControl code 0x201 (service id 0x201)
+zmedia_serv.dll,0x41a1a940,Services,Media,Marshal,,Reqc_NoArgs,"pass 2: adapter: request size 0xc; handler args none (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1a9c4,Services,Media,Marshal,,CheckCallerPointer,"pass 2: returns ptr if the caller is trusted (__GetUserKData(0xc)) or ptr..ptr+len is within 0x10000-0x6fffffff, else 0"
+zmedia_serv.dll,0x41a1aa24,Services,Media,Marshal,,Req10_V,"pass 2: adapter: request size 0x10; handler args V (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1ab88,Services,Media,Marshal,,Req28_PV,"pass 2: adapter: request size 0x28; handler args PV (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1ac2c,Services,Media,Marshal,,Req1c_P,"pass 2: adapter: request size 0x1c; handler args P (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1acc8,Services,Media,Marshal,,Req28_VVP,"pass 2: adapter: request size 0x28; handler args VVP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1ad70,Services,Media,Marshal,,Req24_VVVVVV,"pass 2: adapter: request size 0x24; handler args VVVVVV (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1ae28,Services,Media,Marshal,,Req20_VVP,"pass 2: adapter: request size 0x20; handler args VVP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1aed0,Services,Media,Marshal,,Req1c_VVP,"pass 2: adapter: request size 0x1c; handler args VVP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1af78,Services,Media,Marshal,,Req14_P,"pass 2: adapter: request size 0x14; handler args P (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1b014,Services,Media,Marshal,,Req30_VVPP,"pass 2: adapter: request size 0x30; handler args VVPP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1b0d4,Services,Media,Marshal,,Req20_VPP,"pass 2: adapter: request size 0x20; handler args VPP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1b188,Services,Media,Marshal,,Req24_VVPP,"pass 2: adapter: request size 0x24; handler args VVPP (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
+zmedia_serv.dll,0x41a1b810,Services,Media,Marshal,,UnpackWideSpan,"pass 2: {ptr, count} field: CheckCallerPointer(ptr, count*2), then wraps it (FUN_41a1b2e8)"
+zmedia_serv.dll,0x41a1b91c,Services,Media,Marshal,,UnpackWideSpanAt10,pass 2: UnpackWideSpan(request + 0x10)
+zmedia_serv.dll,0x41a1b97c,Services,Media,Marshal,,UnpackWideSpanAt14,pass 2: UnpackWideSpan(request + 0x14)
+zmedia_serv.dll,0x41a1b99c,Services,Media,Marshal,,Req1c_VVW14,"pass 2: adapter: request size 0x1c; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1ba48,Services,Media,Marshal,,Req28_VW10S18P,"pass 2: adapter: request size 0x28; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1bb1c,Services,Media,Marshal,,Req20_VW10S18,"pass 2: adapter: request size 0x20; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1bbdc,Services,Media,Marshal,,Req14_NoArgs,pass 2: adapter: request size 0x14; unpacks the byte span at +0xc (FUN_41a1b94c) but calls the handler with no args; result to *out
+zmedia_serv.dll,0x41a1bc78,Services,Media,Marshal,,Req24_VVS14P,"pass 2: adapter: request size 0x24; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1bd38,Services,Media,Marshal,,Req1c_VVS14,"pass 2: adapter: request size 0x1c; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1bde4,Services,Media,Marshal,,Req20_VW10P,"pass 2: adapter: request size 0x20; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
+zmedia_serv.dll,0x41a1bea0,Services,Media,Marshal,,Req24_VVW14P,"pass 2: adapter: request size 0x24; args: V value, P optional inline pointer, W<off> wide span unpacked from that request offset, S<off> byte span unpacked from that offset (wrapper type not identified); result to *out"
 zmedia_serv.dll,0x41a1bf58,Services,Media,Ioctl,,Dispatch200,pass 2: ZME_IOControl code 0x200 (service id 0x200)
 zmedia_serv.dll,0x41a20174,Library,Database,,,SetCacheBuffer,"pass 2: (db, 4 MB buffer, size)"
 zmedia_serv.dll,0x41a21578,Library,Database,,,Constructor,pass 2: called on the new 0x378-byte object in CreateGlobal
+zmedia_serv.dll,0x41a21c7c,Library,Database,,,CheckReady,"pass 2: 0x803a0000 if no database object, 0x803a0003 if not open (+0x2c), else 0"
 zmedia_serv.dll,0x41a21cb8,Library,Database,,,CreateGlobal,"pass 2: creates the 0x378-byte global DB object, opens zunedb.dat, 4 MB cache"
-zmedia_serv.dll,0x41a242cc,Library,Database,,,Open,"pass 2: (db, path of zunedb.dat)"
+zmedia_serv.dll,0x41a242cc,Platform,Database,,,Open,"pass 2: (db, path); shared database engine: identical copy in zconfig_serv opens zconfig.dat-style stores, here zunedb.dat"
 zmedia_serv.dll,0x41a2ef70,Platform,Paths,,,Combine,pass 2: StringCch copy/cat of dir + file
 zmedia_serv.dll,0x41a2f044,Platform,Paths,,,GetKnownPath,"pass 2: switch on path id: 1 OsPartition, 2 DataPartition (registry), 3 zunedb.dat, 4 Content, 5 AlbumArt..."
 zmedia_serv.dll,0x41a2f23c,Platform,Paths,,,GetKnownFilePath,pass 2: GetKnownPath(id) + Combine(file)
