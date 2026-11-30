@@ -1,26 +1,17 @@
 #!/usr/bin/env bash
-# Commit this project to the "zune-decomp" branch of the shared C:\repos\projects repo
-# without touching the shared checkout or index (other sessions work in it on main).
-# Uses a private index file and commit plumbing; .gitignore keeps Microsoft-derived
-# files (firmware/, extracted/, decomp/, third_party/, ghidra/project/) out.
-#   tools/commit.sh "message"     (message body read from stdin if "-")
+# Commit every change in this project's own repo (zune-decomp/.git, nested inside the
+# shared C:\repos\projects folder). .gitignore keeps Microsoft-derived files out:
+# firmware/, extracted/, decomp/, third_party/, ghidra/project/, ghidra/logs/.
+#   tools/commit.sh "message"      ("-" reads the message from stdin)
 set -euo pipefail
-here="$(cd "$(dirname "$0")/.." && pwd)"
-top="$(git -C "$here" rev-parse --show-toplevel)"
-rel="$(realpath --relative-to="$top" "$here")"
-branch=zune-decomp
-cd "$top"
-export GIT_INDEX_FILE="$(git rev-parse --git-dir)/index-$branch"
-parent="$(git rev-parse -q --verify "refs/heads/$branch" || git rev-parse main)"
-old="$(git rev-parse -q --verify "refs/heads/$branch" || true)"
-git read-tree "$parent"
-git -c core.safecrlf=false add -A -- "$rel" 2>/dev/null
-tree="$(git write-tree)"
-if [ "$tree" = "$(git rev-parse "$parent^{tree}")" ]; then
+cd "$(dirname "$0")/.."
+[ "$(git rev-parse --show-toplevel)" = "$(pwd -W 2>/dev/null || pwd)" ] || {
+  echo "not the zune-decomp repo root" >&2; exit 1; }
+git -c core.safecrlf=false add -A 2>/dev/null
+if git diff --cached --quiet; then
   echo "nothing to commit"; exit 0
 fi
 msg="$1"; [ "$msg" = "-" ] && msg="$(cat)"
-commit="$(printf '%s\n' "$msg" | git commit-tree "$tree" -p "$parent")"
-git update-ref "refs/heads/$branch" "$commit" ${old:+"$old"}
-git --no-pager log --oneline -1 "$branch"
-git --no-pager diff --stat "$parent" "$commit" | tail -1
+git commit -q -F - <<<"$msg"
+git --no-pager log --oneline -1
+git --no-pager diff --stat HEAD~1 HEAD | tail -1

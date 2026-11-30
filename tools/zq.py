@@ -857,6 +857,20 @@ def cmd_status(w, args):
         tn += n
         print(f"{short(m):16} {len(ks):9} {n:6} {100 * n / max(1, len(ks)):5.1f}")
     print(f"{'total':16} {tot:9} {tn:6} {100 * tn / max(1, tot):5.1f}")
+    # Per integration category: functions that call that category's system functions
+    # directly, and how many of them are named.
+    per = defaultdict(lambda: [0, 0])
+    for k, f in w.funcs.items():
+        if f["ext"] or f["thunk"]:
+            continue
+        cats = {cat_of[c.split("::")[-1]] for c in f["calls"]
+                if c.startswith("ext:") and c.split("::")[-1] in cat_of}
+        for cat in cats:
+            per[cat][0] += 1
+            per[cat][1] += w.is_named(k)
+    print(f"\n{'category (functions calling it directly)':44} {'functions':>9} {'named':>6} {'%':>5}")
+    for cat, (n, named) in sorted(per.items(), key=lambda x: -x[1][0]):
+        print(f"{cat:44} {n:9} {named:6} {100 * named / max(1, n):5.1f}")
     if args.frontier:
         front = defaultdict(list)
         for k, f in w.funcs.items():
