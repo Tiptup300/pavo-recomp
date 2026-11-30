@@ -1,0 +1,5 @@
+module,address,level1,level2,level3,level4,name,note
+xuidll.dll,0x41863c6c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+xuidll.dll,0x41863d98,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+xuidll.dll,0x41863ee8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+xuidll.dll,0x41863f9c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit

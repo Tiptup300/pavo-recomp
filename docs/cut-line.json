@@ -1,0 +1,3573 @@
+{
+ "strings, locale and text": [
+  {
+   "dll": "coredll.dll",
+   "name": "CharLowerBuffW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CharLowerW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CharUpperBuffW",
+   "users": [
+    "xuidll.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CharUpperW",
+   "users": [
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CompareStringW",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FoldStringW",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetCPInfo",
+   "users": [
+    "xmllite.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetDateFormatW",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetKeyboardLayout",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetLocaleInfoW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetNumberFormatW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetStringTypeW",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetUserDefaultLCID",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LoadStringW",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MultiByteToWideChar",
+   "users": [
+    "xmllite.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetUserDefaultLCID",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCatExW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCatW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCopyA",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCopyExW",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCopyNExW",
+   "users": [
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCopyNW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchCopyW",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchLengthA",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchLengthW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchPrintfA",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StringCchPrintfW",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WideCharToMultiByte",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_itow_s",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_ltow_s",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_snwprintf_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_vsnwprintf_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_wcsicmp",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_wcslwr_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_wcsnicmp",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_wtol",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "iswctype",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "printf",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "qsort",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "swscanf",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "swscanf_s",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "towlower",
+   "users": [
+    "xuidll.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "towupper",
+   "users": [
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "vswprintf_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcscat_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcschr",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcscmp",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcscpy_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcslen",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcsncmp",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcsncpy_s",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcsnlen",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcspbrk",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcsrchr",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcsstr",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcstod",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcstol",
+   "users": [
+    "xuidll.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "wcstoul",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "graphics: OpenGL ES 2.0": [
+  {
+   "dll": "compclient.dll",
+   "name": "glAttachShader",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glBindAttribLocation",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glBindFramebuffer",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glBindTexture",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glBlendColor",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glBlendFunc",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glCheckFramebufferStatus",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glClear",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glClearColor",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glColorMask",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glCreateProgram",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glCreateShader",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDeleteFramebuffers",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDeleteProgram",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDeleteShader",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDeleteTextures",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDepthMask",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDepthRangef",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDisable",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDisableVertexAttribArray",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDrawArrays",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glDrawElements",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glEnable",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glEnableVertexAttribArray",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glFinish",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glFramebufferTexture2D",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glGenFramebuffers",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glGenTextures",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glGetProgramiv",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glGetUniformLocation",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glLinkProgram",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glPixelStorei",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glReadPixels",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glScissor",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glShaderBinary",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glStencilMask",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glTexImage2D",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glTexParameteri",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glTexSubImage2D",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform1fv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform1i",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform1iv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform2f",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform2fv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform3fv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform4f",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniform4fv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUniformMatrix4fv",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glUseProgram",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glVertexAttribPointer",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "glViewport",
+   "users": [
+    "zd3d.dll"
+   ]
+  }
+ ],
+ "windows and messages (GWES)": [
+  {
+   "dll": "coredll.dll",
+   "name": "ChangeDisplaySettingsEx",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateWindowExW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DefWindowProcW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DestroyWindow",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DispatchMessageW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "EnumWindows",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "EqualRect",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FormatMessageW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetClientRect",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetDC",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetMessageW",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetSystemMetrics",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetWindowLongW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetWindowTextWDirect",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "IsRectEmpty",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "PeekMessageW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "PostMessageW",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegisterClassW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ReleaseDC",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RequestDeviceNotifications",
+   "users": [
+    "zconfig_serv.dll",
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RequestPowerNotifications",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SendInput",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SendMessageW",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetRect",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetWindowLongW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetWindowPos",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StopDeviceNotifications",
+   "users": [
+    "zconfig_serv.dll",
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "StopPowerNotifications",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SystemParametersInfoW",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "TranslateMessage",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "UnregisterClassW",
+   "users": [
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "math and C runtime": [
+  {
+   "dll": "coredll.dll",
+   "name": "??_U@YAPAXI@Z",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "??_V@YAXPAX@Z",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_XcptFilter",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__C_specific_handler",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__i64tod",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__report_gsfailure",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__rt_sdiv",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__rt_sdiv64by64",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__rt_srsh",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__rt_udiv",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__rt_udiv64by64",
+   "users": [
+    "gemstone.exe",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__security_gen_cookie2",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__u64tod",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_finite",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_msize",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "_purecall",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "acos",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "atan2",
+   "users": [
+    "xuidll.dll",
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ceil",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "cos",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "fabs",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "fabsf",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "floor",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "fmodf",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "log",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "modf",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "pow",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "rand",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "sin",
+   "users": [
+    "zd3d.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "sqrtf",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "srand",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "threads and sync": [
+  {
+   "dll": "coredll.dll",
+   "name": "CeSetThreadPriority",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateEventW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateMutexW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateSemaphoreW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateThread",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeleteCriticalSection",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "EnterCriticalSection",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "EventModify",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetLastError",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "InitializeCriticalSection",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "InterlockedCompareExchange",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "InterlockedDecrement",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zd3d.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "InterlockedExchange",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "InterlockedIncrement",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zd3d.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LeaveCriticalSection",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MsgWaitForMultipleObjectsEx",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "OpenEventW",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "PostThreadMessageW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ReleaseMutex",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetLastError",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetThreadPriority",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "Sleep",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "TlsCall",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "TlsGetValue",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "TlsSetValue",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WaitForAPIReady",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WaitForMultipleObjects",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WaitForSingleObject",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "files and storage": [
+  {
+   "dll": "coredll.dll",
+   "name": "CopyFileW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateDirectoryW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateFileW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeleteFileW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindClose",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindFirstFileW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindNextFileW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FlushFileBuffers",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetDiskFreeSpaceExW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetFileAttributesExW",
+   "users": [
+    "xuidll.dll",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetFileAttributesW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetFileSize",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetTempFileNameW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MoveFileW",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ReadFile",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RemoveDirectoryW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetEndOfFile",
+   "users": [
+    "gemstone.exe",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetFileAttributesW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetFilePointer",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "UnmapViewOfFile",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WriteFile",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "fatutil.dll",
+   "name": "FormatVolumeEx",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "wininet.dll",
+   "name": "FindCloseUrlCache",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wininet.dll",
+   "name": "FindFirstUrlCacheEntryW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wininet.dll",
+   "name": "FindNextUrlCacheEntryW",
+   "users": [
+    "gemstone.exe"
+   ]
+  }
+ ],
+ "memory": [
+  {
+   "dll": "coredll.dll",
+   "name": "??2@YAPAXI@Z",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "??3@YAXPAX@Z",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateFileMappingW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapAlloc",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapCreate",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapDestroy",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapFree",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapReAlloc",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "HeapSize",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LocalAlloc",
+   "users": [
+    "gemstone.exe",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LocalFree",
+   "users": [
+    "gemstone.exe",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MapViewOfFile",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "free",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "malloc",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "memcmp",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "memcpy",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "memmove",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "memset",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "realloc",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "2D GDI": [
+  {
+   "dll": "coredll.dll",
+   "name": "BitBlt",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateCompatibleBitmap",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateCompatibleDC",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateDIBSection",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateFontIndirectW",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeleteDC",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeleteObject",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ExtTextOutW",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetCharABCWidths",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetObjectW",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetStockObject",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetTextMetricsW",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LoadBitmapW",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SelectObject",
+   "users": [
+    "xuidll.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetBkMode",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetTextColor",
+   "users": [
+    "xuidll.dll"
+   ]
+  }
+ ],
+ "time": [
+  {
+   "dll": "coredll.dll",
+   "name": "CompareFileTime",
+   "users": [
+    "gemstone.exe",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FileTimeToSystemTime",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetFileTime",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetLocalTime",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetSystemTime",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetTickCount",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetTimeFormatW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "KillTimer",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "QueryPerformanceCounter",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "QueryPerformanceFrequency",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SendMessageTimeout",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetTimer",
+   "users": [
+    "zam_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SystemTimeToFileTime",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "graphics: EGL": [
+  {
+   "dll": "compclient.dll",
+   "name": "eglBindAPI",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglChooseConfig",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglCreateContext",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglCreateWindowSurface",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglDestroyContext",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglDestroySurface",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglGetDisplay",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglGetError",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglInitialize",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglMakeCurrent",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglReleaseThread",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglSwapBuffers",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "eglTerminate",
+   "users": [
+    "zd3d.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "modules and processes": [
+  {
+   "dll": "coredll.dll",
+   "name": "CreateProcessW",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DisableThreadLibraryCalls",
+   "users": [
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FreeLibrary",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetCallerProcess",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetCallerVMProcessId",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetModuleFileNameW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetModuleHandleW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetProcAddressW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetProcessHeap",
+   "users": [
+    "xmllite.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "IsProcessorFeaturePresent",
+   "users": [
+    "xmllite.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "LoadLibraryW",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "TerminateProcess",
+   "users": [
+    "gemstone.exe",
+    "xmllite.dll",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zd3d.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "audio": [
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_GetVolume",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_SetVolume",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutBreakLoop",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutClose",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutGetVolume",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutOpen",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutPrepareHeader",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutReset",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutSetVolume",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutUnprepareHeader",
+   "users": [
+    "xuidll.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "waveOutWrite",
+   "users": [
+    "xuidll.dll"
+   ]
+  }
+ ],
+ "storage partitions": [
+  {
+   "dll": "coredll.dll",
+   "name": "DismountPartition",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DismountStore",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindClosePartition",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindCloseStore",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindFirstPartition",
+   "users": [
+    "gemstone.exe",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindFirstStore",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindNextPartition",
+   "users": [
+    "gemstone.exe",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "FindNextStore",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MountPartition",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "OpenPartition",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "OpenStore",
+   "users": [
+    "gemstone.exe",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "caller buffers (IPC marshalling)": [
+  {
+   "dll": "coredll.dll",
+   "name": "CeAllocAsynchronousBuffer",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CeCloseCallerBuffer",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CeFreeAsynchronousBuffer",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CeOpenCallerBuffer",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CloseHandle",
+   "users": [
+    "gemstone.exe",
+    "xuidll.dll",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DuplicateHandle",
+   "users": [
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "KernelIoControl",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SignalStarted",
+   "users": [
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "__GetUserKData",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "crypto and hashing": [
+  {
+   "dll": "coredll.dll",
+   "name": "A_SHAFinal",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "A_SHAInit",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "A_SHAUpdate",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CryptAcquireContextW",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CryptGenRandom",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CryptReleaseContext",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MD5Final",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MD5Init",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "MD5Update",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  }
+ ],
+ "registry": [
+  {
+   "dll": "coredll.dll",
+   "name": "RegCloseKey",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegCreateKeyExW",
+   "users": [
+    "gemstone.exe",
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegDeleteKeyW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegEnumKeyExW",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegEnumValueW",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegOpenKeyExW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegQueryValueExW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "RegSetValueExW",
+   "users": [
+    "gemstone.exe",
+    "zcontent_serv.dll"
+   ]
+  }
+ ],
+ "DRM": [
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_MGR_DeleteLicensesByKID",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_MGR_FreePlayOPL",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_MGR_HandleLevelCallback",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_MGR_ParsePlayOPL",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_Mgr_Create",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_Mgr_Delete",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_Mgr_Initialize",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "wmdrm.dll",
+   "name": "CeDRM_Mgr_SetV2Header",
+   "users": [
+    "gemstone.exe"
+   ]
+  }
+ ],
+ "message queues (IPC)": [
+  {
+   "dll": "coredll.dll",
+   "name": "CloseMsgQueue",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "CreateMsgQueue",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetMsgQueueInfo",
+   "users": [
+    "zconfig_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "OpenMsgQueue",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ReadMsgQueue",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "WriteMsgQueue",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "COM": [
+  {
+   "dll": "ole32.dll",
+   "name": "CLSIDFromString",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "ole32.dll",
+   "name": "CoCreateInstance",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "ole32.dll",
+   "name": "CoInitializeEx",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "ole32.dll",
+   "name": "CoUninitialize",
+   "users": [
+    "gemstone.exe",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "oleaut32.dll",
+   "name": "SysAllocString",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "oleaut32.dll",
+   "name": "SysFreeString",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "graphics: compositor windows": [
+  {
+   "dll": "compclient.dll",
+   "name": "?CompDisplay_Show@@YAJH@Z",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "?CompWindow_AlphaBlend@@YAJPAUHWND__@@H@Z",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "?CompWindow_ChangeZOrder@@YAJPAUHWND__@@H@Z",
+   "users": [
+    "zam_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "?CompWindow_Close@@YAJPAUHWND__@@@Z",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "?CompWindow_Hide@@YAJPAUHWND__@@@Z",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "compclient.dll",
+   "name": "?CompWindow_Show@@YAJPAUHWND__@@@Z",
+   "users": [
+    "zam_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ ],
+ "power and battery": [
+  {
+   "dll": "coredll.dll",
+   "name": "GetSystemPowerState",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetSystemPowerStatusEx2",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "ReleasePowerRequirement",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetPowerRequirement",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "SetSystemPowerState",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zhud_serv.dll"
+   ]
+  }
+ ],
+ "device and service I/O": [
+  {
+   "dll": "coredll.dll",
+   "name": "ActivateDeviceEx",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeactivateDevice",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "DeviceIoControl",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zconfig_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetDeviceInformationByDeviceHandle",
+   "users": [
+    "zcontent_serv.dll"
+   ]
+  },
+  {
+   "dll": "coredll.dll",
+   "name": "GetDevicePower",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  }
+ ],
+ "accessories": [
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_BeginFwUpdate",
+   "users": [
+    "gemstone.exe"
+   ]
+  },
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_GetDeviceState",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  },
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_GetType",
+   "users": [
+    "zam_serv.dll"
+   ]
+  },
+  {
+   "dll": "acsapi.dll",
+   "name": "Acsapi_IsConnected",
+   "users": [
+    "zam_serv.dll"
+   ]
+  }
+ ],
+ "debug and logging": [
+  {
+   "dll": "coredll.dll",
+   "name": "NKDbgPrintfW",
+   "users": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll"
+   ]
+  }
+ ],
+ "network and HTTP": [
+  {
+   "dll": "wininet.dll",
+   "name": "DeleteUrlCacheEntryW",
+   "users": [
+    "gemstone.exe"
+   ]
+  }
+ ],
+ "DirectX Media Objects": [
+  {
+   "dll": "msdmo.dll",
+   "name": "DMOGetTypes",
+   "users": [
+    "zmedia_serv.dll"
+   ]
+  }
+ ],
+ "_channels": {
+  "ACL1:": {
+   "owner": "zaccelerometer.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  "BAT1:": {
+   "owner": null,
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll"
+   ]
+  },
+  "CPU1:": {
+   "owner": "zcpu.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  "DSP1:": {
+   "owner": "zdisplay.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  "DWX1:": {
+   "owner": "dwxfer.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  "HDR1:": {
+   "owner": "hdradio.dll",
+   "opened_by": [
+    "zmedia_serv.dll"
+   ]
+  },
+  "KEY1:": {
+   "owner": "keyvault.dll",
+   "opened_by": [
+    "zam_serv.dll",
+    "zcontent_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  "MTP0:": {
+   "owner": "mtpsvc_recovery.dll",
+   "opened_by": [
+    "gemstone.exe"
+   ]
+  },
+  "ZAF1:": {
+   "owner": "zargsflash.dll",
+   "opened_by": [
+    "zconfig_serv.dll"
+   ]
+  },
+  "ZAM0:": {
+   "owner": "zam_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  "ZCN0:": {
+   "owner": "zcontent_serv.dll",
+   "opened_by": [
+    "zam_serv.dll"
+   ]
+  },
+  "ZCO0:": {
+   "owner": "zconfig_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  },
+  "ZCR0:": {
+   "owner": "zcredentials_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  "ZHD0:": {
+   "owner": "zhud_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  "ZME0:": {
+   "owner": "zmedia_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll"
+   ]
+  },
+  "ZNE0:": {
+   "owner": "znet_serv.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll"
+   ]
+  },
+  "ZTP1:": {
+   "owner": "ztouch.dll",
+   "opened_by": [
+    "gemstone.exe",
+    "zam_serv.dll",
+    "zhud_serv.dll",
+    "zmedia_serv.dll",
+    "zsplash.exe"
+   ]
+  }
+ }
+}

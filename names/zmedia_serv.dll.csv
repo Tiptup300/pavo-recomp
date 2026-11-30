@@ -1,0 +1,23 @@
+module,address,level1,level2,level3,level4,name,note
+zmedia_serv.dll,0x41a1a0b8,Services,Media,Ioctl,,Dispatch201,pass 2: ZME_IOControl code 0x201 (service id 0x201)
+zmedia_serv.dll,0x41a1bf58,Services,Media,Ioctl,,Dispatch200,pass 2: ZME_IOControl code 0x200 (service id 0x200)
+zmedia_serv.dll,0x41a20174,Library,Database,,,SetCacheBuffer,"pass 2: (db, 4 MB buffer, size)"
+zmedia_serv.dll,0x41a21578,Library,Database,,,Constructor,pass 2: called on the new 0x378-byte object in CreateGlobal
+zmedia_serv.dll,0x41a21cb8,Library,Database,,,CreateGlobal,"pass 2: creates the 0x378-byte global DB object, opens zunedb.dat, 4 MB cache"
+zmedia_serv.dll,0x41a242cc,Library,Database,,,Open,"pass 2: (db, path of zunedb.dat)"
+zmedia_serv.dll,0x41a2ef70,Platform,Paths,,,Combine,pass 2: StringCch copy/cat of dir + file
+zmedia_serv.dll,0x41a2f044,Platform,Paths,,,GetKnownPath,"pass 2: switch on path id: 1 OsPartition, 2 DataPartition (registry), 3 zunedb.dat, 4 Content, 5 AlbumArt..."
+zmedia_serv.dll,0x41a2f23c,Platform,Paths,,,GetKnownFilePath,pass 2: GetKnownPath(id) + Combine(file)
+zmedia_serv.dll,0x41a2f6b4,Platform,Registry,,,ReadString,pass 2: RegOpenKeyEx + RegQueryValueEx + RegCloseKey
+zmedia_serv.dll,0x41a308c8,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zmedia_serv.dll,0x41a309f4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zmedia_serv.dll,0x41a30b44,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zmedia_serv.dll,0x41a30ba0,Runtime,Security,,,CheckStackCookie,"pass 2: compares with the GS cookie, __report_gsfailure"
+zmedia_serv.dll,0x41a30bf8,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zmedia_serv.dll,0x41a35d84,CMediaQueueBase,,,,Init,pass 1: debug string CMediaQueueBase::Init
+zmedia_serv.dll,0x41a388d8,CMediaQueueBase,,,,CProgressivePlay,pass 1: debug string CMediaQueueBase::CProgressivePlay
+zmedia_serv.dll,0x41a3c5a8,CTrackListQueue,,,,Init,pass 1: debug string CTrackListQueue::Init
+zmedia_serv.dll,0x41a490b0,Media,Playback,DirectShow,,BuildGraph,"pass 2: CoCreateInstance(CLSID_FilgraphManager, IID_IGraphBuilder), 1004 bytes"
+zmedia_serv.dll,0x41a49e64,Media,Playback,DirectShow,,CreateDmoWrapperFilter,"pass 2: CoCreateInstance(CLSID_DMOWrapperFilter, IID_IBaseFilter)"
+zmedia_serv.dll,0x41a4cc6c,Media,Playback,DirectShow,,CreateZuneFilter,"pass 2: CoCreateInstance(badec1c7-f7d7-5b8a-96d9-9ee7f1d747ad, IID_IBaseFilter): Zune-private filter CLSID"
+zmedia_serv.dll,0x41a4d190,Media,Playback,DirectShow,,CreateGraphWithZuneFilter,"pass 2: creates FilgraphManager, adds the filter from CreateZuneFilter"

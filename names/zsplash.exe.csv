@@ -1,0 +1,4 @@
+module,address,level1,level2,level3,level4,name,note
+zsplash.exe,0x00013504,Runtime,Crt,,,OnExit,pass 2: MSVC _onexit: grows the onexit table
+zsplash.exe,0x00013654,Runtime,Crt,,,SecurityInitCookie,pass 2: MSVC __security_init_cookie (twin in every module)
+zsplash.exe,0x00013708,Runtime,Crt,,,DoExit,"pass 2: MSVC doexit: runs the onexit table, then TerminateProcess"

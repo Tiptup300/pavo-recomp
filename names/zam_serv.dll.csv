@@ -1,0 +1,10 @@
+module,address,level1,level2,level3,level4,name,note
+zam_serv.dll,0x4189aa34,Services,AudioManager,Ioctl,,Dispatch204,pass 2: ZAM_IOControl code 0x204
+zam_serv.dll,0x4189ec68,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
+zam_serv.dll,0x4189ed54,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
+zam_serv.dll,0x4189ef4c,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
+zam_serv.dll,0x4189f910,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
+zam_serv.dll,0x418a334c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zam_serv.dll,0x418a3478,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zam_serv.dll,0x418a35c8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zam_serv.dll,0x418a367c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit

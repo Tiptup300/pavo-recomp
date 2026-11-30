@@ -1,0 +1,11 @@
+# Microsoft firmware and anything derived from it stays local (personal use only)
+firmware/
+extracted/
+decomp/
+# Downloaded reference tools
+third_party/
+__pycache__/
+.claude/settings.local.json
+ghidra/project/
+ghidra/logs/
+names/*.suggested.csv
