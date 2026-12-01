@@ -1,4 +1,66 @@
 module,address,level1,level2,level3,level4,name,note
+xmllite.dll,0x417d2424,Runtime,Entry,,,DllMain,"the module's DllMain, called by DllMainCrtStartup with (module, reason)"
+xmllite.dll,0x417d261c,Platform,XmlLite,Reader,,QueryInterface,IXmlReader vtable 0x417d1068 slot 0
+xmllite.dll,0x417d26d0,Platform,XmlLite,Unknown,,AddRef,"IUnknown::AddRef shared by the XmlLite objects' interfaces (reader, writer)"
+xmllite.dll,0x417d26d8,Platform,XmlLite,Reader,,GetBaseUri,IXmlReader vtable 0x417d1068 slot 18
+xmllite.dll,0x417d2740,Platform,XmlLite,Reader,,GetAttributeCount,IXmlReader vtable 0x417d1068 slot 23
+xmllite.dll,0x417d275c,Platform,XmlLite,Reader,,IsEOF,IXmlReader vtable 0x417d1068 slot 25
+xmllite.dll,0x417d2ad0,Platform,XmlLite,Reader,,GetProperty,IXmlReader vtable 0x417d1068 slot 4
+xmllite.dll,0x417d2bcc,Platform,XmlLite,Reader,,GetNodeType,IXmlReader vtable 0x417d1068 slot 7
+xmllite.dll,0x417d2bec,Platform,XmlLite,Reader,,MoveToElement,IXmlReader vtable 0x417d1068 slot 11
+xmllite.dll,0x417d2c80,Platform,XmlLite,Reader,,GetQualifiedName,IXmlReader vtable 0x417d1068 slot 12
+xmllite.dll,0x417d2ce4,Platform,XmlLite,Reader,,GetNamespaceUri,IXmlReader vtable 0x417d1068 slot 13
+xmllite.dll,0x417d2d1c,Platform,XmlLite,Reader,,GetPrefix,IXmlReader vtable 0x417d1068 slot 15
+xmllite.dll,0x417d2d54,Platform,XmlLite,Reader,,IsDefault,IXmlReader vtable 0x417d1068 slot 19
+xmllite.dll,0x417d2d84,Platform,XmlLite,Reader,,IsEmptyElement,IXmlReader vtable 0x417d1068 slot 20
+xmllite.dll,0x417d2db4,Platform,XmlLite,Reader,,GetLinePosition,IXmlReader vtable 0x417d1068 slot 22
+xmllite.dll,0x417d2de4,Platform,XmlLite,Reader,,GetLineNumber,IXmlReader vtable 0x417d1068 slot 21
+xmllite.dll,0x417d2e14,Platform,XmlLite,Reader,,GetDepth,IXmlReader vtable 0x417d1068 slot 24
+xmllite.dll,0x417d303c,Platform,XmlLite,Reader,,Constructor,CreateXmlReader's constructor: installs the IXmlReader vtable at +0xc
+xmllite.dll,0x417d3204,Platform,XmlLite,Reader,,SetProperty,IXmlReader vtable 0x417d1068 slot 5
+xmllite.dll,0x417d36b4,Platform,XmlLite,Reader,,SetInput,IXmlReader vtable 0x417d1068 slot 3
+xmllite.dll,0x417d3730,Platform,XmlLite,Reader,,Read,IXmlReader vtable 0x417d1068 slot 6
+xmllite.dll,0x417d37d4,Platform,XmlLite,Reader,,MoveToFirstAttribute,IXmlReader vtable 0x417d1068 slot 8
+xmllite.dll,0x417d38d0,Platform,XmlLite,Reader,,MoveToNextAttribute,IXmlReader vtable 0x417d1068 slot 9
+xmllite.dll,0x417d3a08,Platform,XmlLite,Reader,,MoveToAttributeByName,IXmlReader vtable 0x417d1068 slot 10
+xmllite.dll,0x417d3ae4,Platform,XmlLite,Reader,,GetLocalName,IXmlReader vtable 0x417d1068 slot 14
+xmllite.dll,0x417d3b80,Platform,XmlLite,Reader,,GetValue,IXmlReader vtable 0x417d1068 slot 16
+xmllite.dll,0x417d3d40,Platform,XmlLite,Reader,,ReadValueChunk,IXmlReader vtable 0x417d1068 slot 17
+xmllite.dll,0x417e9ad4,Platform,XmlLite,Writer,,QueryInterface,IXmlWriter vtable 0x417d1740 slot 0
+xmllite.dll,0x417e9b64,Platform,XmlLite,Unknown,,Release,"IUnknown::Release shared by the XmlLite objects' interfaces (reader, writer)"
+xmllite.dll,0x417e9b6c,Platform,XmlLite,Writer,,GetProperty,IXmlWriter vtable 0x417d1740 slot 4
+xmllite.dll,0x417e9c14,Platform,XmlLite,Writer,,SetProperty,IXmlWriter vtable 0x417d1740 slot 5
+xmllite.dll,0x417e9d70,Platform,XmlLite,Writer,,WriteElementString,IXmlWriter vtable 0x417d1740 slot 13
+xmllite.dll,0x417e9ddc,Platform,XmlLite,Writer,,WriteNode,IXmlWriter vtable 0x417d1740 slot 20
+xmllite.dll,0x417e9ed4,Platform,XmlLite,Writer,,WriteAttributes,IXmlWriter vtable 0x417d1740 slot 6
+xmllite.dll,0x417ea0c8,Platform,XmlLite,Writer,,Flush,IXmlWriter vtable 0x417d1740 slot 31
+xmllite.dll,0x417eb0c8,Platform,XmlLite,Writer,,SetOutput,IXmlWriter vtable 0x417d1740 slot 3
+xmllite.dll,0x417eb864,Platform,XmlLite,Writer,,Constructor,CreateXmlWriter's constructor: installs the IXmlWriter vtable at +0xc
+xmllite.dll,0x417ec010,Platform,XmlLite,Writer,,WriteCData,IXmlWriter vtable 0x417d1740 slot 8
+xmllite.dll,0x417ec088,Platform,XmlLite,Writer,,WriteComment,IXmlWriter vtable 0x417d1740 slot 11
+xmllite.dll,0x417ec0f4,Platform,XmlLite,Writer,,WriteDocType,IXmlWriter vtable 0x417d1740 slot 12
+xmllite.dll,0x417ec374,Platform,XmlLite,Writer,,WriteEndElement,IXmlWriter vtable 0x417d1740 slot 15
+xmllite.dll,0x417ec380,Platform,XmlLite,Writer,,WriteFullEndElement,IXmlWriter vtable 0x417d1740 slot 17
+xmllite.dll,0x417ec38c,Platform,XmlLite,Writer,,WriteEntityRef,IXmlWriter vtable 0x417d1740 slot 16
+xmllite.dll,0x417ec408,Platform,XmlLite,Writer,,WriteName,IXmlWriter vtable 0x417d1740 slot 18
+xmllite.dll,0x417ec468,Platform,XmlLite,Writer,,WriteNmToken,IXmlWriter vtable 0x417d1740 slot 19
+xmllite.dll,0x417ec718,Platform,XmlLite,Writer,,WriteProcessingInstruction,IXmlWriter vtable 0x417d1740 slot 22
+xmllite.dll,0x417ec840,Platform,XmlLite,Writer,,WriteQualifiedName,IXmlWriter vtable 0x417d1740 slot 23
+xmllite.dll,0x417ec958,Platform,XmlLite,Writer,,WriteRaw,IXmlWriter vtable 0x417d1740 slot 24
+xmllite.dll,0x417eca0c,Platform,XmlLite,Writer,,WriteRawChars,IXmlWriter vtable 0x417d1740 slot 25
+xmllite.dll,0x417ecac4,Platform,XmlLite,Writer,,WriteStartDocument,IXmlWriter vtable 0x417d1740 slot 26
+xmllite.dll,0x417ecb64,Platform,XmlLite,Writer,,WriteEndDocument,IXmlWriter vtable 0x417d1740 slot 14
+xmllite.dll,0x417ecba0,Platform,XmlLite,Writer,,WriteString,IXmlWriter vtable 0x417d1740 slot 28
+xmllite.dll,0x417ecc24,Platform,XmlLite,Writer,,WriteChars,IXmlWriter vtable 0x417d1740 slot 10
+xmllite.dll,0x417ecca4,Platform,XmlLite,Writer,,WriteCharEntity,IXmlWriter vtable 0x417d1740 slot 9
+xmllite.dll,0x417ecdbc,Platform,XmlLite,Writer,,WriteSurrogateCharEntity,IXmlWriter vtable 0x417d1740 slot 29
+xmllite.dll,0x417ecea8,Platform,XmlLite,Writer,,WriteWhitespace,IXmlWriter vtable 0x417d1740 slot 30
+xmllite.dll,0x417ed348,Platform,XmlLite,Writer,,WriteNodeShallow,IXmlWriter vtable 0x417d1740 slot 21
+xmllite.dll,0x417ed928,Platform,XmlLite,Writer,,WriteAttributeString,IXmlWriter vtable 0x417d1740 slot 7
+xmllite.dll,0x417edff4,Platform,XmlLite,Writer,,WriteStartElement,IXmlWriter vtable 0x417d1740 slot 27
 xmllite.dll,0x417f34f4,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 xmllite.dll,0x417f3680,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 xmllite.dll,0x417f3734,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+xmllite.dll,0x417f37fc,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+xmllite.dll,0x417f3818,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+xmllite.dll,0x417f384c,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit

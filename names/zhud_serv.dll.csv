@@ -1,4 +1,5 @@
 module,address,level1,level2,level3,level4,name,note
+zhud_serv.dll,0x419b5450,Runtime,Entry,,,DllMain,"the module's DllMain, called by DllMainCrtStartup with (module, reason)"
 zhud_serv.dll,0x419b56f4,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zhud_serv.dll,0x419b6044,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
 zhud_serv.dll,0x419b60c8,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
@@ -202,5 +203,9 @@ zhud_serv.dll,0x419d7094,UI,ZuneContextMenu,,,Virtual01,"[vtables] XUI class Zun
 zhud_serv.dll,0x419d7200,UI,ZuneContextMenu,,,DeleteThis,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 3"
 zhud_serv.dll,0x419d7ea0,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zhud_serv.dll,0x419d7fcc,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zhud_serv.dll,0x419d809c,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zhud_serv.dll,0x419d811c,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 zhud_serv.dll,0x419d81d0,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zhud_serv.dll,0x419d8298,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+zhud_serv.dll,0x419d82b4,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+zhud_serv.dll,0x419d82e8,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit

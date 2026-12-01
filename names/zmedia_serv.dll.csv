@@ -1,4 +1,5 @@
 module,address,level1,level2,level3,level4,name,note
+zmedia_serv.dll,0x41a17740,Runtime,Entry,,,DllMain,"the module's DllMain, called by DllMainCrtStartup; disables thread notifications and keeps the module handle"
 zmedia_serv.dll,0x41a17940,Services,Media,Marshal,CallerBuffer,Close,"pass 2: CeFreeAsynchronousBuffer if async, then CeCloseCallerBuffer"
 zmedia_serv.dll,0x41a17bd4,Services,Media,Marshal,CallerBuffer,Open,"pass 2: CeOpenCallerBuffer, then CeAllocAsynchronousBuffer when asked"
 zmedia_serv.dll,0x41a18274,Services,Media,Marshal,,Req10_0,"pass 2: adapter: request size 0x10; handler args 0 (V value, P optional inline pointer, B mapped caller buffer, 0 constant); result to *out"
@@ -49,9 +50,13 @@ zmedia_serv.dll,0x41a2f23c,Platform,Paths,,,GetKnownFilePath,pass 2: GetKnownPat
 zmedia_serv.dll,0x41a2f6b4,Platform,Registry,,,ReadString,pass 2: RegOpenKeyEx + RegQueryValueEx + RegCloseKey
 zmedia_serv.dll,0x41a308c8,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zmedia_serv.dll,0x41a309f4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zmedia_serv.dll,0x41a30ac4,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zmedia_serv.dll,0x41a30b44,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 zmedia_serv.dll,0x41a30ba0,Runtime,Security,,,CheckStackCookie,"pass 2: compares with the GS cookie, __report_gsfailure"
 zmedia_serv.dll,0x41a30bf8,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zmedia_serv.dll,0x41a30cc0,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+zmedia_serv.dll,0x41a30cdc,Runtime,Crt,,,InitTerm,"calls every non-null function pointer in [begin, end)"
+zmedia_serv.dll,0x41a30d10,Runtime,Crt,,,CInit,runs the C and C++ initializer tables through InitTerm
 zmedia_serv.dll,0x41a35d84,CMediaQueueBase,,,,Init,pass 1: debug string CMediaQueueBase::Init
 zmedia_serv.dll,0x41a388d8,CMediaQueueBase,,,,CProgressivePlay,pass 1: debug string CMediaQueueBase::CProgressivePlay
 zmedia_serv.dll,0x41a3c5a8,CTrackListQueue,,,,Init,pass 1: debug string CTrackListQueue::Init
@@ -59,3 +64,5 @@ zmedia_serv.dll,0x41a490b0,Media,Playback,DirectShow,,BuildGraph,"pass 2: CoCrea
 zmedia_serv.dll,0x41a49e64,Media,Playback,DirectShow,,CreateDmoWrapperFilter,"pass 2: CoCreateInstance(CLSID_DMOWrapperFilter, IID_IBaseFilter)"
 zmedia_serv.dll,0x41a4cc6c,Media,Playback,DirectShow,,CreateZuneFilter,"pass 2: CoCreateInstance(badec1c7-f7d7-5b8a-96d9-9ee7f1d747ad, IID_IBaseFilter): Zune-private filter CLSID"
 zmedia_serv.dll,0x41a4d190,Media,Playback,DirectShow,,CreateGraphWithZuneFilter,"pass 2: creates FilgraphManager, adds the filter from CreateZuneFilter"
+zmedia_serv.dll,0x41a527f8,Runtime,Entry,,,ModuleHandle,module handle saved by DllMain
+zmedia_serv.dll,0x41a53e70,Runtime,Crt,,,RawDllMain,optional hook DllMainCrtStartup calls around DllMain

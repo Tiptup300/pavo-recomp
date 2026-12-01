@@ -1,4 +1,11 @@
 module,address,level1,level2,level3,level4,name,note
+zsplash.exe,0x00012a60,Runtime,Entry,,,WinMain,"the program's WinMain (instance, previous instance, command line)"
+zsplash.exe,0x00013458,Runtime,Crt,,,WinMainCrtStartup,"runs C initializers, calls WinMain with the startup arguments, then exit and process exit"
 zsplash.exe,0x00013504,Runtime,Crt,,,OnExit,pass 2: MSVC _onexit: grows the onexit table
+zsplash.exe,0x000135d4,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zsplash.exe,0x00013654,Runtime,Crt,,,SecurityInitCookie,pass 2: MSVC __security_init_cookie (twin in every module)
 zsplash.exe,0x00013708,Runtime,Crt,,,DoExit,"pass 2: MSVC doexit: runs the onexit table, then TerminateProcess"
+zsplash.exe,0x000137d0,Runtime,Crt,,,Exit,"DoExit(code, 0, 0): the C exit()"
+zsplash.exe,0x000137e8,Runtime,Crt,,,ExitProcess,[twins] twin of gemstone!Runtime::Crt::ExitProcess
+zsplash.exe,0x00013828,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+zsplash.exe,0x0001385c,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit

@@ -1,4 +1,5 @@
 module,address,level1,level2,level3,level4,name,note
+gemstone.exe,0x0001c4d4,Runtime,Entry,,,Main,"the program's main, called by MainCrtStartup; its result is the exit code"
 gemstone.exe,0x0002a5cc,UI,GemAcsFWScene,,,Unregister,"[vtables] XUI class GemAcsFWScene, base GemBaseScene"
 gemstone.exe,0x0002a5d8,UI,GemBackgroundScene,,,Unregister,"[vtables] XUI class GemBackgroundScene, base XuiScene"
 gemstone.exe,0x0002a5e4,UI,GemCartConfirmScene,,,Unregister,"[vtables] XUI class GemCartConfirmScene, base GemBaseScene"
@@ -499,9 +500,18 @@ gemstone.exe,0x00070cc8,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Pla
 gemstone.exe,0x00070db4,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 gemstone.exe,0x00070fac,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
 gemstone.exe,0x0007b784,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
+gemstone.exe,0x00084718,Runtime,Crt,,,FreeArgv,atexit handler that frees the argv block
+gemstone.exe,0x00084814,Runtime,Crt,,,ParseCommandLine,module path + command line -> argc and a malloc'd argv block
+gemstone.exe,0x000849d8,Runtime,Crt,,,MainCrtStartup,"process startup: saves the module handle, builds argc/argv from the module path and command line, runs C initializers, calls the program's main, then exit and process exit"
 gemstone.exe,0x00084b48,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+gemstone.exe,0x00084ba4,Runtime,Security,,,CheckStackCookie,"compares a frame's cookie with the module cookie, __report_gsfailure on mismatch"
 gemstone.exe,0x00084bfc,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+gemstone.exe,0x00084ccc,Runtime,Crt,,,AtExit,"OnExit(fn) mapped to 0 / -1, the C atexit()"
 gemstone.exe,0x00084cec,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+gemstone.exe,0x00084db4,Runtime,Crt,,,Exit,"DoExit(code, 0, 0): the C exit()"
+gemstone.exe,0x00084dcc,Runtime,Crt,,,ExitProcess,"runs the terminator table, then TerminateProcess(current process, code)"
+gemstone.exe,0x00084e0c,Runtime,Crt,,,InitTerm,"calls every non-null function pointer in [begin, end)"
+gemstone.exe,0x00084e40,Runtime,Crt,,,CInit,runs the C and C++ initializer tables through InitTerm
 gemstone.exe,0x0008586c,UI,GemAlertNotify,,,Constructor,"[vtables] XUI class GemAlertNotify, base XuiElement (called from CreateInstance)"
 gemstone.exe,0x00085898,UI,GemAlertNotify,,,Virtual01,"[vtables] XUI class GemAlertNotify, base XuiElement, vtable 0x0001bf14 slot 1"
 gemstone.exe,0x00085ac4,UI,GemArtCache,,,Constructor,"[vtables] XUI class GemArtCache, base XuiElement (called from CreateInstance)"
@@ -525,3 +535,7 @@ gemstone.exe,0x00087208,UI,GemTimeline,,,Constructor,"[vtables] XUI class GemTim
 gemstone.exe,0x0008747c,UI,GemTimeline,,,Virtual01,"[vtables] XUI class GemTimeline, base XuiProgressBar, vtable 0x0001c020 slot 1"
 gemstone.exe,0x000874e4,UI,GemZoomTouch,,,Constructor,"[vtables] XUI class GemZoomTouch, base XuiTouch (called from CreateInstance)"
 gemstone.exe,0x00087e9c,UI,GemZoomTouch,,,Virtual01,"[vtables] XUI class GemZoomTouch, base XuiTouch, vtable 0x0001c100 slot 1"
+gemstone.exe,0x00097124,Runtime,Security,,,Cookie,the module's stack cookie
+gemstone.exe,0x0009746c,Runtime,Crt,,,Argv,argument vector from ParseCommandLine (freed by FreeArgv)
+gemstone.exe,0x00097470,Runtime,Crt,,,Argc,argument count from ParseCommandLine
+gemstone.exe,0x00097474,Runtime,Entry,,,ModuleHandle,module handle saved by MainCrtStartup

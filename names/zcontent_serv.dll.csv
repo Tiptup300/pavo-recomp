@@ -1,4 +1,5 @@
 module,address,level1,level2,level3,level4,name,note
+zcontent_serv.dll,0x418d51f8,Runtime,Entry,,,DllMain,[twins] twin of zmedia_serv!Runtime::Entry::DllMain
 zcontent_serv.dll,0x418d536c,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zcontent_serv.dll,0x418d53fc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
 zcontent_serv.dll,0x418d5480,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
@@ -8,5 +9,9 @@ zcontent_serv.dll,0x418d5d68,Services,Media,Marshal,,Req14_VV,[twins] twin of zm
 zcontent_serv.dll,0x418d63b8,Services,Content,Ioctl,,Dispatch206,pass 2: ZCN_IOControl code 0x206
 zcontent_serv.dll,0x418d6588,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zcontent_serv.dll,0x418d66b4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zcontent_serv.dll,0x418d6784,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zcontent_serv.dll,0x418d67a4,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zcontent_serv.dll,0x418d686c,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+zcontent_serv.dll,0x418d6888,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+zcontent_serv.dll,0x418d68bc,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit
 zcontent_serv.dll,0x418d68f0,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie

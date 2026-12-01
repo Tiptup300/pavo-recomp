@@ -769,8 +769,11 @@ def cmd_vtables(w, args):
                 sugg[m].append((a, ["UI", name], role, note))
             ci = slots.get("CreateInstance")
             if ci:
+                # the constructor is CreateInstance's own callee: not an export (XuiAlloc)
+                # and not a utility called from all over
                 ctor = [t for t, kd in w.callees((m, ci)) if isinstance(t, tuple) and t[0] == m
-                        and not w.name(t).startswith("operator")]
+                        and not w.name(t).startswith("operator") and w.funcs[t]["src"] != "IMPORTED"
+                        and len(w.callers(t, refs=False)) <= 5]
                 if ctor:
                     sugg[m].append((ctor[0][1], ["UI", name], "Constructor", note + " (called from CreateInstance)"))
                     for t in g["tables"]:
@@ -806,10 +809,20 @@ def cmd_vtables(w, args):
                     merged.append(rs[0])
                     continue
                 common = {bases.get(o, "") for o in owners}
-                owner = common.pop() if len(common) == 1 and "" not in common else "Shared"
+                base = common.pop() if len(common) == 1 and "" not in common else ""
                 roles = sorted({r[2] for r in rs})
-                merged.append((a, ["UI", owner], roles[0] if len(roles) == 1 else f"SharedSlot_{a:08x}",
-                               f"shared by {len(owners)} XUI classes ({', '.join(sorted(owners)[:4])}...)"))
+                role = roles[0] if len(roles) == 1 else f"SharedSlot_{a:08x}"
+                virtual = all(r[2] in SLOT_ROLES.values() or r[2].startswith("Virtual") for r in rs)
+                if base and (virtual or base in owners):
+                    # an inherited vtable slot, or the base class's own record function
+                    path = ["UI", base]
+                elif len(owners) <= 3:
+                    path, role = ["UI", "Shared"], role + "_" + "_".join(sorted(owners))
+                else:
+                    path = ["UI", "Shared"]
+                merged.append((a, path, role,
+                               f"shared by {len(owners)} XUI classes ({', '.join(sorted(owners)[:6])}"
+                               + (", ...)" if len(owners) > 6 else ")")))
             sugg[m] = merged
         write_suggestions(w, sugg, "vtables")
 
@@ -1175,8 +1188,12 @@ def cmd_adopt(w, args):
         return "::".join([r[f"level{i}"] for i in range(1, 5) if r[f"level{i}"]] + [r["name"]])
     have_path = {full(r) for r in cur}
     added = 0
+    skipped = 0
     for r in rows:
         if int(r["address"], 16) in have_addr:
+            continue
+        if not args.force and w.is_named((m, int(r["address"], 16))):
+            skipped += 1        # already has a name (an export, or the CRT's): keep it
             continue
         base, n = r["name"], 2
         while full(r) in have_path:
@@ -1190,7 +1207,8 @@ def cmd_adopt(w, args):
         wr = csv.DictWriter(fh, CSV_COLS)
         wr.writeheader()
         wr.writerows(sorted(cur, key=lambda r: int(r["address"], 16)))
-    print(f"adopted {added} rows into names/{m}.csv ({len(cur)} total)")
+    print(f"adopted {added} rows into names/{m}.csv ({len(cur)} total)"
+          + (f"; skipped {skipped} already-named functions (--force renames them)" if skipped else ""))
 
 
 def cmd_status(w, args):
@@ -1325,6 +1343,7 @@ def main():
     p = sp.add_parser("adopt")
     p.add_argument("module")
     p.add_argument("--tag", help="only rows whose note has [tag]")
+    p.add_argument("--force", action="store_true", help="also rename functions that already have a name")
     p = sp.add_parser("status")
     p.add_argument("--frontier", type=int, default=0)
     p.add_argument("--since", help="git ref: list names added, renamed or removed since then (e.g. HEAD)")

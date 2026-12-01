@@ -1,4 +1,5 @@
 module,address,level1,level2,level3,level4,name,note
+zam_serv.dll,0x41892ac0,Runtime,Entry,,,DllMain,[twins] twin of zmedia_serv!Runtime::Entry::DllMain
 zam_serv.dll,0x418995e8,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zam_serv.dll,0x41899abc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
 zam_serv.dll,0x41899b40,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
@@ -16,5 +17,9 @@ zam_serv.dll,0x4189ef4c,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia
 zam_serv.dll,0x4189f910,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
 zam_serv.dll,0x418a334c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zam_serv.dll,0x418a3478,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
+zam_serv.dll,0x418a3548,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zam_serv.dll,0x418a35c8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 zam_serv.dll,0x418a367c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zam_serv.dll,0x418a3744,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+zam_serv.dll,0x418a3760,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+zam_serv.dll,0x418a3794,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit

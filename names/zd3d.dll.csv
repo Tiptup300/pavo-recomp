@@ -1,4 +1,8 @@
 module,address,level1,level2,level3,level4,name,note
+zd3d.dll,0x41935bb4,Runtime,Entry,,,DllMain,"the module's DllMain, called by DllMainCrtStartup with (module, reason)"
 zd3d.dll,0x4193bd74,Runtime,Crt,,,DllMainCrtStartup,pass 2: MSVC _DllMainCRTStartup: calls the module's DllMain
 zd3d.dll,0x4193bea0,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
+zd3d.dll,0x4193bf68,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
+zd3d.dll,0x4193bf84,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
+zd3d.dll,0x4193bfb8,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit
 zd3d.dll,0x4193bfec,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
