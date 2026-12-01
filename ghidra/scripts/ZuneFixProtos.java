@@ -1,13 +1,29 @@
 // Step 4b: make prototypes and global types agree across functions, so the exported C
 // compiles and keeps values the original code passed (docs/arena.md, "Open problems").
-//  1. A function decompiled as void whose callers use its result: keep the parameters
+//  0. Imports: every external function gets a prototype, so each call site passes all
+//     its arguments. The source, in order: the exporting module's own prototype (the
+//     decompiler's, if that module is in the project); Ghidra's (its Windows library);
+//     tools/imports.h. The arguments go where the Zune's compiler put them: r0-r3, then
+//     the stack, floats and doubles included ("softfp"; Ghidra's ARM conventions would
+//     put them in VFP registers, and the decompiler then misreads calls like sin()).
+//  1. A function that reads r0-r3 or its caller's stack beyond its parameters (Ghidra's
+//     in_r1, in_stack_00000004): parameters up to the last one read, so callers pass them.
+//  2. A function decompiled as void whose callers use its result: keep the parameters
 //     the decompiler found and give it an undefined4 return (r0), so its body returns it.
-//  2. A global that functions read with different types of one size: set one type at
+//  3. A global that functions read with different types of one size: set one type at
 //     that address (a pointer if any function reads it as one, else the most common).
+//  4. Lock every function's prototype as the decompiler sees it, with float and double
+//     parameters and returns as raw integers of their size. On arm64 a float travels in
+//     a different register than an integer, so caller and callee have to agree; this
+//     keeps them in integer registers as the Zune did, and the decompiler then writes a
+//     CAST (fixc's __builtin_bit_cast) wherever a float is used. Calls through pointers
+//     (Z_CALL, unprototyped) then pass only integers too.
 // Prints one summary line; rerunning finds nothing new. Run by rename.ps1 -Fix.
 // Arg 1 (optional): per-function timeout in seconds (default 60).
 // @category Zune
 
+import java.io.File;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
@@ -15,27 +31,59 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.app.script.GhidraScript;
+import ghidra.framework.model.DomainFile;
 import ghidra.program.model.address.Address;
+import ghidra.program.model.address.AddressIterator;
+import ghidra.program.model.data.AbstractIntegerDataType;
+import ghidra.program.model.data.BuiltInDataType;
+import ghidra.program.model.data.CharDataType;
 import ghidra.program.model.data.DataType;
+import ghidra.program.model.data.DataTypeManager;
 import ghidra.program.model.data.DataUtilities;
+import ghidra.program.model.data.DoubleDataType;
+import ghidra.program.model.data.Enum;
+import ghidra.program.model.data.FloatDataType;
+import ghidra.program.model.data.IntegerDataType;
+import ghidra.program.model.data.LongLongDataType;
 import ghidra.program.model.data.Pointer;
 import ghidra.program.model.data.PointerDataType;
+import ghidra.program.model.data.ShortDataType;
+import ghidra.program.model.data.TypeDef;
 import ghidra.program.model.data.Undefined;
 import ghidra.program.model.data.Undefined4DataType;
+import ghidra.program.model.data.UnsignedCharDataType;
+import ghidra.program.model.data.UnsignedIntegerDataType;
+import ghidra.program.model.data.UnsignedLongLongDataType;
+import ghidra.program.model.data.UnsignedShortDataType;
 import ghidra.program.model.data.VoidDataType;
+import ghidra.program.model.data.WideChar16DataType;
+import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Function.FunctionUpdateType;
+import ghidra.program.model.listing.Parameter;
+import ghidra.program.model.listing.ParameterImpl;
+import ghidra.program.model.listing.Program;
+import ghidra.program.model.listing.ReturnParameterImpl;
+import ghidra.program.model.listing.VariableStorage;
+import ghidra.program.model.pcode.FunctionPrototype;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighFunctionDBUtil;
 import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.pcode.PcodeOp;
 import ghidra.program.model.pcode.PcodeOpAST;
+import ghidra.program.model.pcode.Varnode;
+import ghidra.program.model.symbol.ExternalLocation;
+import ghidra.program.model.symbol.ExternalLocationIterator;
 import ghidra.program.model.symbol.SourceType;
+import ghidra.program.model.symbol.Symbol;
 
 public class ZuneFixProtos extends GhidraScript {
     private DecompInterface ifc;
@@ -46,15 +94,351 @@ public class ZuneFixProtos extends GhidraScript {
         return res == null ? null : res.getHighFunction();
     }
 
+    // ---- 0. imports ---------------------------------------------------------------------
+
+    /** A prototype: return type, parameter names and types, varargs. */
+    private static class Proto {
+        DataType ret;
+        List<String> names = new ArrayList<>();
+        List<DataType> types = new ArrayList<>();
+        boolean varargs;
+    }
+
+    private static final Pattern PROTO_LINE =
+        Pattern.compile("^\\s*([\\w\\s*]+?)\\s*\\b(\\w+)\\s*\\(([^)]*)\\)\\s*;", Pattern.MULTILINE);
+
+    private DataType cType(String s) {
+        int stars = s.length() - s.replace("*", "").length();
+        String base = s.replace("*", "").trim();
+        DataType dt;
+        switch (base) {
+            case "void": dt = VoidDataType.dataType; break;
+            case "char": dt = CharDataType.dataType; break;
+            case "uchar": dt = UnsignedCharDataType.dataType; break;
+            case "short": dt = ShortDataType.dataType; break;
+            case "ushort": dt = UnsignedShortDataType.dataType; break;
+            case "wchar16": dt = WideChar16DataType.dataType; break;
+            case "int": dt = IntegerDataType.dataType; break;
+            case "uint": dt = UnsignedIntegerDataType.dataType; break;
+            case "longlong": dt = LongLongDataType.dataType; break;
+            case "ulonglong": dt = UnsignedLongLongDataType.dataType; break;
+            case "float": dt = FloatDataType.dataType; break;
+            case "double": dt = DoubleDataType.dataType; break;
+            default: throw new IllegalArgumentException("imports.h: unknown type " + base);
+        }
+        for (int i = 0; i < stars; i++) dt = new PointerDataType(dt, currentProgram.getDataTypeManager());
+        return dt;
+    }
+
+    /** tools/imports.h, by function name. */
+    private Map<String, Proto> readImportsH() throws Exception {
+        File root = getSourceFile().getFile(false).getParentFile().getParentFile().getParentFile();
+        String text = new String(Files.readAllBytes(new File(root, "tools/imports.h").toPath()), "UTF-8");
+        text = text.replaceAll("(?s)/\\*.*?\\*/", "").replaceAll("//[^\\n]*", "");
+        Map<String, Proto> out = new HashMap<>();
+        Matcher m = PROTO_LINE.matcher(text);
+        while (m.find()) {
+            Proto p = new Proto();
+            p.ret = cType(m.group(1));
+            String params = m.group(3).trim();
+            if (!params.equals("void") && !params.isEmpty()) {
+                for (String a : params.split(",")) {
+                    a = a.trim();
+                    if (a.equals("...")) { p.varargs = true; continue; }
+                    Matcher n = Pattern.compile("^(.*?[\\s*])(\\w+)$").matcher(a);
+                    boolean named = n.matches() && !n.group(1).trim().isEmpty();
+                    p.types.add(cType(named ? n.group(1) : a));
+                    p.names.add(named ? n.group(2) : "param_" + (p.names.size() + 1));
+                }
+            }
+            out.put(m.group(2), p);
+        }
+        return out;
+    }
+
+    /** A type from another module, reduced to what the call needs: pointers, floats and
+     *  sizes (a struct of the other module isn't copied in). */
+    private DataType shape(DataType dt) {
+        DataTypeManager dtm = currentProgram.getDataTypeManager();
+        if (dt == null) return Undefined4DataType.dataType;
+        if (dt instanceof TypeDef) return shape(((TypeDef) dt).getBaseDataType());
+        if (dt instanceof Pointer) {
+            DataType to = ((Pointer) dt).getDataType();
+            while (to instanceof TypeDef) to = ((TypeDef) to).getBaseDataType();
+            DataType base = to instanceof Pointer ? shape(to)
+                : to instanceof BuiltInDataType && to.getLength() > 0 ? to : VoidDataType.dataType;
+            return new PointerDataType(base, dtm);
+        }
+        if (dt instanceof Enum) return AbstractIntegerDataType.getUnsignedDataType(dt.getLength(), dtm);
+        if (dt instanceof BuiltInDataType && (dt.getLength() > 0 || dt instanceof VoidDataType)) return dt;
+        return Undefined.getUndefinedDataType(dt.getLength() > 0 ? dt.getLength() : 4);
+    }
+
+    /** The exported functions of another program in the project, by export name. */
+    private Map<String, Proto> exportsOf(String library) throws Exception {
+        DomainFile df = null;
+        for (DomainFile f : getProjectRootFolder().getFiles())
+            if (f.getName().equalsIgnoreCase(library)) df = f;
+        Map<String, Proto> out = new HashMap<>();
+        if (df == null || df.getName().equals(currentProgram.getDomainFile().getName())) return out;
+        Program other = (Program) df.getReadOnlyDomainObject(this, DomainFile.DEFAULT_VERSION, monitor);
+        DecompInterface d = new DecompInterface();
+        try {
+            d.setOptions(new DecompileOptions());
+            d.openProgram(other);
+            AddressIterator it = other.getSymbolTable().getExternalEntryPointIterator();
+            while (it.hasNext()) {
+                Address a = it.next();
+                Function f = other.getFunctionManager().getFunctionAt(a);
+                if (f == null) continue;
+                if (f.isThunk()) f = f.getThunkedFunction(true);
+                DecompileResults res = d.decompileFunction(f, timeout, monitor);
+                HighFunction hf = res == null ? null : res.getHighFunction();
+                if (hf == null) continue;
+                FunctionPrototype fp = hf.getFunctionPrototype();
+                Proto p = new Proto();
+                p.ret = shape(fp.getReturnType());
+                for (int i = 0; i < fp.getNumParams(); i++) {
+                    p.names.add(fp.getParam(i).getName());
+                    p.types.add(shape(fp.getParam(i).getDataType()));
+                }
+                p.varargs = fp.isVarArg();
+                for (Symbol s : other.getSymbolTable().getSymbols(a)) out.put(s.getName(), p);
+            }
+        } finally {
+            d.dispose();
+            other.release(this);
+        }
+        return out;
+    }
+
+    private boolean isFloat(DataType dt) {
+        while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
+        return dt instanceof FloatDataType || dt instanceof DoubleDataType;
+    }
+
+    /** A register, or its low bytes (little-endian) for a smaller value. */
+    private Varnode reg(int n, int size) {
+        Register r = currentProgram.getRegister("r" + n);
+        return new Varnode(r.getAddress(), size);
+    }
+
+    /** Apply p to f with AAPCS integer-register storage. */
+    private void applySoftfp(Function f, Proto p) throws Exception {
+        Program prog = currentProgram;
+        List<Parameter> params = new ArrayList<>();
+        int ncrn = 0, stack = 0;
+        for (int i = 0; i < p.types.size(); i++) {
+            DataType dt = p.types.get(i);
+            int len = Math.max(1, dt.getLength());
+            VariableStorage st;
+            if (len <= 4 && ncrn < 4) {
+                st = new VariableStorage(prog, reg(ncrn++, len));
+            } else if (len == 8 && ((ncrn + 1) & ~1) <= 2) {
+                ncrn = (ncrn + 1) & ~1;
+                st = new VariableStorage(prog, reg(ncrn + 1, 4), reg(ncrn, 4));
+                ncrn += 2;
+            } else {
+                ncrn = 4;
+                if (len == 8) stack = (stack + 7) & ~7;
+                st = new VariableStorage(prog, stack, len);
+                stack += (len + 3) & ~3;
+            }
+            params.add(new ParameterImpl(p.names.get(i), dt, st, prog));
+        }
+        int rlen = p.ret.getLength();
+        VariableStorage rs = p.ret instanceof VoidDataType || rlen <= 0 ? VariableStorage.VOID_STORAGE
+            : rlen <= 4 ? new VariableStorage(prog, reg(0, rlen))
+            : rlen == 8 ? new VariableStorage(prog, reg(1, 4), reg(0, 4)) : null;
+        if (rs == null) throw new IllegalArgumentException("return of " + rlen + " bytes");
+        f.updateFunction("__stdcall", new ReturnParameterImpl(p.ret, rs, prog), params,
+            FunctionUpdateType.CUSTOM_STORAGE, true, SourceType.USER_DEFINED);
+        f.setVarArgs(p.varargs);
+    }
+
+    /** Step 0; returns the summary text. */
+    private String fixImports() throws Exception {
+        Map<String, Proto> header = readImportsH();
+        Map<String, Map<String, Proto>> modules = new HashMap<>();
+        int fromModule = 0, fromHeader = 0, restored = 0, unknown = 0, failed = 0;
+        for (String lib : currentProgram.getExternalManager().getExternalLibraryNames()) {
+            ExternalLocationIterator it = currentProgram.getExternalManager().getExternalLocations(lib);
+            while (it.hasNext()) {
+                ExternalLocation loc = it.next();
+                String name = loc.getLabel();
+                Map<String, Proto> exports = modules.get(lib);
+                if (exports == null) modules.put(lib, exports = exportsOf(lib));
+                Function f = loc.getFunction();
+                Proto p = exports.get(name);
+                String from = "module";
+                if (p == null && f != null && f.getSignatureSource() != SourceType.DEFAULT) {
+                    p = new Proto();
+                    p.ret = f.getReturnType();
+                    boolean floats = isFloat(p.ret);
+                    for (Parameter q : f.getParameters()) {
+                        p.names.add(q.getName());
+                        p.types.add(q.getDataType());
+                        floats |= isFloat(q.getDataType());
+                    }
+                    p.varargs = f.hasVarArgs();
+                    from = floats ? "restored" : "ghidra";
+                }
+                if (p == null) { p = header.get(name); from = "header"; }
+                if (p == null) {
+                    println("ZuneFixProtos: no prototype for " + lib + "::" + name);
+                    unknown++;
+                    continue;
+                }
+                if (from.equals("ghidra")) continue;   // integer-only: already r0-r3, stack
+                try {
+                    if (f == null) f = loc.createFunction();
+                    applySoftfp(f, p);
+                    if (from.equals("module")) fromModule++;
+                    else if (from.equals("header")) fromHeader++;
+                    else restored++;
+                } catch (Exception e) {
+                    println("ZuneFixProtos: can't apply " + name + ": " + e.getMessage());
+                    failed++;
+                }
+            }
+        }
+        return " imports: module=" + fromModule + " header=" + fromHeader + " softfp=" + restored
+            + " unknown=" + unknown + " failed=" + failed;
+    }
+
+    // ---- 1. inputs beyond the parameters ------------------------------------------------
+
+    /** {highest of r0-r3, last byte of the caller's stack} the function reads without a
+     *  parameter for it (Ghidra's in_r1, in_stack_00000004); -1 when none. */
+    private int[] inputsBeyondParams(HighFunction hf) {
+        int maxReg = -1, maxStack = -1;
+        for (Iterator<HighSymbol> it = hf.getLocalSymbolMap().getSymbols(); it.hasNext(); ) {
+            HighSymbol s = it.next();
+            if (s.isParameter() || !s.getName().startsWith("in_")) continue;
+            VariableStorage st = s.getStorage();
+            if (st.isStackStorage() && st.getStackOffset() >= 0) {
+                maxStack = Math.max(maxStack, st.getStackOffset() + st.size() - 1);
+            } else if (st.isRegisterStorage() && st.getRegister().getName().matches("r[0-3]")) {
+                maxReg = Math.max(maxReg, st.getRegister().getName().charAt(1) - '0');
+            }
+        }
+        return new int[] { maxReg, maxStack };
+    }
+
+    private int order(Parameter p) {
+        Varnode v = p.getVariableStorage().getLastVarnode();   // the least significant part
+        if (v == null) return 1000;
+        if (v.getAddress().isStackAddress()) return 100 + (int) v.getOffset();
+        Register r = currentProgram.getRegister(v.getAddress());
+        return r != null && r.getName().matches("r[0-3]") ? r.getName().charAt(1) - '0' : 1000;
+    }
+
+    /** Keep the decompiler's parameters and add undefined4 ones for every register up to
+     *  maxReg and every stack slot up to maxStack (stack arguments imply r0-r3), so the
+     *  callers pass them. */
+    private boolean extendParams(Function g, int maxReg, int maxStack) throws Exception {
+        HighFunction hf = decompile(g);
+        if (hf == null) return false;
+        HighFunctionDBUtil.commitParamsToDatabase(hf, true,
+            HighFunctionDBUtil.ReturnCommitOption.NO_COMMIT, SourceType.ANALYSIS);
+        if (maxStack >= 0) maxReg = 3;
+        Program prog = currentProgram;
+        List<Parameter> params = new ArrayList<>();
+        boolean[] reg = new boolean[4];
+        int stackEnd = 0;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (Parameter p : g.getParameters()) {
+            params.add(p);
+            names.add(p.getName());
+            for (Varnode v : p.getVariableStorage().getVarnodes()) {
+                if (v.getAddress().isStackAddress()) {
+                    stackEnd = Math.max(stackEnd, (int) v.getOffset() + v.getSize());
+                } else {
+                    Register r = prog.getRegister(v.getAddress());
+                    if (r != null && r.getName().matches("r[0-3]")) reg[r.getName().charAt(1) - '0'] = true;
+                }
+            }
+        }
+        java.util.Set<Parameter> added = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        for (int r = 0; r <= maxReg; r++) {
+            if (!reg[r]) added.add(new ParameterImpl("p" + r, Undefined4DataType.dataType,
+                new VariableStorage(prog, prog.getRegister("r" + r)), prog));
+        }
+        for (int off = (stackEnd + 3) & ~3; off <= maxStack; off += 4) {
+            added.add(new ParameterImpl("s" + off, Undefined4DataType.dataType,
+                new VariableStorage(prog, off, 4), prog));
+        }
+        if (added.isEmpty()) return false;
+        params.addAll(added);
+        params.sort((a, b) -> Integer.compare(order(a), order(b)));
+        List<Parameter> named = new ArrayList<>();
+        for (int i = 0; i < params.size(); i++) {
+            Parameter p = params.get(i);
+            if (!added.contains(p)) { named.add(p); continue; }
+            String n = "param_" + (i + 1);
+            while (names.contains(n)) n += "_";
+            names.add(n);
+            named.add(new ParameterImpl(n, p.getDataType(), p.getVariableStorage(), prog));
+        }
+        g.updateFunction(g.getCallingConventionName(), g.getReturn(), named,
+            FunctionUpdateType.CUSTOM_STORAGE, true, SourceType.ANALYSIS);
+        println("ZuneFixProtos: params " + g.getName() + " @" + g.getEntryPoint() + " now " + named.size());
+        return true;
+    }
+
+    // ---- 4. lock ------------------------------------------------------------------------
+
+    /** The integer type of a float's size (its raw bits), or null for a non-float type.
+     *  Not undefinedN: the decompiler refines those, and would make them float again. */
+    private static DataType bitsOf(DataType dt) {
+        DataType b = dt;
+        while (b instanceof TypeDef) b = ((TypeDef) b).getBaseDataType();
+        if (!isFloatType(b)) return null;
+        return b.getLength() == 8 ? UnsignedLongLongDataType.dataType : UnsignedIntegerDataType.dataType;
+    }
+
+    private static boolean isFloatType(DataType dt) {
+        return dt instanceof FloatDataType || dt instanceof DoubleDataType
+            || dt instanceof ghidra.program.model.data.AbstractFloatDataType;
+    }
+
+    /** Commit the decompiler's prototype for f, with floats as raw integers of their
+     *  size. Returns the number of float types replaced, or -1 if f didn't decompile. */
+    private int lock(Function f) throws Exception {
+        HighFunction hf = decompile(f);
+        if (hf == null) return -1;
+        HighFunctionDBUtil.commitParamsToDatabase(hf, true,
+            HighFunctionDBUtil.ReturnCommitOption.COMMIT, SourceType.ANALYSIS);
+        Program prog = currentProgram;
+        int n = 0;
+        List<Parameter> ps = new ArrayList<>();
+        for (Parameter p : f.getParameters()) {
+            DataType b = bitsOf(p.getDataType());
+            if (b != null) n++;
+            ps.add(new ParameterImpl(p.getName(), b != null ? b : p.getDataType(), p.getVariableStorage(), prog));
+        }
+        Parameter ret = f.getReturn();
+        DataType rb = bitsOf(ret.getDataType());
+        if (rb != null) n++;
+        if (n > 0) {
+            f.updateFunction(f.getCallingConventionName(),
+                new ReturnParameterImpl(rb != null ? rb : ret.getDataType(), ret.getVariableStorage(), prog),
+                ps, FunctionUpdateType.CUSTOM_STORAGE, true, SourceType.ANALYSIS);
+        }
+        return n;
+    }
+
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         timeout = args.length > 0 ? Integer.parseInt(args[0]) : 60;
+        String imports = fixImports();
         ifc = new DecompInterface();
         ifc.setOptions(new DecompileOptions());
         ifc.openProgram(currentProgram);
 
         List<Function> voidFns = new ArrayList<>();
+        Map<Function, int[]> inputs = new LinkedHashMap<>();
         Map<Function, Integer> resultUsed = new HashMap<>();
         Map<Address, Map<String, DataType>> seen = new TreeMap<>();
         Map<Address, Map<String, Integer>> counts = new TreeMap<>();
@@ -64,6 +448,8 @@ public class ZuneFixProtos extends GhidraScript {
             HighFunction hf = decompile(f);
             if (hf == null) continue;
             if (hf.getFunctionPrototype().getReturnType() instanceof VoidDataType) voidFns.add(f);
+            int[] in = inputsBeyondParams(hf);
+            if (in[0] >= 0 || in[1] >= 0) inputs.put(f, in);
             for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
                 PcodeOpAST op = it.next();
                 if (op.getOpcode() != PcodeOp.CALL || op.getOutput() == null) continue;
@@ -78,6 +464,15 @@ public class ZuneFixProtos extends GhidraScript {
                 String name = g.getDataType().getDisplayName();
                 seen.computeIfAbsent(a, k -> new LinkedHashMap<>()).putIfAbsent(name, g.getDataType());
                 counts.computeIfAbsent(a, k -> new HashMap<>()).merge(name, 1, Integer::sum);
+            }
+        }
+
+        int extended = 0;
+        for (Map.Entry<Function, int[]> e : inputs.entrySet()) {
+            try {
+                if (extendParams(e.getKey(), e.getValue()[0], e.getValue()[1])) extended++;
+            } catch (Exception ex) {
+                println("ZuneFixProtos: can't extend " + e.getKey().getName() + ": " + ex.getMessage());
             }
         }
 
@@ -123,8 +518,22 @@ public class ZuneFixProtos extends GhidraScript {
                 DataUtilities.ClearDataMode.CLEAR_ALL_UNDEFINED_CONFLICT_DATA);
             globals++;
         }
+
+        int locked = 0, floats = 0;
+        for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
+            if (monitor.isCancelled()) break;
+            if (f.isThunk() || f.isExternal()) continue;
+            try {
+                int n = lock(f);
+                if (n >= 0) locked++;
+                if (n > 0) floats++;
+            } catch (Exception ex) {
+                println("ZuneFixProtos: can't lock " + f.getName() + ": " + ex.getMessage());
+            }
+        }
         ifc.dispose();
-        println("ZuneFixProtos: " + currentProgram.getName() + " returns=" + returns
-            + " globals=" + globals + " skipped=" + skipped);
+        println("ZuneFixProtos: " + currentProgram.getName() + " params=" + extended + " returns=" + returns
+            + " globals=" + globals + " skipped=" + skipped + " locked=" + locked + " (floats " + floats + ")"
+            + imports);
     }
 }

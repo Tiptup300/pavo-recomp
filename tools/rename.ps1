@@ -34,7 +34,7 @@ foreach ($m in $Modules) {
         -postScript ZuneExportC.java "$R\decomp" `
         -postScript ZuneExportGraph.java "$R\decomp" `
         *> $log
-    $summary = Select-String -Path $log -Pattern 'ZuneApplyNames:|ZuneFixProtos: \S+ returns=|ZuneExportC:|ZuneExportGraph:|REJECT|RESET|SCRIPT ERROR|ERROR REPORT' |
+    $summary = Select-String -Path $log -Pattern 'ZuneApplyNames:|ZuneFixProtos: \S+ params=|ZuneExportC:|ZuneExportGraph:|REJECT|RESET|SCRIPT ERROR|ERROR REPORT' |
         ForEach-Object { ($_.Line -split '> ')[-1] }
     Write-Output "$m : $($summary -join ' | ')"
 }

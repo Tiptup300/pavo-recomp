@@ -53,9 +53,9 @@ RULES = [
     (re.compile(r"(?<!unsigned )(?<!long )\blong\b(?!\s+long\b)"), "int32_t"),
     (re.compile(r"\bsize_t\b"), "size32"),
 ]
-STRUCT = re.compile(r"^struct (\w+) \{\n.*?^\};\n", re.M | re.S)
-TYPEDEF_STRUCT = re.compile(r"^typedef struct (\w+) (\w+)[,;]", re.M)
-FIELD = re.compile(r"^\s+(?:struct )?(\w+) \w+(?:\[\d+\])*;", re.M)
+STRUCT = re.compile(r"^(?:struct|union) (\w+) \{\n.*?^\};\n", re.M | re.S)
+TYPEDEF_STRUCT = re.compile(r"^typedef (?:struct|union) (\w+) (\w+)[,;]", re.M)
+FIELD = re.compile(r"^\s+(?:struct |union )?(\w+) \w+(?:\[\d+\])*;", re.M)
 TYPEDEF_NAME = re.compile(r"^typedef\b[^;]*?\b(\w+)(?:\[\d+\])*;", re.M)
 TYPEDEF_EXTRA = re.compile(r",\s*\**\s*(\w+)")
 TYPEDEF_FN = re.compile(r"^typedef\s+[^;(]*?\b(\w+)\s*\([^;]*\);", re.M)   # function types
@@ -99,7 +99,7 @@ def fix_text(text, counts):
 
 
 def order_structs(text):
-    """Move each struct body after the structs it holds by value."""
+    """Move each struct and union body after the ones it holds by value."""
     alias = {t: s for s, t in TYPEDEF_STRUCT.findall(text)}
     alias.update({s: s for s in alias.values()})
     found = list(STRUCT.finditer(text))
@@ -133,6 +133,7 @@ def type_names(*texts):
         for m in TYPEDEF_NAME.finditer(t):
             names.add(m.group(1))
             names.update(TYPEDEF_EXTRA.findall(m.group(0)))
+            names.update(re.findall(r"\b(\w+)\s*,", m.group(0))[:1])   # typedef struct X X, *PX;
         names.update(TYPEDEF_FN.findall(t))
     names.discard("z_fn")   # Z_CALL's result is a host function pointer
     return names
@@ -174,6 +175,142 @@ def match_paren(text, i):
             if depth == 0:
                 return j
     return -1
+
+
+def match_bracket(text, i):
+    depth = 0
+    for j in range(i, min(len(text), i + 4000)):
+        if text[j] in "([":
+            depth += 1
+        elif text[j] in ")]":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+PRIMARY = re.compile(r"[A-Za-z_]\w*|0x[0-9a-fA-F]+[uUlL]*|\d[\w.]*|'(?:[^'\\]|\\.)*'|L?\"(?:[^\"\\]|\\.)*\"")
+
+
+def operand_end(text, i, types):
+    """The end of the unary expression starting at i (what a cast applies to)."""
+    ws = re.compile(r"\s*")
+    i = ws.match(text, i).end()
+    while True:   # prefix operators and casts
+        if text.startswith(("++", "--"), i):
+            i = ws.match(text, i + 2).end()
+        elif text[i] in "*&-!~+":
+            i = ws.match(text, i + 1).end()
+        elif text[i] == "(":
+            j = match_bracket(text, i)
+            words = re.findall(r"[A-Za-z_]\w*", text[i + 1:j])
+            if words and words[0] in types | {"struct", "union", "enum"} and \
+                    re.fullmatch(r"[\w\s*]+", text[i + 1:j]):
+                i = ws.match(text, j + 1).end()   # a cast
+            else:
+                i = j + 1
+                break
+        else:
+            i = PRIMARY.match(text, i).end()
+            break
+    while True:   # postfix (Ghidra may wrap a call's arguments onto the next line)
+        j = ws.match(text, i).end()
+        if text.startswith(("[", "("), j):
+            i = match_bracket(text, j) + 1
+        elif text.startswith("->", i) or (text.startswith(".", i) and text[i + 1:i + 2].isalpha()):
+            i = PRIMARY.match(text, i + (2 if text[i] == "-" else 1)).end()
+        elif text.startswith(("++", "--"), i):
+            i += 2
+        else:
+            return i
+
+
+def struct_casts(text, structs):
+    """(S)x with S a struct or union: C has no such conversion, so Ghidra means the same
+    bytes, a bit cast (ZuneExportC marks most; this catches the rest)."""
+    if not structs:
+        return text, 0
+    pat = re.compile(r"(?<![\w)\]])\((" + "|".join(map(re.escape, sorted(structs))) + r")\)(?=\s*[\w(*&-]|\s*$)")
+    out, n = [], 0
+    for line in text.split("\n"):
+        if not line.lstrip().startswith(("//", "#")) and "sizeof" not in line:
+            line, k = pat.subn(r"(__bits \1)", line)
+            n += k
+        out.append(line)
+    return "\n".join(out), n
+
+
+def bitcasts(text, types):
+    """(__bits T)x, the same bits seen as another type (ZuneExportC marks the CAST ops
+    between float and non-float types), becomes __builtin_bit_cast(T, x). Innermost
+    first, so an operand's own casts are already rewritten."""
+    n = 0
+    while True:
+        i = text.rfind("(__bits ")
+        if i < 0:
+            return text, n
+        j = text.index(")", i)
+        k = operand_end(text, j + 1, types)
+        operand = text[j + 1:k].strip()
+        text = text[:i] + f"__builtin_bit_cast({text[i + 8:j].strip()}, {operand})" + text[k:]
+        n += 1
+
+
+INVENTED = re.compile(r"^(\s+(?!return\b)[A-Za-z_][\w\s*]*?\s\**)((?:in|extraout|unaff)_\w+);$", re.M)
+
+
+def zero_invented(text):
+    """Ghidra's invented variables (in_r0, extraout_r3, in_fpscr) are never set. Most are
+    dead values from predicated ARM instructions, but reading an uninitialized local is
+    undefined in C, which the optimizer may exploit: they start at 0."""
+    return INVENTED.subn(r"\1\2 = 0;", text)
+
+
+RAW_REG = re.compile(r"\bregister0x[0-9a-f]{8}\b")
+
+
+def raw_registers(text):
+    """register0x00000054 is a register Ghidra couldn't name or follow (0x54 is sp, when
+    a large frame defeats its stack tracking). Declared as 0 so it compiles; a use then
+    faults instead of reading garbage, and --check counts these functions."""
+    n = 0
+    parts = re.split(r"(\n// [0-9a-f]{8} )", text)
+    for p in range(0, len(parts), 2):
+        regs = sorted(set(RAW_REG.findall(parts[p])))
+        if regs:
+            decls = "".join(f"\n  undefined4 {r} = 0;" for r in regs)
+            parts[p] = re.sub(r"^\{$", lambda m: "{" + decls, parts[p], count=1, flags=re.M)
+            n += len(regs)
+    return "".join(parts), n
+
+
+SLOT_NAME = re.compile(r"^(\w*?(?:Stack_|local_))([0-9a-f]+)$")
+
+
+def whole_slots(text):
+    """_iStack_34 = x: Ghidra's 8-byte store over the 4-byte local iStack_34 and the one
+    above it (Stack_30). C locals aren't laid out like the original frame, so the store is
+    split into the two locals, byte for byte."""
+    n = 0
+    parts = re.split(r"(\n// [0-9a-f]{8} )", text)
+    for p in range(0, len(parts), 2):
+        body = parts[p]
+        decl = dict((v, t) for t, v in re.findall(r"^\s+([A-Za-z_][\w\s*]*?)\s\**(\w+);$", body, re.M))
+
+        def store(m):
+            nonlocal n
+            x, expr, indent = m.group(2), m.group(3), m.group(1)
+            s = SLOT_NAME.match(x)
+            if x not in decl or "_" + x in decl or not s or decl[x].strip() not in ("int", "uint", "undefined4", "float"):
+                return m.group(0)
+            kind, off = s.group(1)[-6:], int(s.group(2), 16) - 4   # "Stack_" or "local_"
+            above = [v for v in decl if (t := SLOT_NAME.match(v)) and t.group(1).endswith(kind)
+                     and t.group(2) == f"{off:x}"]
+            n += 1
+            hi = f" __builtin_memcpy(&{above[0]}, (char *)&z_w + 4, 4);" if above else ""
+            return (f"{indent}{{ undefined8 z_w = {expr}; __builtin_memcpy(&{x}, &z_w, 4);{hi} }}")
+        parts[p] = re.sub(r"^(\s*)_(\w+) = (.*);$", store, body, flags=re.M)
+    return "".join(parts), n
 
 
 def calls(text):
@@ -316,13 +453,20 @@ def fix(module):
     c, n_fn = fn_values(c, addr)
     h, n_h = p32(h, types)
     c, n_c = p32(c, types)
+    c, n_sc = struct_casts(c, {t for _, t in TYPEDEF_STRUCT.findall(h)})
+    c, n_bits = bitcasts(c, types)
+    c, n_slots = whole_slots(c)
+    c, n_zero = zero_invented(c)
+    c, n_raw = raw_registers(c)
+    n_zero += n_raw
     h, n_glob = globals_to_macros(h)
     for ext, text in ((".h", h), (".c", c)):
         with open(os.path.join(out, module + ext), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
     print(f"{module}: decomp/{module}/fixed/  wchar_t {counts[0]}, long {counts[1] + counts[2]}, "
           f"size_t {counts[3]}, structs moved {moved}, literals {lit_ok} (not found {lit_missing}), "
-          f"Z_CALL {n_calls}, function values {n_fn}, pointer types {n_h + n_c}, globals {n_glob}")
+          f"Z_CALL {n_calls}, function values {n_fn}, pointer types {n_h + n_c}, bit casts {n_bits}, "
+          f"slot stores {n_slots}, invented variables zeroed {n_zero}, globals {n_glob}")
     return os.path.join(out, module + ".c")
 
 
@@ -342,34 +486,34 @@ def diagnose(cfile):
 
 
 def add_casts(cfile, errs):
-    """Wrap each -Wint-conversion expression in a cast to the type clang expected."""
-    edits = collections.defaultdict(list)
+    """Wrap each -Wint-conversion expression (and each code address passed for a function
+    pointer) in a cast to the type clang expected."""
+    with open(cfile, encoding="utf-8") as f:
+        text = f.read()
+    starts = [0]
+    for line in text.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    edits = []
     for path, ln, col, ranges, msg in errs:
         m = CAST_TO.search(msg)
-        if "[-Wint-conversion]" not in msg or not m or not ranges or os.path.abspath(path) != os.path.abspath(cfile):
+        fixable = "[-Wint-conversion]" in msg or "[-Wincompatible-function-pointer-types]" in msg
+        if not fixable or not m or not ranges or os.path.abspath(path) != os.path.abspath(cfile):
             continue
-        l1, c1, l2, c2 = ranges[-1]
-        if l1 == l2:
-            edits[l1].append((c1, c2, m.group(1)))
-    if not edits:
-        return 0
-    with open(cfile, encoding="utf-8") as f:
-        lines = f.read().split("\n")
-    n = 0
-    for ln, es in edits.items():
-        line, last = lines[ln - 1], 10 ** 9
-        for c1, c2, t in sorted(es, reverse=True):
-            if c2 > last:   # overlaps an edit already made on this line: next pass
-                continue
-            # clang prints the pointee of a 32-bit pointer as "__uptr __ptr32 T"
-            t = re.sub(r"^(?:(?:__uptr|__ptr32|__sptr)\s+)+", "", t)
-            t = t if "__ptr32" in t or "P32" in t else t.replace("*", "* P32")
-            line = line[:c1 - 1] + f"({t})(uintptr_t)(" + line[c1 - 1:c2 - 1] + ")" + line[c2 - 1:]
-            last = c1
-            n += 1
-        lines[ln - 1] = line
-    with open(cfile, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(lines))
+        l1, c1, l2, c2 = ranges[-1]   # the range may span lines (wrapped arguments)
+        edits.append((starts[l1 - 1] + c1 - 1, starts[l2 - 1] + c2 - 1, m.group(1)))
+    n, last = 0, len(text) + 1
+    for s, e, t in sorted(set(edits), reverse=True):
+        if e > last:   # overlaps an edit already made: next pass
+            continue
+        # clang prints the pointee of a 32-bit pointer as "__uptr __ptr32 T"
+        t = re.sub(r"^(?:(?:__uptr|__ptr32|__sptr)\s+)+", "", t)
+        t = t if "__ptr32" in t or "P32" in t else t.replace("*", "* P32")
+        text = text[:s] + f"({t})(uintptr_t)(" + text[s:e] + ")" + text[e:]
+        last = s
+        n += 1
+    if n:
+        with open(cfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
     return n
 
 
@@ -404,7 +548,35 @@ def check(cfile, samples):
                     lines[path] = f.read().split("\n")
             print(f"      {os.path.basename(path)}:{ln}: {msg[:120]}")
             print(f"        {lines[path][ln - 1].strip()[:120]}")
+    hazards(cfile)
     return total
+
+
+# Variables Ghidra invents for a value it couldn't trace. They compile, but hold garbage.
+HAZARDS = [
+    ("register read before set", re.compile(r"\bin_(?:r\d+|lr|r12|s\d+|d\d+)\b")),
+    ("caller's stack read", re.compile(r"\bin_stack_[0-9a-f]+\b")),
+    ("call result in extra register", re.compile(r"\bextraout_\w+\b")),
+    ("register kept across a call", re.compile(r"\bunaff_\w+\b")),
+    ("raw register (lost stack tracking)", RAW_REG),
+]
+
+
+DECL = re.compile(r"\s+(?!return\b)[A-Za-z_][\w\s*]*?\s\**\w+(?: = 0)?;$")   # a local's declaration
+
+
+def hazards(cfile):
+    """Count the functions that use each kind of invented variable (declarations aside)."""
+    with open(cfile, encoding="utf-8") as f:
+        text = f.read()
+    funcs = re.split(r"\n// [0-9a-f]{8} ", text)
+    parts = []
+    for name, pat in HAZARDS:
+        n = sum(1 for body in funcs
+                if any(pat.search(ln) and not DECL.match(ln) for ln in body.split("\n")))
+        if n:
+            parts.append(f"{name} {n}")
+    print("  silent hazards (functions): " + (", ".join(parts) if parts else "none"))
 
 
 AS = "ptr addrspace(271) "
@@ -459,6 +631,9 @@ def irfix(text):
                     out.append(line.replace(mi.group(0), name).replace(AS, "ptr "))
                 continue
             args = line[mi.end():]
+            # a constant address: the same number as a normal pointer
+            args = re.sub(r"ptr addrspace\(271\) ((?:[^,()]|\(\d+\))*?)inttoptr \(i32 (-?\d+) to ptr addrspace\(271\)\)",
+                          lambda c: f"ptr {c.group(1)}inttoptr (i64 {int(c.group(2)) & 0xffffffff} to ptr)", args)
             # attributes may hold numbers in parentheses: dereferenceable(9)
             found = list(re.finditer(r"ptr addrspace\(271\) ((?:[^,()]|\(\d+\))*?)(%[\w.]+)(?=[,)])", args))
             if len(found) != args.count(AS):   # an operand this can't parse

@@ -11,13 +11,31 @@ import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.charset.StandardCharsets;
 
+import ghidra.app.decompiler.ClangFieldToken;
+import ghidra.app.decompiler.ClangFuncNameToken;
+import ghidra.app.decompiler.ClangLabelToken;
+import ghidra.app.decompiler.ClangLine;
+import ghidra.app.decompiler.ClangNode;
+import ghidra.app.decompiler.ClangToken;
+import ghidra.app.decompiler.ClangTypeToken;
+import ghidra.app.decompiler.ClangVariableToken;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileOptions;
 import ghidra.app.decompiler.DecompileResults;
+import ghidra.app.decompiler.component.DecompilerUtils;
+import ghidra.program.model.data.AbstractFloatDataType;
+import ghidra.program.model.pcode.PcodeOp;
+import ghidra.program.model.pcode.PcodeOpAST;
+import ghidra.program.model.pcode.Varnode;
+import ghidra.program.model.symbol.IllegalCharCppTransformer;
+import ghidra.util.StringUtilities;
+import java.util.HashSet;
 import ghidra.app.script.GhidraScript;
 import ghidra.program.model.address.Address;
 import ghidra.program.model.data.Array;
 import ghidra.program.model.data.BuiltInDataType;
+import ghidra.program.model.data.Composite;
+import ghidra.program.model.data.DataTypeComponent;
 import ghidra.program.model.data.DataType;
 import ghidra.program.model.data.DataTypeWriter;
 import ghidra.program.model.data.DefaultDataType;
@@ -72,6 +90,10 @@ public class ZuneExportC extends GhidraScript {
             flat.put(s.getName(), path(s));
         }
         count.forEach((k, v) -> { if (v > 1) flat.remove(k); });
+        // an import keeps its own name even if an internal function shares it
+        for (SymbolIterator e = currentProgram.getSymbolTable().getExternalSymbols(); e.hasNext(); ) {
+            flat.remove(e.next().getName());
+        }
     }
 
     // Types tools/ghidra.h defines; DataTypeWriter must not redefine them.
@@ -97,6 +119,8 @@ public class ZuneExportC extends GhidraScript {
         if (dt instanceof FunctionDefinition fd) {
             addType(fd.getReturnType());
             for (ParameterDefinition pd : fd.getArguments()) addType(pd.getDataType());
+        } else if (dt instanceof Composite c) {   // field types the writer prints by name only
+            for (DataTypeComponent m : c.getComponents()) addType(m.getDataType());
         } else if (dt instanceof TypeDef td) {
             addType(td.getDataType());
         }
@@ -129,10 +153,11 @@ public class ZuneExportC extends GhidraScript {
             HighSymbol g = it.next();
             Address a = g.getStorage().getMinAddress();
             if (a == null || getFunctionAt(a) != null) continue;   // functions get prototypes
-            // The HighSymbol's own name is a placeholder (UNK_n); the C prints the label.
+            // The HighSymbol's own name is a placeholder (UNK_n); the C prints the label,
+            // or UNK_<address> where there is none.
             Symbol sym = currentProgram.getSymbolTable().getPrimarySymbol(a);
             // the decompiler prints labels with every non-identifier character as '_'
-            String name = flatten(sym != null ? path(sym) : "DAT_" + a).replaceAll("\\W", "_");
+            String name = flatten(sym != null ? path(sym) : "UNK_" + a).replaceAll("\\W", "_");
             addType(g.getDataType());
             String d = decl(g.getDataType(), name);
             if (globals.putIfAbsent(name, "extern " + d + "; // @" + a) != null
@@ -144,8 +169,12 @@ public class ZuneExportC extends GhidraScript {
     }
 
     private void writeHeader(File dir, String module) throws Exception {
+        IllegalCharCppTransformer tr = new IllegalCharCppTransformer();
         for (Function f : currentProgram.getFunctionManager().getExternalFunctions()) {
-            protos.putIfAbsent(f.getName(), flatten(f.getPrototypeString(false, false)) + ";");
+            // the C prints names like operator_new[] the way the transformer spells them
+            String proto = f.getPrototypeString(false, false)
+                .replace(" " + f.getName() + "(", " " + tr.simplify(f.getName()) + "(");
+            protos.putIfAbsent(f.getName(), flatten(proto) + ";");
             addType(f.getReturnType());
             for (Parameter p : f.getParameters()) addType(p.getDataType());
         }
@@ -187,6 +216,13 @@ public class ZuneExportC extends GhidraScript {
                 Matcher m = TYPEDEF.matcher(line);
                 if (!(m.matches() && GHIDRA_H.contains(m.group(1)))) w.println(line);
             }
+            // function types the writer leaves out (Windows library ones like _PtFuncCompare)
+            for (DataType dt : types) {
+                if (dt instanceof FunctionDefinition fd && !Pattern.compile(
+                        "typedef[^;]*\\b" + Pattern.quote(fd.getName()) + "\\b").matcher(tw.toString()).find()) {
+                    w.println("typedef " + flatten(fd.getPrototypeString()) + ";");
+                }
+            }
             w.println();
             w.println("// functions");
             protos.values().forEach(w::println);
@@ -201,6 +237,177 @@ public class ZuneExportC extends GhidraScript {
     }
 
     private static final Pattern LIBRARY = Pattern.compile("\\b[A-Za-z0-9_]+\\.(?:DLL|dll|EXE|exe)::");
+
+    // ---- bit casts --------------------------------------------------------------------
+    // Ghidra prints a CAST p-code op (the same bits seen as another type) exactly like a
+    // value conversion, "(float)x". Between a float type and a non-float type the two mean
+    // different things in C: "(float)piVar1[4]" converts the integer, where the ARM code
+    // loaded float bits. Such casts are printed as "(__bits float)x" here, and fixc turns
+    // them into __builtin_bit_cast. A cast is matched to its CAST op through the first
+    // token of its operand, whose op is in the expression the CAST reads.
+    private int bitCasts, bitCastsMissed;
+
+    private static boolean isFloat(DataType dt) {
+        while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
+        return dt instanceof AbstractFloatDataType;
+    }
+
+    private static boolean isComposite(DataType dt) {
+        while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
+        return dt instanceof Composite || dt instanceof Array;
+    }
+
+    private static void tokens(ClangNode n, List<ClangToken> out) {
+        if (n instanceof ClangToken) { out.add((ClangToken) n); return; }
+        for (int i = 0; i < n.numChildren(); i++) tokens(n.Child(i), out);
+    }
+
+    /** op -> the reinterpreting CAST ops whose printed expression contains it. */
+    private static void subtree(PcodeOp op, PcodeOp cast, Map<PcodeOp, List<PcodeOp>> member, int depth) {
+        member.computeIfAbsent(op, k -> new ArrayList<>()).add(cast);
+        if (depth > 8) return;
+        for (Varnode in : op.getInputs()) {
+            PcodeOp d = in.getDef();
+            if (d == null || (in.getHigh() != null && in.getHigh().getSymbol() != null)) continue;
+            subtree(d, cast, member, depth + 1);
+        }
+    }
+
+    private String cText(DecompileResults res) {
+        HighFunction hf = res.getHighFunction();
+        Map<PcodeOp, List<PcodeOp>> member = new HashMap<>();
+        int casts = 0;
+        if (hf != null) {
+            for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
+                PcodeOpAST op = it.next();
+                if (op.getOpcode() != PcodeOp.CAST) continue;
+                Varnode in = op.getInput(0);
+                if (in.getHigh() == null || op.getOutput().getHigh() == null) continue;
+                DataType it0 = in.getHigh().getDataType(), ot = op.getOutput().getHigh().getDataType();
+                // float <-> non-float, and anything <-> struct/union (C has no such conversion)
+                if (isFloat(it0) == isFloat(ot) && !isComposite(it0) && !isComposite(ot)) continue;
+                casts++;
+                subtree(op, op, member, 0);
+            }
+        }
+        List<ClangToken> toks = new ArrayList<>();
+        tokens(res.getCCodeMarkup(), toks);
+        Set<ClangToken> marked = new HashSet<>();
+        Set<PcodeOp> found = new HashSet<>();
+        for (int i = 0; i < toks.size(); i++) {
+            if (!toks.get(i).getText().equals("(")) continue;
+            int j = i + 1;
+            while (j < toks.size() && toks.get(j).getText().isEmpty()) j++;
+            if (j >= toks.size() || !(toks.get(j) instanceof ClangTypeToken)) continue;
+            StringBuilder type = new StringBuilder(toks.get(j).getText());
+            for (j++; j < toks.size() && !toks.get(j).getText().equals(")"); j++) {
+                String t = toks.get(j).getText().trim();
+                if (!t.isEmpty() && !t.equals("*")) break;
+                type.append(t);
+            }
+            if (j >= toks.size() || !toks.get(j).getText().equals(")")) continue;
+            PcodeOp first = null;
+            for (int k = j + 1; k < toks.size() && k < j + 40 && first == null; k++) {
+                String t = toks.get(k).getText();
+                if (t.equals(";") || t.equals(",") || t.equals("{")) break;
+                first = toks.get(k).getPcodeOp();
+            }
+            if (first == null || !member.containsKey(first)) continue;
+            for (PcodeOp c : member.get(first)) {
+                String out = c.getOutput().getHigh().getDataType().getDisplayName().replace(" ", "");
+                if (out.equals(type.toString()) && found.add(c)) {
+                    marked.add(toks.get(i));
+                    break;
+                }
+            }
+        }
+        bitCasts += marked.size();
+        bitCastsMissed += casts - marked.size();
+        // PrettyPrinter's text, with the marks and exact float constants
+        IllegalCharCppTransformer tr = new IllegalCharCppTransformer();
+        StringBuilder b = new StringBuilder();
+        for (ClangLine line : DecompilerUtils.toLines(res.getCCodeMarkup())) {
+            b.append(line.getIndentString());
+            List<ClangToken> lt = line.getAllTokens();
+            for (int i = 0; i < lt.size(); i++) {
+                ClangToken t = lt.get(i);
+                int end = piece(lt, i);
+                if (end > 0) {   // x._4_4_: bytes 4..7 of x, as the type the decompiler gave them
+                    Matcher m = PIECE.matcher(lt.get(end).getText());
+                    m.matches();
+                    Varnode vn = t.getVarnode();
+                    DataType pt = vn != null && vn.getHigh() != null ? vn.getHigh().getDataType() : null;
+                    String type = pt != null && pt.getLength() == vn.getSize()
+                        && !(pt instanceof ghidra.program.model.pcode.PartialUnion)
+                        ? pt.getDisplayName() : "undefined" + m.group(2);
+                    String x = tr.simplify(t.getText());
+                    b.append(m.group(2).equals("3") ? "ZPIECE3(" + x + ", " + m.group(1) + ")"
+                        : "ZPIECE(" + type + ", " + x + ", " + m.group(1) + ")");
+                    i = end;
+                    pieces++;
+                    continue;
+                }
+                boolean clean = (t instanceof ClangFuncNameToken || t instanceof ClangVariableToken
+                    || t instanceof ClangTypeToken || t instanceof ClangFieldToken || t instanceof ClangLabelToken)
+                    && t.getSyntaxType() != ClangToken.CONST_COLOR;
+                String text = marked.contains(t) ? "(__bits " : clean ? tr.simplify(t.getText()) : t.getText();
+                PcodeOp top = t.getPcodeOp();
+                if (top != null && top.getOpcode() == PcodeOp.CALLOTHER && text.matches("Vector\\w+ToFloat")
+                        && top.getOutput() != null && top.getOutput().getSize() == 8) {
+                    text += "_8";   // VCVT.F64: a double's bits (ghidra.h)
+                }
+                b.append(t instanceof ClangVariableToken ? floatConstant(t, text) : text);
+            }
+            b.append(StringUtilities.LINE_SEPARATOR);
+        }
+        return b.toString();
+    }
+
+    // A piece of a variable, "x._4_4_" (offset 4, 4 bytes): the index of the "_4_4_" token
+    // when tokens i.. are one, else -1.
+    private static final Pattern PIECE = Pattern.compile("_(\\d+)_(\\d+)_");
+    int pieces;
+
+    private static int piece(List<ClangToken> lt, int i) {
+        if (!(lt.get(i) instanceof ClangVariableToken)) return -1;
+        int j = i + 1;
+        while (j < lt.size() && lt.get(j).getText().isEmpty()) j++;
+        if (j >= lt.size() || !lt.get(j).getText().equals(".")) return -1;
+        for (j++; j < lt.size() && lt.get(j).getText().isEmpty(); j++) { }
+        return j < lt.size() && PIECE.matcher(lt.get(j).getText()).matches() ? j : -1;
+    }
+
+    // Ghidra prints a float constant like a double one ("16.666666"), and NaNs and
+    // infinities as NAN and INFINITY. In C the first makes float arithmetic double, so a
+    // 4-byte constant gets an f suffix; a decimal that doesn't give back the exact bits
+    // is printed as a hex float, and a NaN or infinity as its bits.
+    private static final Pattern FLOAT_TEXT =
+        Pattern.compile("-?(?:\\d+\\.\\d*(?:[eE][-+]?\\d+)?|\\d+[eE][-+]?\\d+|NAN|INFINITY)");
+    int floatConstants;
+
+    private String floatConstant(ClangToken t, String text) {
+        Varnode vn = ((ClangVariableToken) t).getVarnode();
+        if (vn == null || !vn.isConstant() || !FLOAT_TEXT.matcher(text).matches()) return text;
+        long bits = vn.getOffset();
+        boolean special = text.contains("NAN") || text.contains("INFINITY");
+        if (vn.getSize() == 4) {
+            float f = Float.intBitsToFloat((int) bits);
+            floatConstants++;
+            if (special || Float.isNaN(f) || Float.isInfinite(f)) {
+                return String.format("__builtin_bit_cast(float, 0x%08xu)", bits & 0xffffffffL);
+            }
+            return Float.floatToRawIntBits(Float.parseFloat(text)) == (int) bits ? text + "f"
+                : Float.toHexString(f) + "f";
+        }
+        if (vn.getSize() == 8) {
+            double d = Double.longBitsToDouble(bits);
+            if (special || Double.isNaN(d) || Double.isInfinite(d)) {
+                return String.format("__builtin_bit_cast(double, 0x%016xull)", bits);
+            }
+            return Double.doubleToRawLongBits(Double.parseDouble(text)) == bits ? text : Double.toHexString(d);
+        }
+        return text;
+    }
 
     private String flatten(String c) {
         c = LIBRARY.matcher(c).replaceAll("");   // COREDLL.DLL::CreateFileW -> CreateFileW
@@ -248,7 +455,7 @@ public class ZuneExportC extends GhidraScript {
                 DecompileResults res = ifc.decompileFunction(f, timeout, monitor);
                 w.println("// " + f.getEntryPoint() + " " + path(f.getSymbol()));
                 if (res != null && res.decompileCompleted() && res.getDecompiledFunction() != null) {
-                    w.println(flatten(res.getDecompiledFunction().getC()));
+                    w.println(flatten(cText(res)));
                     protos.putIfAbsent(flatten(path(f.getSymbol())),
                         flatten(res.getDecompiledFunction().getSignature()).trim().replaceAll(";$", "")
                         + "; // @" + f.getEntryPoint());
@@ -278,6 +485,8 @@ public class ZuneExportC extends GhidraScript {
                 fo.write(bytes);
             }
         }
-        println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed);
+        println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed
+            + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floats=" + floatConstants
+            + " pieces=" + pieces);
     }
 }

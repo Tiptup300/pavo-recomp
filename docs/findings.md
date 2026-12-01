@@ -3,6 +3,69 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: floats and imports (zd3d, xuidll, gemstone)
+
+- **The Zune passes floats and doubles in integer registers** ("softfp"): a float
+  argument goes in `r0`, a double in `r0:r1`, and results come back the same way. Seen in
+  the ARM code with `tools/dis.py`: `glClearColor`'s caller moves its four floats to
+  `r0`–`r3` (`vmov r1, s2`). Ghidra's ARM calling conventions put them in VFP registers,
+  so every import prototype with a float was read wrong. For example, `sin`'s result was
+  read from the wrong registers, and `cos` got a garbage argument. `ZuneFixProtos` now
+  gives every import integer-register storage.
+- **The EGL and GLES imports had no prototypes, so arguments were dropped**:
+  `glGenTextures(100)` lost its pointer, and `eglDestroySurface` lost its surface.
+  Prototypes now come from the exporting module when it's in the project (48 imports in
+  xuidll, 189 in gemstone), from Ghidra's Windows library, or from `tools/imports.h`
+  (written from the public API headers).
+- **The ARM runtime division helpers return two values.** Read from their code in
+  `coredll.dll`: `__rt_udiv`/`__rt_sdiv` take the divisor first and return the quotient
+  in `r0` and the remainder in `r1`; `__rt_sdiv64by64` takes the dividend first. xmllite's
+  hash table used the remainder (`hash % size`) through an uninitialized `extraout_r1`.
+  It now gets it from the 64-bit result.
+- **Ghidra prints a bit reinterpretation exactly like a value conversion.** For example,
+  `(float)piVar1[4]` where the ARM code loads float bits (`vldr s0, [r2, #16]`); C would
+  convert the integer. xuidll has 847 of these and gemstone 60.
+  - The token output doesn't say which kind a cast is. But the first token of each cast's
+    operand carries the p-code op that reads it, which links the printed cast to its
+    CAST op.
+  - `ZuneExportC` marks every CAST between a float and a non-float type, and `fixc`
+    writes `__builtin_bit_cast`. All were matched, none missed.
+- **Float constants lose their size**: `fVar14 * 16.666666` is double arithmetic in C,
+  where the ARM code multiplied floats. The exporter now adds `f` to 4-byte constants,
+  prints a hex float when the decimal doesn't round-trip, and prints NaN and infinity
+  constants as their bits (Ghidra printed `-NAN`).
+- **Pieces of variables** (`dStack_2c._0_4_`, 21 in the slice) and one 8-byte store over
+  two locals (`_iStack_34`) assume the original stack layout. Pieces become
+  `ZPIECE(type, x, offset)` with the type the decompiler gave the piece. The 8-byte store
+  is split byte for byte into the two locals.
+- **Locking a prototype with `undefined4` doesn't hold.** The decompiler treats
+  `undefinedN` as a weak type and infers `float` again. The integer lock uses `uint` and
+  `ulonglong`. After it, `FUN_41937510` (a square root) reads
+  `uint FUN_41937510(uint param_1) { return (__bits uint)SQRT((__bits float)param_1); }`.
+- **Most "extra register" results are dead values.** These are Ghidra's `extraout_r3`,
+  `extraout_s0` and similar (about 150 uses in xuidll, 180 in gemstone). The three
+  checked against the ARM code come from predicated instructions (`moveq r3, ...;
+  orreq r0, r3, ...`, `vldrne s0; vstrne s0`). The value is set and used under the same
+  condition, which the decompiler can't pair up. `fixc` starts every such variable at
+  0, so no uninitialized read reaches the optimizer. The rest aren't checked one by one.
+- **Locals the code uses as one buffer are separate C variables.** In gemstone's
+  `FUN_00025d18`, the 16-byte string `L"file:///"` sits in four locals (`local_224`,
+  `local_220`, `local_21c`, `local_218`), and its terminator went to a register piece
+  Ghidra couldn't name (`register0x00000032`). In C those locals needn't be contiguous.
+  How common this is: not checked. Catching it needs either a frame-layout rule (locals
+  at their original stack offsets) or testing functions against the original ARM code.
+- **A struct passed by value on the stack defeats the decompiler.** Two `std::sort`-style
+  helpers in gemstone pass 2,572-byte and 636-byte elements by value. Ghidra shows the
+  callee with hundreds of separate stack parameters (`in_stack_ffffd7ac`...). The caller
+  fills them with `memcpy` at raw `sp` offsets (`register0x00000054` is `sp`). Six
+  functions are affected. They compile, but are wrong until the callees get a struct
+  parameter in Ghidra.
+- **Some functions read arguments Ghidra didn't make parameters** (`in_stack_00000000`
+  in `D3DDevice_Clear`, which takes its color on the stack; `Direct3D_CreateDevice`
+  decompiled as `(void)` but takes six). `ZuneFixProtos` now adds the missing
+  parameters, so callers pass them. `fixc` reports what's left of this kind as
+  "silent hazards".
+
 ## 2026-12-01: xmllite builds (`tools/fixc.py xmllite.dll --obj`)
 
 - **xmllite.dll compiles to an arm64 object with all 591 functions** (317 KB), under the

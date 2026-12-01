@@ -56,6 +56,14 @@ errors are the easy ones, because the compiler finds every site.
   table from each original address to its recompiled function (step 4d). The ARM bytes
   sit in memory as data and never execute. Calls into the shim (imports) go straight to
   the shim functions.
+- **Floats cross calls as raw integers, as they did on the Zune.** The Zune's compiler
+  passed floats and doubles in `r0`–`r3` ("softfp"). On arm64 a float goes in a SIMD
+  register and an integer in a general one, so a caller and callee that disagree about
+  float-ness would lose the value. `ZuneFixProtos` therefore locks every firmware
+  function's prototype with float parameters and returns as raw 4- or 8-byte integers.
+  The decompiler then writes a CAST wherever a float is used, and `fixc` turns those
+  into `__builtin_bit_cast` (`ZuneExportC` marks them; `docs/findings.md`). Imports keep
+  their float types, because they call the shim's native functions directly.
 - **Threads run on stacks inside the region** (`pthread_attr_setstack`), so `&local_20`
   is a low address that can be stored in a 4-byte slot. The firmware's main entry also
   starts on such a thread.
@@ -102,8 +110,12 @@ errors are the easy ones, because the compiler finds every site.
 ## Still open
 
 - **Calls through a pointer are unprototyped** (`z_fn` returns `uint32_t` and takes
-  any arguments). Every firmware argument is 32-bit, so this matches, except a `float`
-  argument, which an unprototyped call promotes to `double`. Not checked yet.
+  any arguments). With firmware prototypes locked to integers this matches, except a
+  64-bit result, which `z_fn` cuts to 32 bits. Not checked yet whether any call through
+  a pointer expects one.
+- **Locals that Ghidra reads in pieces** (`ZPIECE`) work within one variable. The one
+  store spanning two locals (`_iStack_34`) is split by `fixc`; a read spanning two
+  locals would need the original frame layout and isn't handled.
 - **Functions are inlined into each other** at `-O2`. That's fine for the logic, but a
   crash address then names the outer function. The PC build can use `-O0`.
 - **Constants that Ghidra read as addresses**, such as `DAT_0000dbff` (a UTF-16 surrogate

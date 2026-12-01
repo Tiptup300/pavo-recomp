@@ -43,12 +43,38 @@ typedef uint32_t z_fn();
 z_fn *z_call(uint32_t address);
 #define Z_CALL(x) (z_call((uint32_t)(uintptr_t)(x)))
 
+/* ARM instructions Ghidra writes as calls. VCVT's result is a float register, which Ghidra
+ * treats as 4 raw bytes (its casts of the result are bit casts, fixc's __builtin_bit_cast).
+ * The rounding-mode argument comes from in_fpscr, which the C never sets: conversion
+ * rounds to nearest, the FPSCR default. */
+#define VectorSignedToFloat(x, mode)   __builtin_bit_cast(uint32_t, (float)(int32_t)(x))
+#define VectorUnsignedToFloat(x, mode) __builtin_bit_cast(uint32_t, (float)(uint32_t)(x))
+#define VectorSignedToFloat_8(x, mode)   __builtin_bit_cast(uint64_t, (double)(int32_t)(x))
+#define VectorUnsignedToFloat_8(x, mode) __builtin_bit_cast(uint64_t, (double)(uint32_t)(x))
+typedef int8_t sbyte;
+#define NAN(x) __builtin_isnan(x)
+#define SQRT(x) _Generic((x), float: __builtin_sqrtf, default: __builtin_sqrt)(x)
+#define HintPreloadData(x) ((void)(x))
+/* An instruction Ghidra can't decode, such as WinCE's DebugBreak (0xe6000010). The shim
+ * logs the caller and aborts, which is what an unhandled breakpoint did on the Zune. */
+_Noreturn void halt_baddata(void);
+
+/* x._4_4_ in Ghidra's output: bytes n.. of variable x, as type T (ZuneExportC prints it
+ * with the type the decompiler gave the piece); usable on either side of "=". A 3-byte
+ * piece is a 24-bit field, so writing it leaves the 4th byte alone. */
+#define ZPIECE(T, x, n) (*(T *)((char *)&(x) + (n)))
+struct z_u24 { uint32_t v : 24; } __attribute__((packed));
+#define ZPIECE3(x, n) (((struct z_u24 *)((char *)&(x) + (n)))->v)
+
 #define CONCAT11(a, b) ((uint16_t)(((uint16_t)(uint8_t)(a) << 8) | (uint8_t)(b)))
 #define CONCAT12(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 16) | (uint16_t)(b)))
 #define CONCAT13(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 24) | ((uint32_t)(b) & 0xffffff)))
 #define CONCAT21(a, b) ((uint32_t)(((uint32_t)(uint16_t)(a) << 8) | (uint8_t)(b)))
 #define CONCAT22(a, b) ((uint32_t)(((uint32_t)(uint16_t)(a) << 16) | (uint16_t)(b)))
 #define CONCAT31(a, b) ((uint32_t)(((uint32_t)(a) << 8) | (uint8_t)(b)))
+#define CONCAT14(a, b) ((uint64_t)(((uint64_t)(uint8_t)(a) << 32) | (uint32_t)(b)))
+#define CONCAT24(a, b) ((uint64_t)(((uint64_t)(uint16_t)(a) << 32) | (uint32_t)(b)))
+#define CONCAT34(a, b) ((uint64_t)(((uint64_t)((uint32_t)(a) & 0xffffff) << 32) | (uint32_t)(b)))
 #define CONCAT44(a, b) ((uint64_t)(((uint64_t)(uint32_t)(a) << 32) | (uint32_t)(b)))
 #define SUB41(x, n) ((uint8_t)((uint32_t)(x) >> ((n) * 8)))
 #define SUB42(x, n) ((uint16_t)((uint32_t)(x) >> ((n) * 8)))
