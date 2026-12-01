@@ -10,6 +10,9 @@
 //     in_r1, in_stack_00000004): parameters up to the last one read, so callers pass them.
 //  2. A function decompiled as void whose callers use its result: keep the parameters
 //     the decompiler found and give it an undefined4 return (r0), so its body returns it.
+//     A caller reading a void callee's leftover r0 (extraout_r0) counts too, and across
+//     modules through decomp/LIB/results_used.IMPORTER.txt: gemstone tests the HRESULT
+//     of xuidll's XuiElementLayoutTree, which Ghidra typed void.
 //  3. A global that functions read with different types of one size: set one type at
 //     that address (a pointer if any function reads it as one, else the most common).
 //  4. Lock every function's prototype as the decompiler sees it, with float and double
@@ -774,6 +777,8 @@ public class ZuneFixProtos extends GhidraScript {
         Map<Function, int[]> inputs = new LinkedHashMap<>();
         Map<Function, Integer> resultUsed = new HashMap<>();
         Map<Function, Integer> passK = new HashMap<>();
+        Map<String, Map<String, Integer>> leftoverUsed = new TreeMap<>();
+        Register r0 = currentProgram.getRegister("r0");
         Map<Address, Map<String, DataType>> seen = new TreeMap<>();
         Map<Address, Map<String, Integer>> counts = new TreeMap<>();
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
@@ -810,6 +815,24 @@ public class ZuneFixProtos extends GhidraScript {
                 if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
                 if (g != null && !g.isExternal()) resultUsed.merge(g, 1, Integer::sum);
             }
+            // a call to a function typed void whose leftover r0 is read (extraout_r0): the
+            // decompiler models it as an INDIRECT on r0 at the call, not as its output
+            for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
+                PcodeOpAST op = it.next();
+                Varnode o = op.getOutput();
+                if (op.getOpcode() != PcodeOp.INDIRECT || o == null || !o.isRegister()
+                    || o.getSize() != 4 || !o.getAddress().equals(r0.getAddress())
+                    || !o.getDescendants().hasNext()) continue;
+                Instruction ins = getInstructionAt(op.getSeqnum().getTarget());
+                if (ins == null || !ins.getFlowType().isCall()) continue;
+                Function g = target(ins);
+                if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
+                if (g == null || !(g.getReturnType() instanceof VoidDataType)) continue;
+                if (!g.isExternal()) { resultUsed.merge(g, 1, Integer::sum); continue; }
+                ExternalLocation loc = g.getExternalLocation();
+                if (loc != null) leftoverUsed.computeIfAbsent(loc.getLibraryName(), k -> new TreeMap<>())
+                    .merge(loc.getLabel(), 1, Integer::sum);
+            }
             for (Iterator<HighSymbol> it = hf.getGlobalSymbolMap().getSymbols(); it.hasNext(); ) {
                 HighSymbol g = it.next();
                 Address a = g.getStorage().getMinAddress();
@@ -817,6 +840,36 @@ public class ZuneFixProtos extends GhidraScript {
                 String name = g.getDataType().getDisplayName();
                 seen.computeIfAbsent(a, k -> new LinkedHashMap<>()).putIfAbsent(name, g.getDataType());
                 counts.computeIfAbsent(a, k -> new HashMap<>()).merge(name, 1, Integer::sum);
+            }
+        }
+
+        // Rule 2 across modules: imports whose leftover r0 this module reads go to a file in
+        // the exporting module's decomp folder (decomp/LIB/results_used.THIS.txt), and this
+        // module's exports listed in such files count as used. The exporter runs first, so
+        // it picks a new entry up on the next -Fix run.
+        File root = getSourceFile().getFile(false).getParentFile().getParentFile().getParentFile();
+        String self = currentProgram.getDomainFile().getName();
+        for (String lib : currentProgram.getExternalManager().getExternalLibraryNames()) {
+            File dir = new File(root, "decomp/" + lib.toLowerCase());
+            if (!dir.isDirectory() || lib.equalsIgnoreCase(self)) continue;
+            StringBuilder sb = new StringBuilder();
+            for (Map.Entry<String, Integer> e : leftoverUsed.getOrDefault(lib, Map.of()).entrySet())
+                sb.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+            Files.write(new File(dir, "results_used." + self + ".txt").toPath(), sb.toString().getBytes("UTF-8"));
+        }
+        File[] used = new File(root, "decomp/" + self).listFiles((d, n) -> n.startsWith("results_used.") && n.endsWith(".txt"));
+        for (File u : used == null ? new File[0] : used) {
+            for (String line : Files.readAllLines(u.toPath())) {
+                String[] w = line.trim().split(" ");
+                if (w.length != 2) continue;
+                for (Symbol s : currentProgram.getSymbolTable().getGlobalSymbols(w[0])) {
+                    Function g = getFunctionAt(s.getAddress());
+                    if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
+                    if (g == null || g.isExternal() || !voidFns.contains(g)) continue;
+                    resultUsed.merge(g, Integer.parseInt(w[1]), Integer::sum);
+                    println("ZuneFixProtos: " + g.getName() + " @" + g.getEntryPoint() + " typed void, but "
+                        + u.getName().substring(13, u.getName().length() - 4) + " reads its result");
+                }
             }
         }
 

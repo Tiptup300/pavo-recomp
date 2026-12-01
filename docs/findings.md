@@ -3,6 +3,35 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: void results read by callers, and structs passed by value
+
+- **A result read through `extraout_r0` didn't count as used.** Rule 2 of
+  `ZuneFixProtos` gives a void function a return value when callers use its result, but
+  it only looked at a call's output. With the callee typed void, the decompiler models
+  r0 after the call as an `INDIRECT` at the call, not as its output, and prints
+  `extraout_r0`, which the C sets to 0. Such reads now count, and so do reads in other
+  modules: each module writes the imports it reads that way to
+  `decomp/LIB/results_used.IMPORTER.txt`, and the exporter's next `-Fix` run reads them.
+  Found: xuidll's `XuiElementLayoutTree` (returns `0x80300016` or 0; gemstone tests it
+  9 times) and `XuiDestroyBrush` (`mov r0, #0` before its return); zd3d's
+  `D3DXMatrixMultiply`, `D3DXMatrixTranslation` and `D3DXVec2TransformCoord` (they return
+  their output pointer, as D3DX does); and 5 functions inside modules. It takes up to
+  four `-Fix` runs to settle, because a function that now returns a value lets its
+  callers pass that value on. [read the instructions before each return; the test
+  results are in the round's summary]
+- **A struct passed by value across r1-r3 and the stack can't be written in C from
+  Ghidra's output.** gemstone's `FUN_00045d70` is a sort's median-of-three over
+  2,572-byte elements: `ret = median(ret, a, b, c, less)`, with `a` in r1-r3 plus 2,560
+  stack bytes, `b` and `c` on the stack, and `less` after them (`bx r5` from
+  `[sp, #0x1e3c]`). The callee spills r1-r3 next to the stack part so the element is
+  contiguous. Ghidra gave it 1,931 word parameters. A probe (2026-12-01) set a struct
+  type with custom storage (a join of the stack part and r1-r3): the decompiler then
+  printed `b`, `c` and `less` right, but lost `a` (it read the spilled registers as a
+  local), and the callers still built the copies in the wrong place. So there's no rule
+  yet. The four such functions in the slice (`FUN_00041198`, `FUN_00045cd8`,
+  `FUN_00045d70`, `FUN_00046fd8`, elements of 636 and 2,572 bytes) and their callers
+  stay listed as differences.
+
 ## 2026-12-01: the differences left after the first full cycle
 
 - **Ghidra's "simplify predication" can print a run of conditional moves in the wrong
