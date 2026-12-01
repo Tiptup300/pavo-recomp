@@ -2,6 +2,7 @@ module,address,level1,level2,level3,level4,name,note
 gemstone.exe,0x0001c284,UI,Navigator,,,OpenSceneGlobal,OpenScene on the shell's navigator (global 0x00097300); Lyra: id_nav_stub
 gemstone.exe,0x0001c2d8,UI,Navigator,,,NavigateBackGlobal,NavigateBack on the shell's navigator (global 0x00097300); Lyra: Scene_navigateBack
 gemstone.exe,0x0001c4d4,Runtime,Entry,,,Main,"the program's main, called by MainCrtStartup; its result is the exit code"
+gemstone.exe,0x0001cfbc,Platform,Time,PerfTimer,,LapMilliseconds,"milliseconds since the last call (QueryPerformanceCounter delta / frequency * 1000), then restarts from now"
 gemstone.exe,0x0001e5d8,UI,Navigator,,,NavigateForward,"XuiSceneNavigateForward from the current scene (+0x70) to the new one, notifying both through FUN_0001d92c, then makes it current"
 gemstone.exe,0x0001e6a8,UI,Navigator,,,OpenScene,creates a scene object (FUN_0002ab60 with the navigator's +0x80 context) and navigates forward to it; destroys it on failure
 gemstone.exe,0x0001f77c,UI,Navigator,,,NavigateBack,"when the scene's outer is the current scene, navigates back to the target FUN_0006216c gives"
@@ -421,6 +422,7 @@ gemstone.exe,0x000514e4,UI,GemNowPlayingMusicMainScene,,,Constructor,"[vtables] 
 gemstone.exe,0x000515f8,UI,GemNowPlayingMusicMainScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene, vtable 0x00015108 slot 3"
 gemstone.exe,0x000524f8,UI,GemNowPlayingMusicMainScene,,,Virtual01,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene, vtable 0x00015108 slot 1"
 gemstone.exe,0x000527f4,UI,GemNowPlayingMusicShowScene,,,Destructor,[rules] called by UI::GemNowPlayingMusicShowScene::DeleteThis before operator delete
+gemstone.exe,0x00052c68,UI,GemNowPlayingMusicShowScene,,,PlayRandomShow,"counts the scene's named frames Show0, Show1, ..., picks a random one other than the last (+0x28) and plays it to the end"
 gemstone.exe,0x00052d60,UI,GemNowPlayingMusicShowScene,,,Virtual02,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene, vtable 0x00015384 slot 2"
 gemstone.exe,0x00052e18,UI,GemNowPlayingMusicShowScene,,,Constructor,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene (called from CreateInstance)"
 gemstone.exe,0x00052e5c,UI,GemNowPlayingMusicShowScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene, vtable 0x00015384 slot 3"
@@ -549,6 +551,7 @@ gemstone.exe,0x0006fad0,UI,ZuneVirtualList,,,Virtual01,"[vtables] XUI class Zune
 gemstone.exe,0x00070cc8,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
 gemstone.exe,0x00070db4,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 gemstone.exe,0x00070fac,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
+gemstone.exe,0x000768e4,Platform,Time,,,MillisecondsUntil,"milliseconds from now (UTC) until a FILETIME, 0 if it has passed"
 gemstone.exe,0x0007aae8,Platform,Streams,Shared,,QueryInterface,"IStream::QueryInterface shared by FileStream, MemoryStream, XuiResourceStream"
 gemstone.exe,0x0007abb4,Platform,Streams,MemoryStream,,Write,IStream::Write of MemoryStream
 gemstone.exe,0x0007ac90,Platform,Streams,MemoryStream,,Seek,IStream::Seek of MemoryStream
@@ -611,6 +614,7 @@ gemstone.exe,0x0008714c,UI,GemStripButton,,,Virtual01,"[vtables] XUI class GemSt
 gemstone.exe,0x00087208,UI,GemTimeline,,,Constructor,"[vtables] XUI class GemTimeline, base XuiProgressBar (called from CreateInstance)"
 gemstone.exe,0x0008747c,UI,GemTimeline,,,Virtual01,"[vtables] XUI class GemTimeline, base XuiProgressBar, vtable 0x0001c020 slot 1"
 gemstone.exe,0x000874e4,UI,GemZoomTouch,,,Constructor,"[vtables] XUI class GemZoomTouch, base XuiTouch (called from CreateInstance)"
+gemstone.exe,0x0008757c,UI,GemZoomTouch,,,BeginPinch,"two-point press: captures touch, records the start distance (+0x38) and, past 1 unit, the midpoint (+0xc, +0x10) and pinch-active flag (+0x3c)"
 gemstone.exe,0x00087e9c,UI,GemZoomTouch,,,Virtual01,"[vtables] XUI class GemZoomTouch, base XuiTouch, vtable 0x0001c100 slot 1"
 gemstone.exe,0x00093b2c,Runtime,StaticInit,,,Init_00097458,C++ dynamic initializer (initializer table 0x00011068): global 0x00097458 = log(constant)
 gemstone.exe,0x00093b50,Runtime,StaticInit,,,Init_00097460,C++ dynamic initializer (initializer table 0x0001106c): global 0x00097460 = log(constant) / global 0x00097458

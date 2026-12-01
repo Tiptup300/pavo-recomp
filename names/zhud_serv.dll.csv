@@ -18,6 +18,7 @@ zhud_serv.dll,0x419b6808,Runtime,Seh,,,FilterExecuteHandler_8,[rules] __except f
 zhud_serv.dll,0x419b6824,Services,Media,Marshal,,Req20_VW10P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VW10P
 zhud_serv.dll,0x419b68cc,Runtime,Seh,,,FilterExecuteHandler_9,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b6860-0x419b68a8 in zhud_serv!Services::Media::Marshal::Req20_VW10P
 zhud_serv.dll,0x419b68d8,Services,Hud,Ioctl,,Dispatch208,pass 2: ZHD_IOControl code 0x208
+zhud_serv.dll,0x419b6ea4,Platform,Time,PerfTimer,,LapMilliseconds,[twins] twin of gemstone!Platform::Time::PerfTimer::LapMilliseconds
 zhud_serv.dll,0x419b72c0,Runtime,Stub,,,Nop,[rules] whole body: return;; in 2 tables
 zhud_serv.dll,0x419b9808,UI,ZuneBatteryIcon,,,Unregister,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar"
 zhud_serv.dll,0x419b9814,UI,ZunePlayIcon,,,Unregister,"[vtables] XUI class ZunePlayIcon, base XuiControl"

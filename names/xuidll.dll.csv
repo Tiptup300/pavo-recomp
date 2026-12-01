@@ -178,6 +178,7 @@ xuidll.dll,0x41837958,UI,XuiCaret,,,ProcessMessage,"message handler the class's 
 xuidll.dll,0x4183b50c,UI,XuiTextPresenter,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiTextPresenter"
 xuidll.dll,0x4183b9bc,UI,XuiCanvas,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiCanvas"
 xuidll.dll,0x4183baf8,UI,XuiText,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiText"
+xuidll.dll,0x4183be40,UI,XuiProgressBar,,,SyncTimeline,plays the element's timeline at (value - min) * animation length / (max - min)
 xuidll.dll,0x4183dbe0,UI,XuiTabScene,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiTabScene"
 xuidll.dll,0x4183e8d0,UI,XuiNineGrid,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiNineGrid"
 xuidll.dll,0x4184026c,UI,XuiButton,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiButton"
@@ -225,6 +226,7 @@ xuidll.dll,0x41855354,UI,XuiSoundXAudio,,,ObjectProc,"[vtables] XUI class XuiSou
 xuidll.dll,0x41855404,UI,XuiSoundXAudio,,,CreateInstance,"[vtables] XUI class XuiSoundXAudio, base XuiSound"
 xuidll.dll,0x41855450,UI,XuiSoundXAudio,,,DestroyInstance,"[vtables] XUI class XuiSoundXAudio, base XuiSound"
 xuidll.dll,0x4185547c,UI,XuiSoundXAudio,,,Register,"[vtables] XUI class XuiSoundXAudio, base XuiSound"
+xuidll.dll,0x41855ec4,UI,Xui,,,CopyByteSwapped32,"allocates and copies a buffer of 32-bit words, byte-swapping each (big-endian data); E_UNEXPECTED if the size isn't a whole number of records"
 xuidll.dll,0x41858310,UI,XuiListItem,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiListItem"
 xuidll.dll,0x41859654,UI,XuiList,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiList"
 xuidll.dll,0x4185a1b0,UI,XuiCommonList,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiCommonList"

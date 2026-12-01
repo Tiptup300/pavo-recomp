@@ -27,6 +27,7 @@ xmllite.dll,0x417d3a08,Platform,XmlLite,Reader,,MoveToAttributeByName,IXmlReader
 xmllite.dll,0x417d3ae4,Platform,XmlLite,Reader,,GetLocalName,IXmlReader vtable 0x417d1068 slot 14
 xmllite.dll,0x417d3b80,Platform,XmlLite,Reader,,GetValue,IXmlReader vtable 0x417d1068 slot 16
 xmllite.dll,0x417d3d40,Platform,XmlLite,Reader,,ReadValueChunk,IXmlReader vtable 0x417d1068 slot 17
+xmllite.dll,0x417de444,Platform,XmlLite,HashTable,,FindSlotByKey,the same open-addressing lookup with a key comparer (FUN_417de2e0) instead of wcscmp
 xmllite.dll,0x417e3f00,Runtime,Stub,,,ReturnZero,[rules] whole body: return 0;; in 10 tables
 xmllite.dll,0x417e485c,Runtime,Stub,,,ReturnOne,[rules] whole body: return 1;; in 1 tables
 xmllite.dll,0x417e9ad4,Platform,XmlLite,Writer,,QueryInterface,IXmlWriter vtable 0x417d1740 slot 0
@@ -37,6 +38,7 @@ xmllite.dll,0x417e9d70,Platform,XmlLite,Writer,,WriteElementString,IXmlWriter vt
 xmllite.dll,0x417e9ddc,Platform,XmlLite,Writer,,WriteNode,IXmlWriter vtable 0x417d1740 slot 20
 xmllite.dll,0x417e9ed4,Platform,XmlLite,Writer,,WriteAttributes,IXmlWriter vtable 0x417d1740 slot 6
 xmllite.dll,0x417ea0c8,Platform,XmlLite,Writer,,Flush,IXmlWriter vtable 0x417d1740 slot 31
+xmllite.dll,0x417ead84,Platform,XmlLite,HashTable,,FindSlotByString,"open-addressing lookup with linear probing (slot = hash % size): 0xc-byte entries {key, hash, value}, wcscmp on hash match; returns 1 if found, gives the slot and the first reusable slot (hash 1 = deleted)"
 xmllite.dll,0x417eb0c8,Platform,XmlLite,Writer,,SetOutput,IXmlWriter vtable 0x417d1740 slot 3
 xmllite.dll,0x417eb864,Platform,XmlLite,Writer,,Constructor,CreateXmlWriter's constructor: installs the IXmlWriter vtable at +0xc
 xmllite.dll,0x417ec010,Platform,XmlLite,Writer,,WriteCData,IXmlWriter vtable 0x417d1740 slot 8
@@ -62,6 +64,7 @@ xmllite.dll,0x417ed348,Platform,XmlLite,Writer,,WriteNodeShallow,IXmlWriter vtab
 xmllite.dll,0x417ed928,Platform,XmlLite,Writer,,WriteAttributeString,IXmlWriter vtable 0x417d1740 slot 7
 xmllite.dll,0x417edff4,Platform,XmlLite,Writer,,WriteStartElement,IXmlWriter vtable 0x417d1740 slot 27
 xmllite.dll,0x417f2dd8,Runtime,Stub,,,Nop,[rules] whole body: return;; in 1 tables
+xmllite.dll,0x417f305c,Platform,XmlLite,,,FormatInteger,"integer to wide digits in a radix (decimal with '-', hexadecimal with an 'x' prefix)"
 xmllite.dll,0x417f34f4,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 xmllite.dll,0x417f35d4,Runtime,Crt,,,StartupExceptionFilter,"__except filter around xmllite!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 xmllite.dll,0x417f3620,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon

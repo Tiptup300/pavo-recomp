@@ -98,12 +98,18 @@ zmedia_serv.dll,0x41a30cc0,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(),
 zmedia_serv.dll,0x41a30cdc,Runtime,Crt,,,InitTerm,"calls every non-null function pointer in [begin, end)"
 zmedia_serv.dll,0x41a30d10,Runtime,Crt,,,CInit,runs the C and C++ initializer tables through InitTerm
 zmedia_serv.dll,0x41a35d84,CMediaQueueBase,,,,Init,pass 1: debug string CMediaQueueBase::Init
+zmedia_serv.dll,0x41a369ec,Runtime,Std,,,RandomShuffle,Fisher-Yates over 4-byte elements with rand() widened 15 bits at a time (the MSVC random_shuffle algorithm)
 zmedia_serv.dll,0x41a388d8,CMediaQueueBase,,,,CProgressivePlay,pass 1: debug string CMediaQueueBase::CProgressivePlay
 zmedia_serv.dll,0x41a3a828,Runtime,Stub,,,ReturnZero,[rules] whole body: return 0;; in 49 tables
 zmedia_serv.dll,0x41a3c5a8,CTrackListQueue,,,,Init,pass 1: debug string CTrackListQueue::Init
 zmedia_serv.dll,0x41a3e6e0,Runtime,Stub,,,ReturnENotImpl,[rules] whole body: return 0x80004001;; in 46 tables
 zmedia_serv.dll,0x41a3f0fc,Services,Media,Window,,MessageLoopThread,CreateThread start routine: PeekMessage/TranslateMessage/DispatchMessage loop with MsgWaitForMultipleObjectsEx
 zmedia_serv.dll,0x41a3f350,Runtime,Stub,,,ReturnENoInterface,[rules] whole body: return 0x80004002;; in 1 tables
+zmedia_serv.dll,0x41a4533c,Media,Playback,AudioGraphPlayer,,SetPositionMs,"vtable 0x41a15758 slot 14: IMediaSeeking::SetPositions(ms * 10000, absolute) on +0x10cc, then signals the event at +0x1080. Class label: its graph builder (slot 32) queries IBasicAudio and IAMStreamSelect but no IBasicVideo"
+zmedia_serv.dll,0x41a453fc,Media,Playback,AudioGraphPlayer,,GetPositionMs,vtable 0x41a15758 slot 15: IMediaSeeking::GetCurrentPosition / 10000 (100 ns to ms); the cached +0x109c while the state check returns 1
+zmedia_serv.dll,0x41a4548c,Media,Playback,AudioGraphPlayer,,GetDurationMs,vtable 0x41a15758 slot 17: IMediaSeeking::GetDuration / 10000
+zmedia_serv.dll,0x41a478d0,Media,Playback,VideoGraphPlayer,,GetPositionMs,"vtable 0x41a15b28 slot 15: IMediaSeeking (+0x107c)::GetCurrentPosition / 10000, cached at +0x10f4. Class label: its graph builder (slot 32, BuildGraph) queries IBasicVideo/IBasicVideo2"
+zmedia_serv.dll,0x41a4798c,Media,Playback,VideoGraphPlayer,,GetDurationMs,vtable 0x41a15b28 slot 17: IMediaSeeking (+0x107c)::GetDuration / 10000
 zmedia_serv.dll,0x41a490b0,Media,Playback,DirectShow,,BuildGraph,"pass 2: CoCreateInstance(CLSID_FilgraphManager, IID_IGraphBuilder), 1004 bytes"
 zmedia_serv.dll,0x41a49e64,Media,Playback,DirectShow,,CreateDmoWrapperFilter,"pass 2: CoCreateInstance(CLSID_DMOWrapperFilter, IID_IBaseFilter)"
 zmedia_serv.dll,0x41a4b0ec,Platform,Streams,MemoryStream,,AddRef,IStream::AddRef of MemoryStream
@@ -115,6 +121,7 @@ zmedia_serv.dll,0x41a4b3dc,Platform,Streams,MemoryStream,,NotImplemented_CopyTo,
 zmedia_serv.dll,0x41a4b530,Platform,Streams,MemoryStream,,Read,IStream::Read of MemoryStream
 zmedia_serv.dll,0x41a4b5dc,Platform,Streams,MemoryStream,,SetSize,IStream::SetSize of MemoryStream
 zmedia_serv.dll,0x41a4b6a8,Platform,Streams,MemoryStream,,Release,IStream::Release of MemoryStream
+zmedia_serv.dll,0x41a4bacc,Platform,Time,,,MillisecondsUntil,"milliseconds from now (UTC) until a FILETIME, 0 if it has passed"
 zmedia_serv.dll,0x41a4cc6c,Media,Playback,DirectShow,,CreateZuneFilter,"pass 2: CoCreateInstance(badec1c7-f7d7-5b8a-96d9-9ee7f1d747ad, IID_IBaseFilter): Zune-private filter CLSID"
 zmedia_serv.dll,0x41a4d190,Media,Playback,DirectShow,,CreateGraphWithZuneFilter,"pass 2: creates FilgraphManager, adds the filter from CreateZuneFilter"
 zmedia_serv.dll,0x41a527f8,Runtime,Entry,,,ModuleHandle,module handle saved by DllMain
