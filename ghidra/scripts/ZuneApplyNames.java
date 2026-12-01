@@ -6,6 +6,8 @@
 //   - a function at the address gets renamed; otherwise the label there does (data)
 // Rejects rows with more than four levels, duplicate names at the same path, and
 // addresses that don't exist; every problem is printed, and other rows still apply.
+// Names this script applied earlier whose row is gone (zq unname) are reset: functions
+// back to FUN_xxxxxxxx in the global namespace, labels removed.
 // Arg 1: path to the names/ folder.
 // @category Zune
 
@@ -54,7 +56,8 @@ public class ZuneApplyNames extends GhidraScript {
         }
         SymbolTable st = currentProgram.getSymbolTable();
         Set<String> seen = new HashSet<>();
-        int applied = 0, rejected = 0, lineNo = 0;
+        Set<Address> listed = new HashSet<>();
+        int applied = 0, rejected = 0, reset = 0, lineNo = 0;
         try (BufferedReader r = new BufferedReader(new FileReader(csv))) {
             String line;
             while ((line = r.readLine()) != null) {
@@ -103,6 +106,7 @@ public class ZuneApplyNames extends GhidraScript {
                     Namespace next = st.getNamespace(level, ns);
                     ns = next != null ? next : st.createNameSpace(ns, level, SourceType.USER_DEFINED);
                 }
+                listed.add(addr);
                 Function fn = getFunctionAt(addr);
                 if (fn != null) {
                     fn.setParentNamespace(ns);
@@ -118,6 +122,27 @@ public class ZuneApplyNames extends GhidraScript {
                 applied++;
             }
         }
-        println("ZuneApplyNames: " + module + " applied=" + applied + " rejected=" + rejected);
+        // Only this script writes USER_DEFINED names (ordinals and pdata use other sources).
+        List<Symbol> stale = new ArrayList<>();
+        for (Symbol s : st.getAllSymbols(false)) {
+            if (s.getSource() == SourceType.USER_DEFINED && !s.isExternal()
+                    && s.getAddress().isMemoryAddress() && !listed.contains(s.getAddress())
+                    && (s.getSymbolType() == ghidra.program.model.symbol.SymbolType.FUNCTION
+                        || s.getSymbolType() == ghidra.program.model.symbol.SymbolType.LABEL)) {
+                stale.add(s);
+            }
+        }
+        for (Symbol s : stale) {
+            println("RESET " + s.getAddress() + " " + s.getName(true) + " (no row in " + csv.getName() + ")");
+            Function fn = getFunctionAt(s.getAddress());
+            if (fn != null && fn.getSymbol().equals(s)) {
+                fn.setParentNamespace(currentProgram.getGlobalNamespace());
+                fn.setName(null, SourceType.DEFAULT);
+            } else {
+                s.delete();
+            }
+            reset++;
+        }
+        println("ZuneApplyNames: " + module + " applied=" + applied + " rejected=" + rejected + " reset=" + reset);
     }
 }

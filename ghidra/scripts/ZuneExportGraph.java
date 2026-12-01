@@ -2,8 +2,9 @@
 // for tools/zq.py (calls, xref, link, twins, vtables, ...).
 // Per function: current name path, symbol source, size, direct callees (internal
 // addresses or "ext:LIB::Name"), computed-call sites, strings and globals referenced
-// (following literal-pool pointers one level), and a body fingerprint that ignores
-// addresses so identical code in different modules matches.
+// (following literal-pool pointers one level), a body fingerprint that ignores
+// addresses so identical code in different modules matches, and "drefs": data words
+// outside literal pools that hold the function's address (vtables, callback structs).
 // Also: function-pointer tables (3+ consecutive function entries) with their referrers,
 // and the module's exports.
 // Arg 1: output root (the repo's decomp/ folder).
@@ -14,8 +15,10 @@ import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import ghidra.app.script.GhidraScript;
@@ -130,6 +133,28 @@ public class ZuneExportGraph extends GhidraScript {
         FunctionIterator all = currentProgram.getFunctionManager().getFunctions(true);
         while (all.hasNext()) entries.add(all.next().getEntryPoint());
 
+        // Data words holding a function's address (vtables, callback structs, class records),
+        // excluding literal-pool words, which instructions load (those show up in "data" as fn:).
+        Map<Address, List<String>> drefs = new HashMap<>();
+        for (MemoryBlock b : mem.getBlocks()) {
+            // .pdata lists every function's start; it says nothing about who uses one
+            if (!b.isInitialized() || b.getName().startsWith(".pdata")) continue;
+            long size = b.getSize() & ~3L;
+            for (long off = 0; off + 4 <= size; off += 4) {
+                Address cur = b.getStart().add(off);
+                long v = mem.getInt(cur) & 0xffffffffL;
+                Address target;
+                try { target = toAddr(v); } catch (Exception e) { continue; }
+                if (target == null || !entries.contains(target)) continue;
+                if (getFunctionContaining(cur) != null) continue;
+                boolean pool = false;
+                for (Reference r : getReferencesTo(cur)) {
+                    if (getInstructionAt(r.getFromAddress()) != null) { pool = true; break; }
+                }
+                if (!pool) drefs.computeIfAbsent(target, k -> new ArrayList<>()).add(hex(cur));
+            }
+        }
+
         int nf = 0;
         try (PrintWriter w = new PrintWriter(out, StandardCharsets.UTF_8)) {
             w.println("{\"module\":" + js(module) + ",\"imageBase\":" + js(hex(currentProgram.getImageBase())) + ",");
@@ -201,7 +226,9 @@ public class ZuneExportGraph extends GhidraScript {
                     + ",\"calls\":[" + String.join(",", calls.stream().map(ZuneExportGraph::js).toList()) + "]"
                     + ",\"icalls\":[" + String.join(",", icalls.stream().map(ZuneExportGraph::js).toList()) + "]"
                     + ",\"strs\":[" + String.join(",", strs.stream().map(ZuneExportGraph::js).toList()) + "]"
-                    + ",\"data\":[" + String.join(",", data.stream().map(ZuneExportGraph::js).toList()) + "]}");
+                    + ",\"data\":[" + String.join(",", data.stream().map(ZuneExportGraph::js).toList()) + "]"
+                    + ",\"drefs\":[" + String.join(",", drefs.getOrDefault(f.getEntryPoint(), List.of()).stream()
+                        .map(ZuneExportGraph::js).toList()) + "]}");
                 nf++;
             }
             w.println("},");

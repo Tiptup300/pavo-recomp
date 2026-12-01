@@ -11,16 +11,25 @@ Function references: "zmedia_serv!0x41a35d84", "zmedia_serv!FUN_41a35d84",
   zq callers  <fn> [-d N]            callers tree (across modules)
   zq path     <from> <to> [-d N]     shortest call path
   zq xref     <text|0xADDR|CONST>    functions using a string, global or constant
-  zq show     <fn> [--no-code]       one function: summary plus C with live names
+  zq show     <fn> [--no-code] [--sites]   one function: callers, callees, tables and data
+                                     that point at it, then C with live names; --sites
+                                     prints each caller's line that calls it
   zq link     [module]               cross-module edges (imports, service channels)
   zq ioctl    [module|channel]       service control codes: call sites and handler cases
   zq com      [module] [--fn F]      COM objects created and interface methods called
   zq vtables  [module] [--suggest]   function-pointer tables and XUI classes
   zq twins    [--suggest]            identical functions across modules, name propagation
-  zq name     <fn> <L1/../Name> [note]   add or replace a names/<module>.csv row (validated)
-  zq cases    <fn>                   dispatcher switch: case -> adapter(ctx, handler) table
+  zq name     <fn> <L1/../Name> [note]   add or replace a names/<module>.csv row (validated;
+                                     --data names a global, --batch FILE|- reads
+                                     "fn path note" lines)
+  zq unname   <fn>                   remove a row (rename.ps1 resets it in Ghidra)
+  zq rules    [--suggest]            certain rule-based names: API pass-through wrappers,
+                                     callbacks of named code, scalar deleting destructors
+  zq cases    <fn> [--any]           dispatcher switch: case -> adapter(ctx, handler) table;
+                                     --any lists the calls in each case of any switch
   zq adopt    <module> [--tag T]     move suggested rows into names/<module>.csv
-  zq status   [--frontier N]         naming coverage and the unnamed cut-line frontier
+  zq status   [--frontier N] [--since REF]   naming coverage (module, level 1, cut-line
+                                     category), names changed since a git ref, frontier
 """
 import argparse
 import csv
@@ -41,6 +50,7 @@ EXTRACTED = os.path.join(REPO, "extracted")
 CSV_COLS = ["module", "address", "level1", "level2", "level3", "level4", "name", "note"]
 HEADER = re.compile(r"^// ([0-9a-f]{8}) (\S+)\s*$", re.M)
 IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+LEVEL1 = ("UI", "Library", "Media", "Services", "Platform", "Runtime")
 
 
 def short(mod):
@@ -59,7 +69,26 @@ class World:
                 self.mods[m] = g
                 for a, f in g["functions"].items():
                     self.funcs[(m, int(a, 16))] = f
+        self._pe = {}
         self.overlay = self._load_names()
+        # rows whose address isn't a function name a global (label)
+        self.data_names = defaultdict(dict)
+        for m, rows in self.overlay.items():
+            for a in [a for a in rows if (m, a) not in self.funcs]:
+                self.data_names[m][a] = rows.pop(a)
+        for m in self.mods:     # older exports counted .pdata entries as data references
+            pe = self.pe(m)
+            pd = [(pe.image_base + s["rva"], pe.image_base + s["rva"] + s["vsize"])
+                  for s in (pe.sections if pe else []) if s["name"].startswith(".pdata")]
+            for (mm, _), f in self.funcs.items():
+                if mm == m and f.get("drefs"):
+                    f["drefs"] = [d for d in f["drefs"] if not any(lo <= int(d, 16) < hi for lo, hi in pd)]
+        self.tables_of = defaultdict(list)     # key -> [(table addr, slot)]
+        for m, g in self.mods.items():
+            for t in g["tables"]:
+                for i, e in enumerate(t["entries"]):
+                    self.tables_of[(m, int(e, 16))].append((int(t["a"], 16), i))
+        self._tok = {}
         self.by_lower = {m.lower(): m for m in self.mods}
         self.by_short = {short(m).lower(): m for m in self.mods}
         self._pe = {}
@@ -164,11 +193,46 @@ class World:
 
     def live_c(self, m, text):
         ov = self.overlay.get(m, {})
+        dv = self.data_names.get(m, {})
 
         def sub(mt):
             a = int(mt.group(1), 16)
             return ov[a].replace("::", "__") if a in ov else mt.group(0)
-        return re.sub(r"\bFUN_([0-9a-f]{8})\b", sub, text)
+
+        def dsub(mt):
+            a = int(mt.group(1), 16)
+            return dv[a].replace("::", "__") if a in dv else mt.group(0)
+        text = re.sub(r"\bFUN_([0-9a-f]{8})\b", sub, text)
+        return re.sub(r"\b(?:DAT|PTR|PTR_[A-Za-z]\w*?)_([0-9a-f]{8})\b", dsub, text) if dv else text
+
+    def token_key(self, m, tok):
+        """Key for a function token in exported C: FUN_xxxxxxxx, thunk_..., or a flattened
+        name (A__B__C), current or from the live overlay."""
+        if not tok:
+            return None
+        tok = tok.removeprefix("thunk_")
+        mt = re.fullmatch(r"FUN_([0-9a-f]{8})", tok)
+        if mt:
+            k = (m, int(mt.group(1), 16))
+            return k if k in self.funcs else None
+        if m not in self._tok:
+            idx = {}
+            for (mm, a), f in self.funcs.items():
+                if mm == m and not f["ext"]:
+                    idx[f["n"].replace("::", "__")] = a
+            for a, path in self.overlay.get(m, {}).items():
+                idx[path.replace("::", "__")] = a
+            self._tok[m] = idx
+        a = self._tok[m].get(tok)
+        return (m, a) if a is not None else None
+
+    def ctoken(self, key):
+        """Tokens that name this function in exported C (before and after a re-export)."""
+        f = self.funcs[key]
+        toks = {f"FUN_{key[1]:08x}", f["n"].replace("::", "__")}
+        if key[1] in self.overlay.get(key[0], {}):
+            toks.add(self.overlay[key[0]][key[1]].replace("::", "__"))
+        return toks
 
     # ---- edges -------------------------------------------------------------
     def exports(self):
@@ -260,7 +324,9 @@ class World:
             self._desc[m] = out
         return self._desc[m]
 
-    def callers(self, key):
+    def callers(self, key, refs=True):
+        """[(caller key, kind)]: kind "call", "import", "channel", or "ref" (the caller's code
+        takes this function's address: callbacks, constructors installing a vtable entry)."""
         if self._callers is None:
             self._callers = defaultdict(list)
             for k, f in self.funcs.items():
@@ -268,7 +334,13 @@ class World:
                     continue
                 for t, kind in self.callees(k):
                     self._callers[t].append((k, kind))
-        return self._callers.get(key, [])
+                for d in f["data"]:
+                    if d.startswith("fn:"):
+                        t = (k[0], int(d[3:], 16))
+                        if t != k:
+                            self._callers[t].append((k, "ref"))
+        out = self._callers.get(key, [])
+        return out if refs else [c for c in out if c[1] != "ref"]
 
 
 # ---- C text helpers ------------------------------------------------------------
@@ -411,6 +483,22 @@ def cmd_show(w, args):
         print("strings: " + " | ".join(f["strs"])[:600])
     if f["icalls"]:
         print(f"indirect calls: {len(f['icalls'])}")
+    tabs = w.tables_of.get(k, [])
+    if tabs:
+        print("in tables: " + ", ".join(f"0x{t:08x} slot {i}" for t, i in tabs[:8])
+              + (f" (+{len(tabs) - 8})" if len(tabs) > 8 else ""))
+    loose = [d for d in f.get("drefs", []) if not any(int(d, 16) == t + 4 * i for t, i in tabs)]
+    if loose:
+        print("pointed to by data: " + ", ".join(loose[:8]))
+    if args.sites:
+        toks = w.ctoken(k)
+        pat = re.compile(r"\b(?:" + "|".join(re.escape(t) for t in toks) + r")\b")
+        for c, kd in sorted(set(cs)):
+            if c[0] != k[0]:
+                continue
+            for line in w.ctext(c[0]).get(c[1], "").splitlines():
+                if pat.search(line):
+                    print(f"  {w.disp(c):44} {w.live_c(c[0], line.strip())[:150]}")
     if not args.no_code:
         print(w.live_c(k[0], w.ctext(k[0]).get(k[1], "(no C: thunk or external)")))
 
@@ -618,38 +706,40 @@ def xui_classes(w, m):
             mt = re.fullmatch(r'L"([^"]+)"', args[0]) if args else None
             if mt:
                 unreg[mt.group(1)] = (m, a)
+    def wide(expr):
+        sm = re.fullmatch(r'L"([^"]+)"', expr)
+        if sm:
+            return sm.group(1)
+        dm = re.search(r"DAT_([0-9a-f]{8})", expr)
+        return wstr_at(pe, int.from_bytes(pe.va_read(int(dm.group(1), 16), 4), "little")) if dm else ""
+
+    done = set()
     for a, text in texts.items():
-        for _, args in call_args(text, "XuiRegisterClass"):
-            mt = re.fullmatch(r"&local_([0-9a-f]+)", args[0]) if args else None
-            if not mt:
-                continue
-            base = int(mt.group(1), 16)
+        # A class record (XUIClass, 0x28 bytes) built on the stack and passed by address:
+        # to XuiRegisterClass (the shell), or to xuidll's internal register helper, which
+        # also takes the property table. Fields: name, base name, ..., ObjectProc at 0x10,
+        # CreateInstance at 0x14, DestroyInstance at 0x18.
+        for cm in re.finditer(r"\b([A-Za-z_]\w*)\s*\(\s*&local_([0-9a-f]+)\b", text):
+            base = int(cm.group(2), 16)
             fields = {}
             for am in re.finditer(r"\blocal_([0-9a-f]+) = ([^;]+);", text):
                 off = base - int(am.group(1), 16)
                 if 0 <= off < 0x28:
                     fields[off] = am.group(2).strip()
-            nm = re.fullmatch(r'L"([^"]+)"', fields.get(0, ""))
-            if not nm:
-                dm = re.search(r"DAT_([0-9a-f]{8})", fields.get(0, ""))
-                name = wstr_at(pe, int.from_bytes(pe.va_read(int(dm.group(1), 16), 4), "little")) if dm else None
-            else:
-                name = nm.group(1)
-            if not name:
+            name = wide(fields.get(0, ""))
+            basecls = wide(fields.get(4, ""))
+            if not name or not (cm.group(1) == "XuiRegisterClass" or basecls):
                 continue
-            basecls = ""
-            bm = re.fullmatch(r'L"([^"]+)"', fields.get(4, ""))
-            if bm:
-                basecls = bm.group(1)
-            else:
-                dm = re.search(r"DAT_([0-9a-f]{8})", fields.get(4, ""))
-                if dm:
-                    basecls = wstr_at(pe, int.from_bytes(pe.va_read(int(dm.group(1), 16), 4), "little"))
             slots = {}
             for off, role in ((0x10, "ObjectProc"), (0x14, "CreateInstance"), (0x18, "DestroyInstance")):
-                fm = re.search(r"FUN_([0-9a-f]{8})", fields.get(off, ""))
-                if fm:
-                    slots[role] = int(fm.group(1), 16)
+                for tok in re.findall(r"\b(FUN_[0-9a-f]{8}|[A-Za-z_]\w*__\w+)\b", fields.get(off, "")):
+                    k = w.token_key(m, tok)
+                    if k:
+                        slots[role] = k[1]
+                        break
+            if not slots or (name, a) in done:
+                continue
+            done.add((name, a))
             out.append((name, basecls, (m, a), slots, unreg.get(name)))
     return out
 
@@ -782,8 +872,10 @@ def add_name(w, key, path, note):
     if len(parts) < 1 or len(parts) > 5:
         raise SystemExit("need 1 to 4 levels plus a name, e.g. Media/Playback/Queue/Shuffle")
     for p in parts:
-        if not IDENT.match(p):
-            raise SystemExit(f"not a valid identifier: {p!r}")
+        if not IDENT.match(p) or "__" in p:
+            raise SystemExit(f"not a valid identifier (or contains __): {p!r}")
+    if len(parts) > 1 and parts[0] not in LEVEL1:
+        raise SystemExit(f"level 1 must be one of {', '.join(LEVEL1)} (got {parts[0]!r})")
     m, a = key
     p = os.path.join(NAMES, f"{m}.csv")
     rows = list(csv.DictReader(open(p, encoding="utf-8"))) if os.path.exists(p) else []
@@ -802,10 +894,192 @@ def add_name(w, key, path, note):
         wr.writerows(sorted(rows, key=lambda r: int(r["address"], 16)))
 
 
+def resolve_data(w, ref):
+    """module!0xADDR for a global (not a function) inside the module's image."""
+    mod, _, what = ref.rpartition("!")
+    m = w.module(mod) if mod else None
+    mt = re.fullmatch(r"(?:DAT_|PTR_\w*?_|0x)?([0-9a-fA-F]{8})", what)
+    if not m or not mt:
+        raise SystemExit("--data needs module!0xADDR (or module!DAT_xxxxxxxx)")
+    a = int(mt.group(1), 16)
+    pe = w.pe(m)
+    if not pe or not any(pe.image_base + s["rva"] <= a < pe.image_base + s["rva"] + s["vsize"] for s in pe.sections):
+        raise SystemExit(f"0x{a:08x} is not inside {m}")
+    if (m, a) in w.funcs:
+        raise SystemExit(f"0x{a:08x} is a function; drop --data")
+    return (m, a)
+
+
 def cmd_name(w, args):
-    k = w.resolve(args.fn)
+    if args.batch:
+        src = sys.stdin if args.batch == "-" else open(args.batch, encoding="utf-8")
+        n = 0
+        for line in src:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split(None, 2)
+            if len(parts) < 2:
+                raise SystemExit(f"bad batch line: {line!r}")
+            data = parts[0].startswith("data:")
+            ref = parts[0].removeprefix("data:")
+            k = resolve_data(w, ref) if data else w.resolve(ref)
+            add_name(w, k, parts[1], parts[2] if len(parts) > 2 else "")
+            n += 1
+        print(f"{n} names written (run tools/rename.ps1 to re-export)")
+        return
+    if not args.fn or not args.path:
+        raise SystemExit("zq name <fn> <L1/../Name> [note]  (or --batch FILE)")
+    k = resolve_data(w, args.fn) if args.data else w.resolve(args.fn)
     add_name(w, k, args.path, args.note)
     print(f"{short(k[0])}!0x{k[1]:08x} -> {args.path}  (names/{k[0]}.csv; run tools/rename.ps1 to re-export)")
+
+
+def cmd_unname(w, args):
+    k = resolve_data(w, args.fn) if args.data else w.resolve(args.fn)
+    p = os.path.join(NAMES, f"{k[0]}.csv")
+    rows = list(csv.DictReader(open(p, encoding="utf-8"))) if os.path.exists(p) else []
+    keep = [r for r in rows if int(r["address"], 16) != k[1]]
+    if len(keep) == len(rows):
+        raise SystemExit(f"no row for {short(k[0])}!0x{k[1]:08x}")
+    with open(p, "w", newline="", encoding="utf-8") as fh:
+        wr = csv.DictWriter(fh, CSV_COLS)
+        wr.writeheader()
+        wr.writerows(keep)
+    print(f"removed {short(k[0])}!0x{k[1]:08x} (rename.ps1 resets the name in Ghidra)")
+
+
+# ---- rules: names that follow from the code's shape alone ----------------------------
+# Cut-line category -> (level 1, level 2) for API pass-through wrappers.
+AREA = {
+    "strings, locale and text": ("Platform", "Text"), "graphics: OpenGL ES 2.0": ("Platform", "Gles"),
+    "windows and messages (GWES)": ("Platform", "Windows"), "math and C runtime": ("Runtime", "Crt"),
+    "threads and sync": ("Platform", "Sync"), "files and storage": ("Platform", "Files"),
+    "memory": ("Platform", "Memory"), "2D GDI": ("Platform", "Gdi"), "time": ("Platform", "Time"),
+    "graphics: EGL": ("Platform", "Egl"), "modules and processes": ("Platform", "Modules"),
+    "audio": ("Platform", "Audio"), "storage partitions": ("Platform", "Storage"),
+    "caller buffers (IPC marshalling)": ("Platform", "CallerBuffers"), "crypto and hashing": ("Platform", "Crypto"),
+    "registry": ("Platform", "Registry"), "DRM": ("Platform", "Drm"), "message queues (IPC)": ("Platform", "MsgQueue"),
+    "COM": ("Platform", "Com"), "graphics: compositor windows": ("Platform", "Compositor"),
+    "power and battery": ("Platform", "Power"), "device and service I/O": ("Platform", "Devices"),
+    "accessories": ("Platform", "Accessories"), "debug and logging": ("Platform", "Debug"),
+    "network and HTTP": ("Platform", "Network"), "DirectX Media Objects": ("Platform", "Dmo"),
+}
+# API -> (argument index holding a function pointer, role). The callback is named under the
+# namespace of the (named) function that passes it.
+CALLBACK_ARGS = {"CreateThread": (2, "ThreadProc"), "SetTimer": (3, "TimerProc"), "qsort": (3, "Compare"),
+                 "bsearch": (4, "Compare"), "EnumWindows": (0, "EnumWindowsProc"), "atexit": (0, "AtExit")}
+# API -> (struct argument index, field offset, role): WNDCLASSW.lpfnWndProc.
+CALLBACK_FIELDS = {"RegisterClassW": (0, 4, "WindowProc")}
+DECL = re.compile(r"^[A-Za-z_][\w ]*?\**\s*\**\w+(?:\s*\[\w+\])?;$")
+
+
+def split_fn(text):
+    """(return type + name line, [param names], [statements]) of one exported function."""
+    i, j = text.find("{"), text.rfind("}")
+    if i < 0 or j < 0:
+        return "", [], []
+    head = text[:i]
+    pm = re.search(r"\(([^()]*)\)\s*$", head.strip())
+    params = []
+    if pm and pm.group(1).strip() not in ("", "void"):
+        for p in pm.group(1).split(","):
+            idm = re.search(r"(\w+)\s*(?:\[\w*\])?\s*$", p.strip())
+            params.append(idm.group(1) if idm else p.strip())
+    stmts = [ln.strip() for ln in text[i + 1:j].splitlines() if ln.strip()]
+    stmts = [s for s in stmts if s.startswith("return") or not DECL.match(s)]
+    return head, params, stmts
+
+
+def no_casts(e):
+    # a cast is a parenthesized type not preceded by a name (that would be a call)
+    e = re.sub(r"(?<![\w\])])\((?:const )?(?:unsigned )?[A-Za-z_]\w*(?: \*+|\*+)?\)", "", e)
+    return re.sub(r"\s+", " ", e).strip()
+
+
+def cmd_rules(w, args):
+    cut = json.load(open(os.path.join(REPO, "docs", "cut-line.json")))
+    cat_of = {str(it["name"]): cat for cat, items in cut.items() if not cat.startswith("_") for it in items}
+    sugg = defaultdict(list)
+    seen = set()
+    counts = defaultdict(lambda: [0, 0])     # rule -> [matches, suggested]
+
+    def add(rule, k, levels, name, note, ok=True):
+        counts[rule][0] += 1
+        if args.verbose:
+            print(f"  [{rule}] {w.disp(k):44} -> {'::'.join(levels + [name]) if ok else '(left unnamed) ' + note}")
+        if ok and k not in seen and not w.is_named(k):
+            seen.add(k)
+            counts[rule][1] += 1
+            sugg[k[0]].append((k[1], levels, name, f"{note}"))
+
+    for k, f in w.funcs.items():
+        if f["ext"] or f["thunk"] or w.is_named(k):
+            continue
+        text = w.ctext(k[0]).get(k[1], "")
+        head, params, st = split_fn(text)
+        # 1. Pass-through wrapper: the whole body is one system call taking exactly this
+        #    function's parameters in order, returning its result or nothing.
+        if len(f["calls"]) == 1 and f["calls"][0].startswith("ext:") and not f["icalls"] and not f["strs"]:
+            lib, _, api = f["calls"][0][4:].partition("::")
+            body = " ".join(no_casts(s) for s in st)
+            mt = re.fullmatch(r"(?:return )?" + re.escape(api) + r"\((.*)\);(?: return;)?", body)
+            if mt:
+                got = [a.strip() for a in mt.group(1).split(",")] if mt.group(1).strip() else []
+                if got == params:
+                    area = AREA.get(cat_of.get(api)) or (("UI", "Xui") if lib.upper() == "XUIDLL.DLL" else None)
+                    if area and IDENT.match(api):
+                        add("wrapper", k, list(area), api, f"passes its arguments straight to {lib}::{api}")
+                    else:
+                        add("wrapper", k, [], api, f"wrapper of {lib}::{api}, no area for it", ok=False)
+        # 2. Scalar deleting destructor: dtor(this); if (flags & 1) operator delete(this); return this;
+        body = " ".join(no_casts(s) for s in st)
+        mt = re.fullmatch(r"(\w+)\(param_1\); if \(\(param_2 & 1\) != 0\) \{ operator_delete\(param_1\); \} "
+                          r"return param_1;", body)
+        if mt:
+            d = w.token_key(k[0], mt.group(1))
+            if d and w.is_named(d) and "::" in w.name(d):
+                ns = w.name(d).split("::")[:-1]
+                add("deleting-dtor", k, ns, "ScalarDeletingDestructor",
+                    f"calls {w.name(d)} then operator delete when flags & 1")
+            else:
+                add("deleting-dtor", k, [], "", f"destructor {mt.group(1)} is unnamed", ok=False)
+        # 3. Callbacks this function passes to a system API, named under its namespace.
+        for api, (idx, role) in CALLBACK_ARGS.items():
+            for _, cargs in call_args(text, api):
+                if idx < len(cargs):
+                    toks = re.findall(r"\b(FUN_[0-9a-f]{8}|[A-Za-z_]\w*__\w+)\b", cargs[idx])
+                    cb = w.token_key(k[0], toks[0]) if toks else None
+                    if cb:
+                        add("callback", cb, [], role, f"passed to {api} by unnamed {w.disp(k)}", ok=False)
+        for api, (idx, off, role) in CALLBACK_FIELDS.items():
+            for _, cargs in call_args(text, api):
+                sm = re.fullmatch(r"&local_([0-9a-f]+)", cargs[idx]) if idx < len(cargs) else None
+                if sm:
+                    for am in re.finditer(r"\blocal_([0-9a-f]+) = ([^;]+);", text):
+                        if int(sm.group(1), 16) - int(am.group(1), 16) == off:
+                            toks = re.findall(r"\b(FUN_[0-9a-f]{8}|[A-Za-z_]\w*__\w+)\b", am.group(2))
+                            cb = w.token_key(k[0], toks[0]) if toks else None
+                            if cb:
+                                add("callback", cb, [], role, f"{api} window procedure, set by unnamed {w.disp(k)}", ok=False)
+    # Callbacks passed by named functions (the loop above only visits unnamed ones).
+    for k, f in w.funcs.items():
+        if f["ext"] or f["thunk"] or not w.is_named(k) or "::" not in w.name(k):
+            continue
+        text = w.ctext(k[0]).get(k[1], "")
+        ns = w.name(k).split("::")[:-1]
+        if ns[0] not in LEVEL1:
+            continue
+        for api, (idx, role) in CALLBACK_ARGS.items():
+            for _, cargs in call_args(text, api):
+                toks = re.findall(r"\b(FUN_[0-9a-f]{8}|[A-Za-z_]\w*__\w+)\b", cargs[idx]) if idx < len(cargs) else []
+                cb = w.token_key(k[0], toks[0]) if toks else None
+                if cb:
+                    add("callback", cb, ns, role, f"passed to {api} by {w.name(k)}")
+    for rule, (n, s) in sorted(counts.items()):
+        print(f"{rule:14} {n:5} matches, {s:5} suggested")
+    if args.suggest:
+        write_suggestions(w, sugg, "rules")
 
 
 def switch_cases(w, key):
@@ -814,20 +1088,9 @@ def switch_cases(w, key):
     Function tokens may be FUN_xxxxxxxx or flattened names (A__B__C)."""
     m = key[0]
     text = w.ctext(m).get(key[1], "")
-    index = {}
-    for (mm, a), f in w.funcs.items():
-        if mm == m:
-            index[f["n"].replace("::", "__")] = a
-    for a, path in w.overlay.get(m, {}).items():
-        index[path.replace("::", "__")] = a
 
     def k(tok):
-        if not tok:
-            return None
-        tok = tok.removeprefix("thunk_")
-        if re.fullmatch(r"FUN_[0-9a-f]{8}", tok):
-            return (m, int(tok[4:], 16))
-        return (m, index[tok]) if tok in index else None
+        return w.token_key(m, tok)
     labels = {mt.group(1): mt.end() for mt in re.finditer(r"^(LAB_[0-9a-f]{8}):", text, re.M)}
     cases = list(re.finditer(r"^\s*case (0x[0-9a-f]+|\d+):", text, re.M))
     fn = r"([A-Za-z_]\w*)"
@@ -854,8 +1117,39 @@ def switch_cases(w, key):
     return out
 
 
+C_WORDS = {"if", "while", "for", "switch", "return", "sizeof", "do", "case", "goto"}
+
+
+def any_cases(w, key):
+    """[(case labels, [callee tokens])] for every switch in a function: the calls made in
+    each case body (up to the next case label), with fall-through labels grouped."""
+    text = w.ctext(key[0]).get(key[1], "")
+    cases = list(re.finditer(r"^\s*case (0x[0-9a-f]+|-?\d+):|^\s*default:", text, re.M))
+    out = []
+    pending = []
+    for i, cm in enumerate(cases):
+        label = cm.group(1) or "default"
+        end = cases[i + 1].start() if i + 1 < len(cases) else len(text)
+        body = text[cm.end():end]
+        pending.append(label)
+        if not body.strip():
+            continue        # falls through to the next label
+        calls = [t for t in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body)
+                 if t not in C_WORDS and not re.fullmatch(r"(?:u?int|char|short|long|bool|float|double|void|code|undefined\d*|[A-Z_]+)", t)]
+        out.append((pending, list(dict.fromkeys(calls))))
+        pending = []
+    return out
+
+
 def cmd_cases(w, args):
     key = w.resolve(args.fn)
+    if args.any:
+        rows = any_cases(w, key)
+        for labels, calls in rows:
+            names = [w.name(w.token_key(key[0], t)) if w.token_key(key[0], t) else t for t in calls]
+            print(f"  {','.join(labels):24} {', '.join(names)[:130]}")
+        print(f"{len(rows)} case bodies")
+        return
     rows = switch_cases(w, key)
     for val, ad, hd in rows:
         callees = ""
@@ -916,6 +1210,33 @@ def cmd_status(w, args):
         tn += n
         print(f"{short(m):16} {len(ks):9} {n:6} {100 * n / max(1, len(ks)):5.1f}")
     print(f"{'total':16} {tot:9} {tn:6} {100 * tn / max(1, tot):5.1f}")
+    # Names per taxonomy level 1 (functions only; exports and imports count as "other")
+    lv1 = defaultdict(int)
+    for k, f in w.funcs.items():
+        if not f["ext"] and not f["thunk"] and w.is_named(k):
+            top = w.name(k).split("::")[0] if "::" in w.name(k) else ""
+            lv1[top if top in LEVEL1 else "other (exports, CRT symbols)"] += 1
+    print("\n" + "  ".join(f"{k}: {v}" for k, v in sorted(lv1.items(), key=lambda x: -x[1])))
+    if args.since:
+        import subprocess
+        added = changed = removed = 0
+        for m in w.mods:
+            try:
+                old = subprocess.run(["git", "-C", REPO, "show", f"{args.since}:names/{m}.csv"],
+                                     capture_output=True, text=True, encoding="utf-8", check=True).stdout
+            except subprocess.CalledProcessError:
+                old = ""
+            before = {int(r["address"], 16): r for r in csv.DictReader(old.splitlines())} if old else {}
+            p = os.path.join(NAMES, f"{m}.csv")
+            now = {int(r["address"], 16): r for r in csv.DictReader(open(p, encoding="utf-8"))} if os.path.exists(p) else {}
+            a = len(now.keys() - before.keys())
+            r = len(before.keys() - now.keys())
+            c = sum(1 for x in now.keys() & before.keys()
+                    if [now[x][f] for f in CSV_COLS[2:7]] != [before[x][f] for f in CSV_COLS[2:7]])
+            added, changed, removed = added + a, changed + c, removed + r
+            if a or c or r:
+                print(f"  since {args.since}: {short(m):14} +{a} new, {c} renamed, -{r} removed")
+        print(f"since {args.since}: +{added} new, {changed} renamed, -{removed} removed")
     # Per integration category: functions that call that category's system functions
     # directly, and how many of them are named.
     per = defaultdict(lambda: [0, 0])
@@ -969,6 +1290,7 @@ def main():
     p = sp.add_parser("show")
     p.add_argument("fn")
     p.add_argument("--no-code", action="store_true")
+    p.add_argument("--sites", action="store_true", help="each caller's line that calls or references it")
     p = sp.add_parser("link")
     p.add_argument("module", nargs="?")
     p = sp.add_parser("ioctl")
@@ -986,16 +1308,26 @@ def main():
     p.add_argument("--min", type=int, default=8, help="minimum instructions")
     p.add_argument("-v", "--verbose", action="store_true")
     p = sp.add_parser("name")
-    p.add_argument("fn")
-    p.add_argument("path")
+    p.add_argument("fn", nargs="?")
+    p.add_argument("path", nargs="?")
     p.add_argument("note", nargs="?")
+    p.add_argument("--data", action="store_true", help="fn is module!0xADDR of a global")
+    p.add_argument("--batch", help='file (or - for stdin) of "fn path note" lines; data:module!0xADDR for globals')
+    p = sp.add_parser("unname")
+    p.add_argument("fn")
+    p.add_argument("--data", action="store_true")
+    p = sp.add_parser("rules")
+    p.add_argument("--suggest", action="store_true")
+    p.add_argument("-v", "--verbose", action="store_true", help="list every match, also those left unnamed")
     p = sp.add_parser("cases")
     p.add_argument("fn")
+    p.add_argument("--any", action="store_true", help="any switch: the calls in each case")
     p = sp.add_parser("adopt")
     p.add_argument("module")
     p.add_argument("--tag", help="only rows whose note has [tag]")
     p = sp.add_parser("status")
     p.add_argument("--frontier", type=int, default=0)
+    p.add_argument("--since", help="git ref: list names added, renamed or removed since then (e.g. HEAD)")
     args = ap.parse_args()
     w = World()
     {"calls": lambda: cmd_tree(w, args, False), "callers": lambda: cmd_tree(w, args, True),
@@ -1003,7 +1335,8 @@ def main():
      "link": lambda: cmd_link(w, args), "ioctl": lambda: cmd_ioctl(w, args), "com": lambda: cmd_com(w, args),
      "vtables": lambda: cmd_vtables(w, args), "twins": lambda: cmd_twins(w, args),
      "name": lambda: cmd_name(w, args), "status": lambda: cmd_status(w, args),
-     "adopt": lambda: cmd_adopt(w, args), "cases": lambda: cmd_cases(w, args)}[args.cmd]()
+     "adopt": lambda: cmd_adopt(w, args), "cases": lambda: cmd_cases(w, args),
+     "unname": lambda: cmd_unname(w, args), "rules": lambda: cmd_rules(w, args)}[args.cmd]()
 
 
 if __name__ == "__main__":
@@ -1011,6 +1344,7 @@ if __name__ == "__main__":
         main()
     except (BrokenPipeError, OSError) as e:
         if isinstance(e, BrokenPipeError) or getattr(e, "errno", None) == 22:
-            pass        # output pipe closed (e.g. | head)
+            # output pipe closed (e.g. | head): silence the flush at exit too
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         else:
             raise

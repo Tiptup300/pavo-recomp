@@ -4,12 +4,18 @@ The loop for each naming round:
 
 1. Find work: `zq status --frontier 5`, `zq xref <string>`, `zq ioctl`, `zq com`,
    `zq vtables --xui-only`.
-2. Read: `zq show <fn>`, `zq callers <fn> -d 3`, `zq calls <fn> -d 2`, `zq path A B`.
+2. Read: `zq show <fn> --sites`, `zq callers <fn> -d 3`, `zq calls <fn> -d 2`, `zq path A B`,
+   `zq cases <fn> --any`.
 3. Name: `zq name <fn> Level1/Level2/.../Name "note"` (validated: at most four levels,
-   identifiers only, unique path). Generated suggestions go through `zq adopt <module>`.
-4. Spread: `zq twins --suggest`, then `zq adopt`.
-5. Re-export: `powershell -File tools/rename.ps1` (applies `names/*.csv` in Ghidra, then
-   re-exports `decomp/<module>/<module>.c` and `graph.json`).
+   level 1 from the taxonomy, identifiers without `__`, unique path), or many at once with
+   `zq name --batch FILE`. Globals: `zq name --data module!0xADDR ...`. Undo: `zq unname`.
+   Generated suggestions go through `zq adopt <module>`.
+4. Spread: `zq twins --suggest`, `zq vtables --suggest`, `zq rules --suggest`, then `zq adopt`.
+5. Re-export: `powershell -File tools/rename.ps1` (applies `names/*.csv` in Ghidra for the
+   modules whose CSV changed, `-All` for every module, then re-exports
+   `decomp/<module>/<module>.c` and `graph.json`). Removed rows are reset in Ghidra.
+6. Report: `zq status --since HEAD` (coverage plus names added this round), then
+   `tools/commit.sh`.
 
 `zq` overlays `names/*.csv` on every lookup, so names show up before step 5. The C
 from `zq show` substitutes them as well.
@@ -30,7 +36,23 @@ from `zq show` substitutes them as well.
 | 10 | `zq name` / `adopt` / `status` | Add a validated name; move suggestions into `names/<module>.csv` (duplicate paths get `_2`, ...); see coverage per module and the unnamed frontier per cut-line integration. |
 
 Also `zq cases <dispatcher>`: a switch's case → adapter(ctx, handler) table, which
-`tools/zme_commands.py` uses to write `docs/zme-commands.md`.
+`tools/zme_commands.py` uses to write `docs/zme-commands.md`; `--any` lists the calls in
+each case of any switch.
+
+### Tools pass (naming round 3)
+
+| Tool | Change |
+|---|---|
+| `ZuneExportGraph.java` | `drefs` per function: data words holding its address outside literal pools and `.pdata` (vtables, callback structs, class records) |
+| `ZuneApplyNames.java` | resets names whose row was removed (prints `RESET`), so Ghidra never keeps stale names |
+| `rename.ps1` | re-exports only modules whose names CSV changed; `-All` forces every module |
+| `zq show` | table slots and data that point at the function; `--sites` prints each caller's line |
+| `zq callers` | address-taken edges (`[ref]`): callbacks, constructors storing vtable entries |
+| `zq vtables` | XUI class records passed to any register helper, so xuidll's own 46 controls are found |
+| `zq rules` | certain names from code shape: API pass-through wrappers, callbacks of named code (`ThreadProc`, `TimerProc`, `Compare`, `WindowProc`), scalar deleting destructors of named destructors |
+| `zq name` / `unname` | `--batch`, `--data` (globals; live-substituted in `zq show`), taxonomy check on level 1, removal |
+| `zq status` | names per level 1; `--since REF` lists names added, renamed or removed |
+| `zq cases` | `--any` for switches that aren't adapter tables |
 
 Supporting files: `tools/comkb.py` (COM knowledge base, from the installed SDK headers),
 `tools/suggest.ps1` with `ZuneSuggestNames.java` (debug-string names), and
@@ -51,6 +73,10 @@ Supporting files: `tools/comkb.py` (COM knowledge base, from the installed SDK h
 
 - Indirect calls: only COM calls are resolved; other vtable calls still need the class
   work from `zq vtables`.
+- `zq rules` only names what follows from shape alone; most matches wait on a named
+  destructor or a named caller (`zq rules -v` lists them).
+- `ZuneSuggestNames.java` (debug-string names) is exhausted: no unnamed function still
+  references a `Class::Method` string.
 - `zq ioctl` handler cases are command numbers inside the request buffer (the IOCTL code
   itself is the service id, e.g. 0x200/0x201 for ZME).
 - Channel links are conservative: a descriptor ends at its first word that isn't 0, -1
