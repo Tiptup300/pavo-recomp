@@ -229,6 +229,8 @@ xuidll.dll,0x4185abd0,UI,XuiFlowPanel,,,ProcessMessage,"message handler the clas
 xuidll.dll,0x4185b8a0,UI,XuiGridPanel,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiGridPanel"
 xuidll.dll,0x4185c714,UI,XuiTwist,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiTwist"
 xuidll.dll,0x4185cb54,UI,XuiMovie,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiMovie"
+xuidll.dll,0x4185f144,Runtime,Stub,,,ReturnOne,[rules] whole body: return 1;; in 69 tables
+xuidll.dll,0x418605bc,UI,Xui,,,CompareByName,qsort comparator: wcscmp of the names behind two record pointers
 xuidll.dll,0x418617c4,UI,XuiKeyStrip,,,Unregister,"[vtables] XUI class XuiKeyStrip, base XuiControl"
 xuidll.dll,0x41861824,UI,XuiPivot,,,Unregister,"[vtables] XUI class XuiPivot, base XuiScene"
 xuidll.dll,0x41861898,UI,XuiKeyStrip,,,CreateInstance,"[vtables] XUI class XuiKeyStrip, base XuiControl"

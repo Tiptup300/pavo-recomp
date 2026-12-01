@@ -1,11 +1,19 @@
 module,address,level1,level2,level3,level4,name,note
 zcontent_serv.dll,0x418d51f8,Runtime,Entry,,,DllMain,[twins] twin of zmedia_serv!Runtime::Entry::DllMain
+zcontent_serv.dll,0x418d5360,Runtime,Seh,,,FilterExecuteHandler,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d52dc-0x418d52fc in zcontent_serv!ZCN_IOControl
 zcontent_serv.dll,0x418d536c,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zcontent_serv.dll,0x418d53fc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zcontent_serv.dll,0x418d5474,Runtime,Seh,,,FilterExecuteHandler_2,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d5434-0x418d5450 in zcontent_serv!Services::Media::Marshal::Reqc_NoArgs
 zcontent_serv.dll,0x418d5480,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
 zcontent_serv.dll,0x418d54d8,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
+zcontent_serv.dll,0x418d5bfc,Runtime,Seh,,,FilterExecuteHandler_3,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d5b8c-0x418d5bd8 in zcontent_serv!FUN_418d5b50
 zcontent_serv.dll,0x418d5c18,Services,Media,Marshal,,Req1c_VVVV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req1c_VVVV
+zcontent_serv.dll,0x418d5ca4,Runtime,Seh,,,FilterExecuteHandler_4,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d5c54-0x418d5c80 in zcontent_serv!Services::Media::Marshal::Req1c_VVVV
+zcontent_serv.dll,0x418d5d4c,Runtime,Seh,,,FilterExecuteHandler_5,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d5cf4-0x418d5d28 in zcontent_serv!FUN_418d5cb8
 zcontent_serv.dll,0x418d5d68,Services,Media,Marshal,,Req14_VV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_VV
+zcontent_serv.dll,0x418d5dec,Runtime,Seh,,,FilterExecuteHandler_6,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d5da4-0x418d5dc8 in zcontent_serv!Services::Media::Marshal::Req14_VV
+zcontent_serv.dll,0x418d62c8,Runtime,Seh,,,FilterExecuteHandler_7,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d626c-0x418d62a4 in zcontent_serv!FUN_418d6230
+zcontent_serv.dll,0x418d63a4,Runtime,Seh,,,FilterExecuteHandler_8,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d6318-0x418d6380 in zcontent_serv!FUN_418d62dc
 zcontent_serv.dll,0x418d63b8,Services,Content,Ioctl,,Dispatch206,pass 2: ZCN_IOControl code 0x206
 zcontent_serv.dll,0x418d6588,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zcontent_serv.dll,0x418d66b4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
@@ -15,3 +23,6 @@ zcontent_serv.dll,0x418d686c,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(
 zcontent_serv.dll,0x418d6888,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
 zcontent_serv.dll,0x418d68bc,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit
 zcontent_serv.dll,0x418d68f0,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zcontent_serv.dll,0x418d6a00,Runtime,Stub,,,ReturnZero,[rules] whole body: return 0;; in 0 tables
+zcontent_serv.dll,0x418dc364,Platform,Memory,,,LocalFree,[rules] passes its arguments straight to COREDLL.DLL::LocalFree
+zcontent_serv.dll,0x418de0cc,Runtime,Stub,,,Nop,[rules] whole body: return;; in 0 tables

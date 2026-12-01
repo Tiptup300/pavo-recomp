@@ -1,20 +1,39 @@
 module,address,level1,level2,level3,level4,name,note
 zam_serv.dll,0x41892ac0,Runtime,Entry,,,DllMain,[twins] twin of zmedia_serv!Runtime::Entry::DllMain
+zam_serv.dll,0x41892ca4,Runtime,Seh,,,FilterExecuteHandler,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x41892bc4-0x41892be4 in zam_serv!ZAM_IOControl
+zam_serv.dll,0x41897368,Services,AudioManager,Power,,NotificationThread,"CreateThread start routine: message queue + RequestPowerNotifications, signals Zune/CpuChangeEvent"
 zam_serv.dll,0x418995e8,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zam_serv.dll,0x41899abc,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zam_serv.dll,0x41899b34,Runtime,Seh,,,FilterExecuteHandler_2,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x41899af4-0x41899b10 in zam_serv!Services::Media::Marshal::Reqc_NoArgs
 zam_serv.dll,0x41899b40,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
 zam_serv.dll,0x4189a090,Services,Media,Marshal,,Req18_VP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req18_VP
+zam_serv.dll,0x4189a120,Runtime,Seh,,,FilterExecuteHandler_3,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a0cc-0x4189a0fc in zam_serv!Services::Media::Marshal::Req18_VP
 zam_serv.dll,0x4189a134,Services,Media,Marshal,,Req1c_VVP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req1c_VVP
+zam_serv.dll,0x4189a1c8,Runtime,Seh,,,FilterExecuteHandler_4,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a170-0x4189a1a4 in zam_serv!Services::Media::Marshal::Req1c_VVP
 zam_serv.dll,0x4189a1dc,Services,Media,Marshal,,Req14_VV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_VV
+zam_serv.dll,0x4189a260,Runtime,Seh,,,FilterExecuteHandler_5,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a218-0x4189a23c in zam_serv!Services::Media::Marshal::Req14_VV
+zam_serv.dll,0x4189a314,Runtime,Seh,,,FilterExecuteHandler_6,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a2b0-0x4189a2f0 in zam_serv!FUN_4189a274
 zam_serv.dll,0x4189a330,Services,Media,Marshal,,Req20_VVVP,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VVVP
+zam_serv.dll,0x4189a3cc,Runtime,Seh,,,FilterExecuteHandler_7,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a36c-0x4189a3a8 in zam_serv!Services::Media::Marshal::Req20_VVVP
 zam_serv.dll,0x4189a3e0,Services,Media,Marshal,,Req18_VVV,[twins] twin of zmedia_serv!Services::Media::Marshal::Req18_VVV
+zam_serv.dll,0x4189a468,Runtime,Seh,,,FilterExecuteHandler_8,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a41c-0x4189a444 in zam_serv!Services::Media::Marshal::Req18_VVV
+zam_serv.dll,0x4189a518,Runtime,Seh,,,FilterExecuteHandler_9,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a4b8-0x4189a4f4 in zam_serv!FUN_4189a47c
 zam_serv.dll,0x4189a52c,Services,Media,Marshal,,Req10_V,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_V
+zam_serv.dll,0x4189a5a8,Runtime,Seh,,,FilterExecuteHandler_10,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a564-0x4189a584 in zam_serv!Services::Media::Marshal::Req10_V
 zam_serv.dll,0x4189a5bc,Services,Media,Marshal,,Req14_P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_P
+zam_serv.dll,0x4189a644,Runtime,Seh,,,FilterExecuteHandler_11,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a5f4-0x4189a620 in zam_serv!Services::Media::Marshal::Req14_P
+zam_serv.dll,0x4189a6e8,Runtime,Seh,,,FilterExecuteHandler_12,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a694-0x4189a6c4 in zam_serv!FUN_4189a658
+zam_serv.dll,0x4189a784,Runtime,Seh,,,FilterExecuteHandler_13,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a734-0x4189a760 in zam_serv!FUN_4189a6fc
+zam_serv.dll,0x4189a848,Runtime,Seh,,,FilterExecuteHandler_14,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a7d4-0x4189a824 in zam_serv!FUN_4189a798
+zam_serv.dll,0x4189a8e8,Runtime,Seh,,,FilterExecuteHandler_15,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a8a0-0x4189a8c4 in zam_serv!FUN_4189a864
+zam_serv.dll,0x4189a98c,Runtime,Seh,,,FilterExecuteHandler_16,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a938-0x4189a968 in zam_serv!FUN_4189a8fc
+zam_serv.dll,0x4189aa28,Runtime,Seh,,,FilterExecuteHandler_17,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x4189a9d8-0x4189aa04 in zam_serv!FUN_4189a9a0
 zam_serv.dll,0x4189aa34,Services,AudioManager,Ioctl,,Dispatch204,pass 2: ZAM_IOControl code 0x204
 zam_serv.dll,0x4189ec68,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
 zam_serv.dll,0x4189ed54,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 zam_serv.dll,0x4189ef4c,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
 zam_serv.dll,0x4189f910,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
+zam_serv.dll,0x418a21d4,Runtime,Stub,,,Nop,[rules] whole body: return;; in 0 tables
 zam_serv.dll,0x418a334c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 zam_serv.dll,0x418a3478,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zam_serv.dll,0x418a3548,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
@@ -23,3 +42,14 @@ zam_serv.dll,0x418a367c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Cr
 zam_serv.dll,0x418a3744,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 zam_serv.dll,0x418a3760,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
 zam_serv.dll,0x418a3794,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtime::Crt::CInit
+zam_serv.dll,0x418a3978,Platform,Streams,MemoryStream,,AddRef,IStream::AddRef of MemoryStream
+zam_serv.dll,0x418a3980,Platform,Streams,MemoryStream,,QueryInterface,IStream::QueryInterface of MemoryStream
+zam_serv.dll,0x418a3a4c,Platform,Streams,MemoryStream,,Write,IStream::Write of MemoryStream
+zam_serv.dll,0x418a3b28,Platform,Streams,MemoryStream,,Seek,IStream::Seek of MemoryStream
+zam_serv.dll,0x418a3bf4,Platform,Streams,MemoryStream,,Stat,IStream::Stat of MemoryStream
+zam_serv.dll,0x418a3c68,Platform,Streams,MemoryStream,,Commit,IStream::Commit of MemoryStream
+zam_serv.dll,0x418a3c84,Platform,Streams,MemoryStream,,NotImplemented_CopyTo,IStream::CopyTo/LockRegion/UnlockRegion of MemoryStream
+zam_serv.dll,0x418a3c9c,Platform,Streams,MemoryStream,,NotImplemented_Clone,IStream::Clone/Revert of MemoryStream
+zam_serv.dll,0x418a3d38,Platform,Streams,MemoryStream,,Read,IStream::Read of MemoryStream
+zam_serv.dll,0x418a3de4,Platform,Streams,MemoryStream,,SetSize,IStream::SetSize of MemoryStream
+zam_serv.dll,0x418a3eb0,Platform,Streams,MemoryStream,,Release,IStream::Release of MemoryStream

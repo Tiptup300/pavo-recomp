@@ -984,6 +984,31 @@ CALLBACK_ARGS = {"CreateThread": (2, "ThreadProc"), "SetTimer": (3, "TimerProc")
                  "bsearch": (4, "Compare"), "EnumWindows": (0, "EnumWindowsProc"), "atexit": (0, "AtExit")}
 # API -> (struct argument index, field offset, role): WNDCLASSW.lpfnWndProc.
 CALLBACK_FIELDS = {"RegisterClassW": (0, 4, "WindowProc")}
+STUB_NAMES = {0: "ReturnZero", 1: "ReturnOne", 0xFFFFFFFF: "ReturnMinusOne", 0x80004001: "ReturnENotImpl",
+              0x80004002: "ReturnENoInterface", 0x80004005: "ReturnEFail", 0x80070057: "ReturnEInvalidArg",
+              0x8007000E: "ReturnEOutOfMemory"}
+SEH_FILTERS = {1: "FilterExecuteHandler", 0: "FilterContinueSearch", 0xFFFFFFFF: "FilterContinueExecution"}
+
+
+def seh_scopes(w, key):
+    """[(guarded function key, begin, end)] when every data word pointing at this function
+    is the HandlerAddress of a one-record C_SCOPE_TABLE: {Count=1, Begin, End, Handler,
+    JumpTarget}, with Begin < End <= JumpTarget inside the module's code."""
+    pe = w.pe(key[0])
+    drefs = w.funcs[key].get("drefs", [])
+    if not pe or not drefs or w.tables_of.get(key):
+        return []
+    out = []
+    for d in drefs:
+        a = int(d, 16)
+        cnt, begin, end, jump = (int.from_bytes(pe.va_read(a + o, 4), "little") for o in (-12, -8, -4, 4))
+        if not (cnt == 1 and pe.image_base <= begin < end <= jump < pe.image_base + 0x1000000):
+            return []
+        owner = max((fk for fk in w.funcs if fk[0] == key[0] and fk[1] <= begin), default=None, key=lambda x: x[1])
+        out.append((owner, begin, end))
+    return out
+
+
 DECL = re.compile(r"^[A-Za-z_][\w ]*?\**\s*\**\w+(?:\s*\[\w+\])?;$")
 
 
@@ -1057,7 +1082,31 @@ def cmd_rules(w, args):
                     f"calls {w.name(d)} then operator delete when flags & 1")
             else:
                 add("deleting-dtor", k, [], "", f"destructor {mt.group(1)} is unnamed", ok=False)
-        # 3. Callbacks this function passes to a system API, named under its namespace.
+        # 3. Stubs: the whole body returns a constant (or nothing). Identical-code folding
+        #    makes one such function serve many unrelated methods, so the behavior is
+        #    the only name it can carry.
+        if not f["calls"] and not f["icalls"]:
+            sm = re.fullmatch(r"return(?: (-?0x[0-9a-f]+|-?\d+|param_1))?;", body)
+            if sm:
+                v = sm.group(1)
+                if v is None:
+                    nm = "Nop"
+                elif v == "param_1":
+                    nm = "ReturnFirstArg"
+                else:
+                    n = int(v, 0) & 0xFFFFFFFF
+                    nm = STUB_NAMES.get(n, f"Return_{n:x}")
+                scopes = seh_scopes(w, k)
+                if scopes and v is not None and v != "param_1" and (int(v, 0) & 0xFFFFFFFF) in SEH_FILTERS:
+                    # an __except filter expression: HandlerAddress of C_SCOPE_TABLE records
+                    owner = w.disp(scopes[0][0]) if scopes[0][0] else "?"
+                    add("seh-filter", k, ["Runtime", "Seh"], SEH_FILTERS[int(v, 0) & 0xFFFFFFFF],
+                        f"__except filter ({body}) for {len(scopes)} scope record(s); first guards "
+                        f"0x{scopes[0][1]:08x}-0x{scopes[0][2]:08x} in {owner}")
+                else:
+                    add("stub", k, ["Runtime", "Stub"], nm,
+                        f"whole body: {body}; in {len(w.tables_of.get(k, []))} tables")
+        # 4. Callbacks this function passes to a system API, named under its namespace.
         for api, (idx, role) in CALLBACK_ARGS.items():
             for _, cargs in call_args(text, api):
                 if idx < len(cargs):
@@ -1083,6 +1132,19 @@ def cmd_rules(w, args):
         ns = w.name(k).split("::")[:-1]
         if ns[0] not in LEVEL1:
             continue
+        # Destructor behind a named deleting destructor (XUI slot 3 or a rules name):
+        # dtor(this); if (flags & 1) operator delete(this); return this;
+        if w.name(k).split("::")[-1] in ("DeleteThis", "ScalarDeletingDestructor"):
+            body = " ".join(no_casts(s) for s in split_fn(text)[2])
+            mt = re.fullmatch(r"(\w+)\(param_1\); if \(\(param_2 & 1\) != 0\) \{ operator_delete\(param_1\); \} "
+                              r"return param_1;", body)
+            d = w.token_key(k[0], mt.group(1)) if mt else None
+            if d and not w.is_named(d):
+                users = {w.name(c).rsplit("::", 1)[0] for c, kd in w.callers(d, refs=False)}
+                if users == {"::".join(ns)}:
+                    add("dtor", d, ns, "Destructor", f"called by {w.name(k)} before operator delete")
+                else:
+                    add("dtor", d, [], "", f"shared by {len(users)} classes' deleting destructors", ok=False)
         for api, (idx, role) in CALLBACK_ARGS.items():
             for _, cargs in call_args(text, api):
                 toks = re.findall(r"\b(FUN_[0-9a-f]{8}|[A-Za-z_]\w*__\w+)\b", cargs[idx]) if idx < len(cargs) else []

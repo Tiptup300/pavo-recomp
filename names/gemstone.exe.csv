@@ -1,5 +1,11 @@
 module,address,level1,level2,level3,level4,name,note
+gemstone.exe,0x0001c284,UI,Navigator,,,OpenSceneGlobal,OpenScene on the shell's navigator (global 0x00097300); Lyra: id_nav_stub
+gemstone.exe,0x0001c2d8,UI,Navigator,,,NavigateBackGlobal,NavigateBack on the shell's navigator (global 0x00097300); Lyra: Scene_navigateBack
 gemstone.exe,0x0001c4d4,Runtime,Entry,,,Main,"the program's main, called by MainCrtStartup; its result is the exit code"
+gemstone.exe,0x0001e5d8,UI,Navigator,,,NavigateForward,"XuiSceneNavigateForward from the current scene (+0x70) to the new one, notifying both through FUN_0001d92c, then makes it current"
+gemstone.exe,0x0001e6a8,UI,Navigator,,,OpenScene,creates a scene object (FUN_0002ab60 with the navigator's +0x80 context) and navigates forward to it; destroys it on failure
+gemstone.exe,0x0001f77c,UI,Navigator,,,NavigateBack,"when the scene's outer is the current scene, navigates back to the target FUN_0006216c gives"
+gemstone.exe,0x00025ca4,Runtime,Stub,,,ReturnOne,[rules] whole body: return 1;; in 4 tables
 gemstone.exe,0x0002a5cc,UI,GemAcsFWScene,,,Unregister,"[vtables] XUI class GemAcsFWScene, base GemBaseScene"
 gemstone.exe,0x0002a5d8,UI,GemBackgroundScene,,,Unregister,"[vtables] XUI class GemBackgroundScene, base XuiScene"
 gemstone.exe,0x0002a5e4,UI,GemCartConfirmScene,,,Unregister,"[vtables] XUI class GemCartConfirmScene, base GemBaseScene"
@@ -256,7 +262,9 @@ gemstone.exe,0x000307f0,UI,GemSubChannelTunerBar,,,CreateInstance,"[vtables] XUI
 gemstone.exe,0x000308ac,UI,GemTunerBar,,,CreateInstance,"[vtables] XUI class GemTunerBar, base XuiControl"
 gemstone.exe,0x00030958,UI,GemSubChannelTunerBar,,,Register,"[vtables] XUI class GemSubChannelTunerBar, base XuiControl"
 gemstone.exe,0x000309ec,UI,GemTunerBar,,,Register,"[vtables] XUI class GemTunerBar, base XuiControl"
+gemstone.exe,0x00030bb0,UI,GemBaseScene,,,Destructor,[rules] called by UI::GemBaseScene::DeleteThis before operator delete
 gemstone.exe,0x0003199c,UI,GemBaseScene,,,Constructor,"[vtables] shared by 2 XUI classes (GemLibraryListContentScene, GemLibraryListScene...)"
+gemstone.exe,0x0003218c,UI,GemAcsFWScene,,,Destructor,[rules] called by UI::GemAcsFWScene::DeleteThis before operator delete
 gemstone.exe,0x00032370,UI,GemAcsFWScene,,,Virtual02,"[vtables] XUI class GemAcsFWScene, base GemBaseScene, vtable 0x0001439c slot 2"
 gemstone.exe,0x00032400,UI,GemAcsFWScene,,,Constructor,"[vtables] XUI class GemAcsFWScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00032434,UI,GemAcsFWScene,,,DeleteThis,"[vtables] XUI class GemAcsFWScene, base GemBaseScene, vtable 0x0001439c slot 3"
@@ -267,10 +275,12 @@ gemstone.exe,0x00032f68,UI,GemCartConfirmScene,,,Virtual01,"[vtables] XUI class 
 gemstone.exe,0x000334a0,UI,GemCartScene,,,Constructor,"[vtables] XUI class GemCartScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003353c,UI,GemCartScene,,,Virtual02,"[vtables] XUI class GemCartScene, base GemBaseScene, vtable 0x00014528 slot 2"
 gemstone.exe,0x000357a4,UI,GemCartScene,,,Virtual01,"[vtables] XUI class GemCartScene, base GemBaseScene, vtable 0x00014528 slot 1"
+gemstone.exe,0x00035ae8,UI,GemInboxDetailsScene,,,Destructor,[rules] called by UI::GemInboxDetailsScene::DeleteThis before operator delete
 gemstone.exe,0x00036058,UI,GemInboxDetailsScene,,,Virtual02,"[vtables] XUI class GemInboxDetailsScene, base GemBaseScene, vtable 0x00014560 slot 2"
 gemstone.exe,0x00036208,UI,GemInboxDetailsScene,,,Constructor,"[vtables] XUI class GemInboxDetailsScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00036264,UI,GemInboxDetailsScene,,,DeleteThis,"[vtables] XUI class GemInboxDetailsScene, base GemBaseScene, vtable 0x00014560 slot 3"
 gemstone.exe,0x000364f8,UI,GemInboxDetailsScene,,,Virtual01,"[vtables] XUI class GemInboxDetailsScene, base GemBaseScene, vtable 0x00014560 slot 1"
+gemstone.exe,0x000367fc,UI,GemInboxListContentScene,,,Destructor,[rules] called by UI::GemInboxListContentScene::DeleteThis before operator delete
 gemstone.exe,0x00036d7c,UI,GemInboxListContentScene,,,Virtual02,"[vtables] XUI class GemInboxListContentScene, base GemBaseScene, vtable 0x00014610 slot 2"
 gemstone.exe,0x00036dcc,UI,GemInboxListContentScene,,,Constructor,"[vtables] XUI class GemInboxListContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00036df0,UI,GemInboxListContentScene,,,DeleteThis,"[vtables] XUI class GemInboxListContentScene, base GemBaseScene, vtable 0x00014610 slot 3"
@@ -283,19 +293,24 @@ gemstone.exe,0x00037c38,UI,GemExitScene,,,Virtual07,"[vtables] XUI class GemExit
 gemstone.exe,0x00037e4c,UI,GemExitScene,,,Virtual05,"[vtables] XUI class GemExitScene, base GemBaseScene, vtable 0x00014630 slot 5"
 gemstone.exe,0x00038ecc,UI,GemLibraryArtistAboutContentScene,,,Constructor,"[vtables] XUI class GemLibraryArtistAboutContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00038f60,UI,GemLibraryArtistAboutContentScene,,,Virtual02,"[vtables] XUI class GemLibraryArtistAboutContentScene, base GemBaseScene, vtable 0x0001477c slot 2"
+gemstone.exe,0x00038ff0,UI,GemLibraryArtistAboutContentScene,,,Destructor,[rules] called by UI::GemLibraryArtistAboutContentScene::DeleteThis before operator delete
 gemstone.exe,0x00039438,UI,GemLibraryArtistAboutContentScene,,,DeleteThis,"[vtables] XUI class GemLibraryArtistAboutContentScene, base GemBaseScene, vtable 0x0001477c slot 3"
 gemstone.exe,0x00039514,UI,GemLibraryArtistAboutContentScene,,,Virtual01,"[vtables] XUI class GemLibraryArtistAboutContentScene, base GemBaseScene, vtable 0x0001477c slot 1"
 gemstone.exe,0x0003bae0,UI,GemLibraryArtistListContentScene,,,Constructor,"[vtables] XUI class GemLibraryArtistListContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003bbf8,UI,GemLibraryArtistListContentScene,,,Virtual02,"[vtables] XUI class GemLibraryArtistListContentScene, base GemBaseScene, vtable 0x000147e8 slot 2"
+gemstone.exe,0x0003bdf0,UI,GemLibraryArtistListContentScene,,,Destructor,[rules] called by UI::GemLibraryArtistListContentScene::DeleteThis before operator delete
 gemstone.exe,0x0003c1a0,UI,GemLibraryArtistListContentScene,,,DeleteThis,"[vtables] XUI class GemLibraryArtistListContentScene, base GemBaseScene, vtable 0x000147e8 slot 3"
 gemstone.exe,0x0003c4ac,UI,GemLibraryArtistListContentScene,,,Virtual01,"[vtables] XUI class GemLibraryArtistListContentScene, base GemBaseScene, vtable 0x000147e8 slot 1"
 gemstone.exe,0x0003ce9c,UI,GemLibraryArtistPhotoGridContentScene,,,Constructor,"[vtables] XUI class GemLibraryArtistPhotoGridContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003cf1c,UI,GemBaseScene,,,Virtual02_2,"[vtables] shared by 2 XUI classes (GemLibraryArtistPhotoGridContentScene, GemLibraryArtistRelatedListContentScene...)"
+gemstone.exe,0x0003cf8c,UI,GemLibraryArtistPhotoGridContentScene,,,Destructor,[rules] called by UI::GemLibraryArtistPhotoGridContentScene::DeleteThis before operator delete
 gemstone.exe,0x0003d30c,UI,GemLibraryArtistPhotoGridContentScene,,,Virtual01,"[vtables] XUI class GemLibraryArtistPhotoGridContentScene, base GemBaseScene, vtable 0x000149c8 slot 1"
 gemstone.exe,0x0003d528,UI,GemLibraryArtistPhotoGridContentScene,,,DeleteThis,"[vtables] XUI class GemLibraryArtistPhotoGridContentScene, base GemBaseScene, vtable 0x000149c8 slot 3"
 gemstone.exe,0x0003db74,UI,GemLibraryArtistRelatedListContentScene,,,Constructor,"[vtables] XUI class GemLibraryArtistRelatedListContentScene, base GemBaseScene (called from CreateInstance)"
+gemstone.exe,0x0003dbf4,UI,GemLibraryArtistRelatedListContentScene,,,Destructor,[rules] called by UI::GemLibraryArtistRelatedListContentScene::DeleteThis before operator delete
 gemstone.exe,0x0003dfd4,UI,GemLibraryArtistRelatedListContentScene,,,Virtual01,"[vtables] XUI class GemLibraryArtistRelatedListContentScene, base GemBaseScene, vtable 0x000149f4 slot 1"
 gemstone.exe,0x0003e210,UI,GemLibraryArtistRelatedListContentScene,,,DeleteThis,"[vtables] XUI class GemLibraryArtistRelatedListContentScene, base GemBaseScene, vtable 0x000149f4 slot 3"
+gemstone.exe,0x0003e234,UI,GemLibraryAudiobookPartScene,,,Destructor,[rules] called by UI::GemLibraryAudiobookPartScene::DeleteThis before operator delete
 gemstone.exe,0x0003e3ac,UI,GemLibraryAudiobookPartScene,,,Virtual02,"[vtables] XUI class GemLibraryAudiobookPartScene, base GemBaseScene, vtable 0x00014a1c slot 2"
 gemstone.exe,0x0003e484,UI,GemLibraryAudiobookPartScene,,,Constructor,"[vtables] XUI class GemLibraryAudiobookPartScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003e4c0,UI,GemLibraryAudiobookPartScene,,,DeleteThis,"[vtables] XUI class GemLibraryAudiobookPartScene, base GemBaseScene, vtable 0x00014a1c slot 3"
@@ -304,14 +319,17 @@ gemstone.exe,0x0003e904,UI,GemLibraryBaseScene,,,Constructor,"[vtables] XUI clas
 gemstone.exe,0x0003ef40,UI,GemLibraryBaseScene,,,Virtual01,"[vtables] XUI class GemLibraryBaseScene, base GemBaseScene, vtable 0x00014ac4 slot 1"
 gemstone.exe,0x0003f6e8,UI,GemLibraryCategoryScene,,,Constructor,"[vtables] XUI class GemLibraryCategoryScene, base GemLibraryBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003f728,UI,GemLibraryCategoryScene,,,Virtual01,"[vtables] XUI class GemLibraryCategoryScene, base GemLibraryBaseScene, vtable 0x00014b08 slot 1"
+gemstone.exe,0x0003f908,UI,GemLibraryCategoryScene,,,Destructor,[rules] called by UI::GemLibraryCategoryScene::DeleteThis before operator delete
 gemstone.exe,0x0003f948,UI,GemLibraryCategoryScene,,,DeleteThis,"[vtables] XUI class GemLibraryCategoryScene, base GemLibraryBaseScene, vtable 0x00014b08 slot 3"
 gemstone.exe,0x0003fb48,UI,GemLibraryGameScene,,,Constructor,"[vtables] XUI class GemLibraryGameScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0003fb80,UI,GemLibraryCategoryScene,,,Virtual06,"[vtables] XUI class GemLibraryCategoryScene, base GemLibraryBaseScene, vtable 0x00014b08 slot 6"
 gemstone.exe,0x0003fc78,UI,GemLibraryCategoryScene,,,Virtual05,"[vtables] XUI class GemLibraryCategoryScene, base GemLibraryBaseScene, vtable 0x00014b08 slot 5"
+gemstone.exe,0x0003fe18,UI,GemLibraryLetterPickerScene,,,Destructor,[rules] called by UI::GemLibraryLetterPickerScene::DeleteThis before operator delete
 gemstone.exe,0x00040274,UI,GemLibraryLetterPickerScene,,,Virtual02,"[vtables] XUI class GemLibraryLetterPickerScene, base GemBaseScene, vtable 0x00014b74 slot 2"
 gemstone.exe,0x000402cc,UI,GemLibraryLetterPickerScene,,,Constructor,"[vtables] XUI class GemLibraryLetterPickerScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00040308,UI,GemLibraryLetterPickerScene,,,DeleteThis,"[vtables] XUI class GemLibraryLetterPickerScene, base GemBaseScene, vtable 0x00014b74 slot 3"
 gemstone.exe,0x00040418,UI,GemLibraryLetterPickerScene,,,Virtual01,"[vtables] XUI class GemLibraryLetterPickerScene, base GemBaseScene, vtable 0x00014b74 slot 1"
+gemstone.exe,0x00040604,UI,GemLibraryPodcastScene,,,Destructor,[rules] called by UI::GemLibraryPodcastScene::DeleteThis before operator delete
 gemstone.exe,0x0004077c,UI,GemLibraryPodcastScene,,,Virtual02,"[vtables] XUI class GemLibraryPodcastScene, base GemBaseScene, vtable 0x00014b90 slot 2"
 gemstone.exe,0x00040854,UI,GemLibraryPodcastScene,,,Constructor,"[vtables] XUI class GemLibraryPodcastScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00040890,UI,GemLibraryPodcastScene,,,DeleteThis,"[vtables] XUI class GemLibraryPodcastScene, base GemBaseScene, vtable 0x00014b90 slot 3"
@@ -322,8 +340,10 @@ gemstone.exe,0x00040f44,UI,GemLibraryPodcastScene,,,Virtual07,"[vtables] XUI cla
 gemstone.exe,0x00041050,UI,GemLibraryPodcastScene,,,Virtual05,"[vtables] XUI class GemLibraryPodcastScene, base GemBaseScene, vtable 0x00014b90 slot 5"
 gemstone.exe,0x00041f44,UI,GemLibrarySendFriendsListScene,,,Constructor,"[vtables] XUI class GemLibrarySendFriendsListScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00041fa4,UI,GemLibrarySendFriendsListScene,,,Virtual02,"[vtables] XUI class GemLibrarySendFriendsListScene, base GemBaseScene, vtable 0x00014bf4 slot 2"
+gemstone.exe,0x00042054,UI,GemLibrarySendFriendsListScene,,,Destructor,[rules] called by UI::GemLibrarySendFriendsListScene::DeleteThis before operator delete
 gemstone.exe,0x00042290,UI,GemLibrarySendFriendsListScene,,,DeleteThis,"[vtables] XUI class GemLibrarySendFriendsListScene, base GemBaseScene, vtable 0x00014bf4 slot 3"
 gemstone.exe,0x0004249c,UI,GemLibrarySendFriendsListScene,,,Virtual01,"[vtables] XUI class GemLibrarySendFriendsListScene, base GemBaseScene, vtable 0x00014bf4 slot 1"
+gemstone.exe,0x000426b8,UI,GemLibrarySongScene,,,Destructor,[rules] called by UI::GemLibrarySongScene::DeleteThis before operator delete
 gemstone.exe,0x00042950,UI,GemLibrarySongScene,,,Virtual02,"[vtables] XUI class GemLibrarySongScene, base GemBaseScene, vtable 0x00014ca4 slot 2"
 gemstone.exe,0x00042a68,UI,GemLibrarySongScene,,,Constructor,"[vtables] XUI class GemLibrarySongScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00042aac,UI,GemLibrarySongScene,,,DeleteThis,"[vtables] XUI class GemLibrarySongScene, base GemBaseScene, vtable 0x00014ca4 slot 3"
@@ -331,11 +351,13 @@ gemstone.exe,0x00042c30,UI,GemLibrarySongScene,,,Virtual01,"[vtables] XUI class 
 gemstone.exe,0x00042f38,UI,GemLibraryVideoScene,,,Constructor,"[vtables] XUI class GemLibraryVideoScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00042f70,UI,GemLibraryVideoScene,,,Virtual02,"[vtables] XUI class GemLibraryVideoScene, base GemBaseScene, vtable 0x00014ce4 slot 2"
 gemstone.exe,0x000430d0,UI,GemLibraryVideoScene,,,Virtual01,"[vtables] XUI class GemLibraryVideoScene, base GemBaseScene, vtable 0x00014ce4 slot 1"
+gemstone.exe,0x00043590,UI,GemMarketplaceDetailsScene,,,Destructor,[rules] called by UI::GemMarketplaceDetailsScene::DeleteThis before operator delete
 gemstone.exe,0x00044038,UI,GemMarketplaceDetailsScene,,,Virtual02,"[vtables] XUI class GemMarketplaceDetailsScene, base GemBaseScene, vtable 0x00014d18 slot 2"
 gemstone.exe,0x00044210,UI,GemMarketplaceDetailsScene,,,Constructor,"[vtables] XUI class GemMarketplaceDetailsScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00044318,UI,GemMarketplaceDetailsScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceDetailsScene, base GemBaseScene, vtable 0x00014d18 slot 3"
 gemstone.exe,0x00045598,UI,GemMarketplaceDetailsScene,,,Virtual01,"[vtables] XUI class GemMarketplaceDetailsScene, base GemBaseScene, vtable 0x00014d18 slot 1"
 gemstone.exe,0x00045970,UI,GemMarketplaceGamesScene,,,Constructor,"[vtables] XUI class GemMarketplaceGamesScene, base GemLibraryBaseScene (called from CreateInstance)"
+gemstone.exe,0x000459b0,UI,GemMarketplaceGamesScene,,,Destructor,[rules] called by UI::GemMarketplaceGamesScene::DeleteThis before operator delete
 gemstone.exe,0x00045a10,UI,GemMarketplaceGamesScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceGamesScene, base GemLibraryBaseScene, vtable 0x00014d74 slot 3"
 gemstone.exe,0x00045a7c,UI,GemMarketplaceGamesScene,,,Virtual01,"[vtables] XUI class GemMarketplaceGamesScene, base GemLibraryBaseScene, vtable 0x00014d74 slot 1"
 gemstone.exe,0x00047478,UI,GemMarketplaceGamesListContentScene,,,Constructor,"[vtables] XUI class GemMarketplaceGamesListContentScene, base GemBaseScene (called from CreateInstance)"
@@ -351,10 +373,12 @@ gemstone.exe,0x00048e70,UI,GemMarketplaceGamesScene,,,Virtual14,"[vtables] XUI c
 gemstone.exe,0x00049710,UI,GemMarketplaceGamesScene,,,Virtual13,"[vtables] XUI class GemMarketplaceGamesScene, base GemLibraryBaseScene, vtable 0x00014d74 slot 13"
 gemstone.exe,0x00049d18,UI,GemMarketplaceGamesScreensContentScene,,,Constructor,"[vtables] XUI class GemMarketplaceGamesScreensContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00049d8c,UI,GemMarketplaceGamesScreensContentScene,,,Virtual02,"[vtables] XUI class GemMarketplaceGamesScreensContentScene, base GemBaseScene, vtable 0x00014dec slot 2"
+gemstone.exe,0x00049e04,UI,GemMarketplaceGamesScreensContentScene,,,Destructor,[rules] called by UI::GemMarketplaceGamesScreensContentScene::DeleteThis before operator delete
 gemstone.exe,0x00049fa4,UI,GemMarketplaceGamesScreensContentScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceGamesScreensContentScene, base GemBaseScene, vtable 0x00014dec slot 3"
 gemstone.exe,0x0004a014,UI,GemMarketplaceGamesScreensContentScene,,,Virtual01,"[vtables] XUI class GemMarketplaceGamesScreensContentScene, base GemBaseScene, vtable 0x00014dec slot 1"
 gemstone.exe,0x0004aab0,UI,GemMarketplaceMusicScene,,,Constructor,"[vtables] XUI class GemMarketplaceMusicScene, base GemLibraryBaseScene (called from CreateInstance)"
 gemstone.exe,0x0004ab14,UI,GemLibraryBaseScene,,,Virtual02,"[vtables] shared by 2 XUI classes (GemMarketplaceGamesScene, GemMarketplaceMusicScene...)"
+gemstone.exe,0x0004ab6c,UI,GemMarketplaceMusicScene,,,Destructor,[rules] called by UI::GemMarketplaceMusicScene::DeleteThis before operator delete
 gemstone.exe,0x0004abfc,UI,GemMarketplaceMusicScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceMusicScene, base GemLibraryBaseScene, vtable 0x00014e04 slot 3"
 gemstone.exe,0x0004acc0,UI,GemMarketplaceMusicScene,,,Virtual01,"[vtables] XUI class GemMarketplaceMusicScene, base GemLibraryBaseScene, vtable 0x00014e04 slot 1"
 gemstone.exe,0x0004c68c,UI,GemMarketplaceListContentScene,,,Constructor,"[vtables] XUI class GemMarketplaceListContentScene, base GemBaseScene (called from CreateInstance)"
@@ -363,20 +387,25 @@ gemstone.exe,0x0004cc24,UI,GemMarketplaceMusicScene,,,Virtual07,"[vtables] XUI c
 gemstone.exe,0x0004cd54,UI,GemMarketplaceMusicScene,,,Virtual05,"[vtables] XUI class GemMarketplaceMusicScene, base GemLibraryBaseScene, vtable 0x00014e04 slot 5"
 gemstone.exe,0x0004d398,UI,GemMarketplaceMusicGenresContentScene,,,Constructor,"[vtables] XUI class GemMarketplaceMusicGenresContentScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0004d3fc,UI,GemMarketplaceMusicGenresContentScene,,,Virtual02,"[vtables] XUI class GemMarketplaceMusicGenresContentScene, base GemBaseScene, vtable 0x00014e54 slot 2"
+gemstone.exe,0x0004d474,UI,GemMarketplaceMusicGenresContentScene,,,Destructor,[rules] called by UI::GemMarketplaceMusicGenresContentScene::DeleteThis before operator delete
 gemstone.exe,0x0004d538,UI,GemMarketplaceMusicGenresContentScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceMusicGenresContentScene, base GemBaseScene, vtable 0x00014e54 slot 3"
 gemstone.exe,0x0004d73c,UI,GemMarketplaceMusicGenresContentScene,,,Virtual01,"[vtables] XUI class GemMarketplaceMusicGenresContentScene, base GemBaseScene, vtable 0x00014e54 slot 1"
 gemstone.exe,0x0004db34,UI,GemMarketplaceMusicTopScene,,,Constructor,"[vtables] XUI class GemMarketplaceMusicTopScene, base GemLibraryBaseScene (called from CreateInstance)"
 gemstone.exe,0x0004db7c,UI,GemMarketplaceMusicTopScene,,,Virtual02,"[vtables] XUI class GemMarketplaceMusicTopScene, base GemLibraryBaseScene, vtable 0x00014f94 slot 2"
 gemstone.exe,0x0004dbd4,UI,GemMarketplaceMusicTopScene,,,Virtual01,"[vtables] XUI class GemMarketplaceMusicTopScene, base GemLibraryBaseScene, vtable 0x00014f94 slot 1"
+gemstone.exe,0x0004dd8c,UI,GemMarketplaceMusicTopScene,,,Destructor,[rules] called by UI::GemMarketplaceMusicTopScene::DeleteThis before operator delete
 gemstone.exe,0x0004ddd4,UI,GemMarketplaceMusicTopScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceMusicTopScene, base GemLibraryBaseScene, vtable 0x00014f94 slot 3"
 gemstone.exe,0x0004e864,UI,GemMarketplaceScene,,,Constructor,"[vtables] XUI class GemMarketplaceScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0004e8d4,UI,GemMarketplaceScene,,,Virtual02,"[vtables] XUI class GemMarketplaceScene, base GemBaseScene, vtable 0x00014ffc slot 2"
+gemstone.exe,0x0004e9ac,UI,GemMarketplaceScene,,,Destructor,[rules] called by UI::GemMarketplaceScene::DeleteThis before operator delete
 gemstone.exe,0x0004ebfc,UI,GemMarketplaceScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceScene, base GemBaseScene, vtable 0x00014ffc slot 3"
 gemstone.exe,0x0004ec8c,UI,GemMarketplaceScene,,,Virtual01,"[vtables] XUI class GemMarketplaceScene, base GemBaseScene, vtable 0x00014ffc slot 1"
 gemstone.exe,0x0004efd8,UI,GemMarketplaceSearchScene,,,Constructor,"[vtables] XUI class GemMarketplaceSearchScene, base GemLibraryBaseScene (called from CreateInstance)"
 gemstone.exe,0x0004f030,UI,GemMarketplaceSearchScene,,,Virtual02,"[vtables] XUI class GemMarketplaceSearchScene, base GemLibraryBaseScene, vtable 0x00015058 slot 2"
+gemstone.exe,0x0004f080,UI,GemMarketplaceSearchScene,,,Destructor,[rules] called by UI::GemMarketplaceSearchScene::DeleteThis before operator delete
 gemstone.exe,0x0004f0e0,UI,GemMarketplaceSearchScene,,,DeleteThis,"[vtables] XUI class GemMarketplaceSearchScene, base GemLibraryBaseScene, vtable 0x00015058 slot 3"
 gemstone.exe,0x0004f230,UI,GemMarketplaceSearchScene,,,Virtual01,"[vtables] XUI class GemMarketplaceSearchScene, base GemLibraryBaseScene, vtable 0x00015058 slot 1"
+gemstone.exe,0x0004f3f8,UI,GemNowPlayingMusicScene,,,Destructor,[rules] called by UI::GemNowPlayingMusicScene::DeleteThis before operator delete
 gemstone.exe,0x0004f640,UI,GemNowPlayingMusicScene,,,Constructor,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene (called from CreateInstance)"
 gemstone.exe,0x0004f66c,UI,GemNowPlayingMusicScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene, vtable 0x00015080 slot 3"
 gemstone.exe,0x0004f848,UI,GemNowPlayingMusicScene,,,Virtual01,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene, vtable 0x00015080 slot 1"
@@ -386,28 +415,33 @@ gemstone.exe,0x0004fee8,UI,GemNowPlayingMusicListScene,,,Constructor,"[vtables] 
 gemstone.exe,0x0004ff14,UI,GemNowPlayingMusicScene,,,Virtual07,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene, vtable 0x00015080 slot 7"
 gemstone.exe,0x00050050,UI,GemNowPlayingMusicScene,,,Virtual09,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene, vtable 0x00015080 slot 9"
 gemstone.exe,0x00050110,UI,GemNowPlayingMusicScene,,,Virtual05,"[vtables] XUI class GemNowPlayingMusicScene, base GemNowPlayingScene, vtable 0x00015080 slot 5"
+gemstone.exe,0x000506dc,UI,GemNowPlayingMusicMainScene,,,Destructor,[rules] called by UI::GemNowPlayingMusicMainScene::DeleteThis before operator delete
 gemstone.exe,0x0005122c,UI,GemNowPlayingMusicMainScene,,,Virtual02,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene, vtable 0x00015108 slot 2"
 gemstone.exe,0x000514e4,UI,GemNowPlayingMusicMainScene,,,Constructor,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene (called from CreateInstance)"
 gemstone.exe,0x000515f8,UI,GemNowPlayingMusicMainScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene, vtable 0x00015108 slot 3"
 gemstone.exe,0x000524f8,UI,GemNowPlayingMusicMainScene,,,Virtual01,"[vtables] XUI class GemNowPlayingMusicMainScene, base GemNowPlayingMusicScene, vtable 0x00015108 slot 1"
+gemstone.exe,0x000527f4,UI,GemNowPlayingMusicShowScene,,,Destructor,[rules] called by UI::GemNowPlayingMusicShowScene::DeleteThis before operator delete
 gemstone.exe,0x00052d60,UI,GemNowPlayingMusicShowScene,,,Virtual02,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene, vtable 0x00015384 slot 2"
 gemstone.exe,0x00052e18,UI,GemNowPlayingMusicShowScene,,,Constructor,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene (called from CreateInstance)"
 gemstone.exe,0x00052e5c,UI,GemNowPlayingMusicShowScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene, vtable 0x00015384 slot 3"
 gemstone.exe,0x000531a0,UI,GemNowPlayingMusicShowScene,,,Virtual01,"[vtables] XUI class GemNowPlayingMusicShowScene, base GemNowPlayingMusicScene, vtable 0x00015384 slot 1"
 gemstone.exe,0x00053330,UI,GemNowPlayingPicturesScene,,,Constructor,"[vtables] XUI class GemNowPlayingPicturesScene, base GemNowPlayingScene (called from CreateInstance)"
 gemstone.exe,0x00053348,UI,GemNowPlayingPicturesScene,,,Virtual01,"[vtables] XUI class GemNowPlayingPicturesScene, base GemNowPlayingScene, vtable 0x000153dc slot 1"
+gemstone.exe,0x000534b8,UI,GemNowPlayingPicturesMainScene,,,Destructor,[rules] called by UI::GemNowPlayingPicturesMainScene::DeleteThis before operator delete
 gemstone.exe,0x00053f50,UI,GemNowPlayingPicturesMainScene,,,Virtual02,"[vtables] XUI class GemNowPlayingPicturesMainScene, base GemNowPlayingPicturesScene, vtable 0x000153fc slot 2"
 gemstone.exe,0x00054168,UI,GemNowPlayingPicturesMainScene,,,Constructor,"[vtables] XUI class GemNowPlayingPicturesMainScene, base GemNowPlayingPicturesScene (called from CreateInstance)"
 gemstone.exe,0x00054204,UI,GemNowPlayingPicturesMainScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingPicturesMainScene, base GemNowPlayingPicturesScene, vtable 0x000153fc slot 3"
 gemstone.exe,0x00054a74,UI,GemNowPlayingPicturesMainScene,,,Virtual01,"[vtables] XUI class GemNowPlayingPicturesMainScene, base GemNowPlayingPicturesScene, vtable 0x000153fc slot 1"
 gemstone.exe,0x00054d60,UI,GemNowPlayingRadioScene,,,Constructor,"[vtables] XUI class GemNowPlayingRadioScene, base GemNowPlayingScene (called from CreateInstance)"
 gemstone.exe,0x00054d7c,UI,GemNowPlayingRadioScene,,,Virtual01,"[vtables] XUI class GemNowPlayingRadioScene, base GemNowPlayingScene, vtable 0x000155b8 slot 1"
+gemstone.exe,0x000567e0,UI,GemNowPlayingRadioMainScene,,,Destructor,[rules] called by UI::GemNowPlayingRadioMainScene::DeleteThis before operator delete
 gemstone.exe,0x00056820,UI,GemNowPlayingRadioMainScene,,,Virtual02,"[vtables] XUI class GemNowPlayingRadioMainScene, base ?, vtable 0x00015680 slot 2"
 gemstone.exe,0x00056a54,UI,GemNowPlayingRadioMainScene,,,Virtual01,"[vtables] XUI class GemNowPlayingRadioMainScene, base ?, vtable 0x00015680 slot 1"
 gemstone.exe,0x00056c1c,UI,GemNowPlayingRadioMainScene,,,Constructor,"[vtables] XUI class GemNowPlayingRadioMainScene, base ? (called from CreateInstance)"
 gemstone.exe,0x00056cc4,UI,GemNowPlayingRadioMainScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingRadioMainScene, base ?, vtable 0x00015680 slot 3"
 gemstone.exe,0x00057088,UI,GemNowPlayingRadioPresetListScene,,,Virtual04,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 4"
 gemstone.exe,0x0005717c,UI,GemNowPlayingRadioPresetListScene,,,Virtual05,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 5"
+gemstone.exe,0x0005750c,UI,GemNowPlayingRadioPresetListScene,,,Destructor,[rules] called by UI::GemNowPlayingRadioPresetListScene::DeleteThis before operator delete
 gemstone.exe,0x00057564,UI,GemNowPlayingRadioPresetListScene,,,Virtual02,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 2"
 gemstone.exe,0x000575d8,UI,GemNowPlayingRadioPresetListScene,,,Virtual01,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 1"
 gemstone.exe,0x00057784,UI,GemNowPlayingRadioPresetListScene,,,Constructor,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ? (called from CreateInstance)"
@@ -415,6 +449,7 @@ gemstone.exe,0x000577dc,UI,GemNowPlayingRadioPresetListScene,,,DeleteThis,"[vtab
 gemstone.exe,0x00057974,UI,GemNowPlayingScene,,,Constructor,"[vtables] XUI class GemNowPlayingScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0005799c,UI,GemNowPlayingRadioPresetListScene,,,Virtual07,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 7"
 gemstone.exe,0x00057a58,UI,GemNowPlayingRadioPresetListScene,,,Virtual08,"[vtables] XUI class GemNowPlayingRadioPresetListScene, base ?, vtable 0x000157a0 slot 8"
+gemstone.exe,0x00057bb8,UI,GemNowPlayingVideoScene,,,Destructor,[rules] called by UI::GemNowPlayingVideoScene::DeleteThis before operator delete
 gemstone.exe,0x00057e18,UI,GemNowPlayingVideoScene,,,Constructor,"[vtables] XUI class GemNowPlayingVideoScene, base GemNowPlayingScene (called from CreateInstance)"
 gemstone.exe,0x00057e44,UI,GemNowPlayingVideoScene,,,DeleteThis,"[vtables] XUI class GemNowPlayingVideoScene, base GemNowPlayingScene, vtable 0x00015808 slot 3"
 gemstone.exe,0x0005802c,UI,GemNowPlayingVideoScene,,,Virtual01,"[vtables] XUI class GemNowPlayingVideoScene, base GemNowPlayingScene, vtable 0x00015808 slot 1"
@@ -430,16 +465,21 @@ gemstone.exe,0x00058bd8,UI,GemPictureTouchClientScene,,,Virtual06,"[vtables] XUI
 gemstone.exe,0x00058cb0,UI,GemQueueListScene,,,Constructor,"[vtables] XUI class GemQueueListScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00058cf4,UI,GemPictureTouchClientScene,,,Virtual07,"[vtables] XUI class GemPictureTouchClientScene, base XuiScene, vtable 0x00015884 slot 7"
 gemstone.exe,0x0005902c,UI,GemPictureTouchClientScene,,,Virtual05,"[vtables] XUI class GemPictureTouchClientScene, base XuiScene, vtable 0x00015884 slot 5"
+gemstone.exe,0x00059470,UI,GemRefreshScene,,,Destructor,[rules] called by UI::GemRefreshScene::DeleteThis before operator delete
 gemstone.exe,0x000598bc,UI,GemBaseScene,,,Virtual02_3,"[vtables] shared by 2 XUI classes (GemRefreshScene, GemSyncScene...)"
 gemstone.exe,0x0005994c,UI,GemRefreshScene,,,Constructor,"[vtables] XUI class GemRefreshScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00059998,UI,GemRefreshScene,,,DeleteThis,"[vtables] XUI class GemRefreshScene, base GemBaseScene, vtable 0x000158b0 slot 3"
 gemstone.exe,0x00059bdc,UI,GemRefreshScene,,,Virtual01,"[vtables] XUI class GemRefreshScene, base GemBaseScene, vtable 0x000158b0 slot 1"
+gemstone.exe,0x00059f84,UI,GemSettingSetTimeScene,,,SetWheelValue,sets wheel N's touch position offset for a value; Lyra: setWheelValue
+gemstone.exe,0x0005a024,UI,GemSettingSetTimeScene,,,LoadCurrentTime,"local time -> hour, minute and (12-hour mode, +0x28) AM/PM wheels; Lyra: SeedFromClock"
 gemstone.exe,0x0005a204,UI,GemSettingSetTimeScene,,,Constructor,"[vtables] XUI class GemSettingSetTimeScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0005a270,UI,GemSettingSetTimeScene,,,Virtual02,"[vtables] XUI class GemSettingSetTimeScene, base GemBaseScene, vtable 0x00015924 slot 2"
+gemstone.exe,0x0005a3dc,UI,GemSettingSetTimeScene,,,ApplyTime,"reads the wheels, builds the new time with GetSystemTime/SystemTimeToFileTime and writes it through the settings calls; Lyra: OnOk_writeClock"
 gemstone.exe,0x0005a614,UI,GemSettingSetTimeScene,,,Virtual01,"[vtables] XUI class GemSettingSetTimeScene, base GemBaseScene, vtable 0x00015924 slot 1"
 gemstone.exe,0x0005ad54,UI,DeleteBrowserHistoryScene,,,Constructor,"[vtables] XUI class DeleteBrowserHistoryScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0005ad74,UI,DeleteBrowserHistoryScene,,,Virtual01,"[vtables] XUI class DeleteBrowserHistoryScene, base GemBaseScene, vtable 0x00015aa0 slot 1"
 gemstone.exe,0x0005ae64,UI,DeleteBrowserHistoryScene,,,Virtual02,"[vtables] XUI class DeleteBrowserHistoryScene, base GemBaseScene, vtable 0x00015aa0 slot 2"
+gemstone.exe,0x0005aed8,UI,GemSettingPinLockScene,,,Destructor,[rules] called by UI::GemSettingPinLockScene::DeleteThis before operator delete
 gemstone.exe,0x0005b0c8,UI,GemSettingPinLockScene,,,Virtual02,"[vtables] XUI class GemSettingPinLockScene, base GemBaseScene, vtable 0x00015ab4 slot 2"
 gemstone.exe,0x0005b2f8,UI,GemSettingPinLockScene,,,Constructor,"[vtables] XUI class GemSettingPinLockScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0005b39c,UI,GemSettingPinLockScene,,,DeleteThis,"[vtables] XUI class GemSettingPinLockScene, base GemBaseScene, vtable 0x00015ab4 slot 3"
@@ -450,6 +490,7 @@ gemstone.exe,0x0005bbd0,UI,GemSettingScreenLockScene,,,DeleteThis,"[vtables] XUI
 gemstone.exe,0x0005bc14,UI,GemSettingScreenLockScene,,,Virtual01,"[vtables] XUI class GemSettingScreenLockScene, base GemBaseScene, vtable 0x00015be4 slot 1"
 gemstone.exe,0x0005d158,UI,GemSettingsListScene,,,Constructor,"[vtables] XUI class GemSettingsListScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x0005d1c8,UI,GemSettingsListScene,,,Virtual02,"[vtables] XUI class GemSettingsListScene, base GemBaseScene, vtable 0x00016a50 slot 2"
+gemstone.exe,0x0005d1f4,UI,GemSettingsListScene,,,Destructor,[rules] called by UI::GemSettingsListScene::DeleteThis before operator delete
 gemstone.exe,0x0005d360,UI,GemSettingsListScene,,,DeleteThis,"[vtables] XUI class GemSettingsListScene, base GemBaseScene, vtable 0x00016a50 slot 3"
 gemstone.exe,0x0005d458,UI,GemSettingsListScene,,,Virtual01,"[vtables] XUI class GemSettingsListScene, base GemBaseScene, vtable 0x00016a50 slot 1"
 gemstone.exe,0x0005d900,UI,GemSettingScene,,,Constructor,"[vtables] XUI class GemSettingScene, base GemBaseScene (called from CreateInstance)"
@@ -464,15 +505,18 @@ gemstone.exe,0x0005e170,UI,GemSettingsListScene,,,Virtual14,"[vtables] XUI class
 gemstone.exe,0x0005e19c,UI,GemSettingsListScene,,,Virtual13,"[vtables] XUI class GemSettingsListScene, base GemBaseScene, vtable 0x00016a50 slot 13"
 gemstone.exe,0x0005f890,UI,GemStartGridScene,,,Constructor,"[vtables] XUI class GemStartGridScene, base XuiScene (called from CreateInstance)"
 gemstone.exe,0x0005f95c,UI,GemStartGridScene,,,Virtual02,"[vtables] XUI class GemStartGridScene, base XuiScene, vtable 0x00016d34 slot 2"
+gemstone.exe,0x0005fa8c,UI,GemStartGridScene,,,Destructor,[rules] called by UI::GemStartGridScene::DeleteThis before operator delete
 gemstone.exe,0x0005fe80,UI,GemStartGridScene,,,DeleteThis,"[vtables] XUI class GemStartGridScene, base XuiScene, vtable 0x00016d34 slot 3"
 gemstone.exe,0x0006026c,UI,GemStartGridScene,,,Virtual01,"[vtables] XUI class GemStartGridScene, base XuiScene, vtable 0x00016d34 slot 1"
 gemstone.exe,0x00060e0c,UI,GemStartListScene,,,Constructor,"[vtables] XUI class GemStartListScene, base XuiScene (called from CreateInstance)"
 gemstone.exe,0x00060e4c,UI,GemStartListScene,,,Virtual02,"[vtables] XUI class GemStartListScene, base XuiScene, vtable 0x00016e40 slot 2"
+gemstone.exe,0x00060ec4,UI,GemStartListScene,,,Destructor,[rules] called by UI::GemStartListScene::DeleteThis before operator delete
 gemstone.exe,0x00061038,UI,GemStartListScene,,,DeleteThis,"[vtables] XUI class GemStartListScene, base XuiScene, vtable 0x00016e40 slot 3"
 gemstone.exe,0x00061304,UI,GemStartListScene,,,Virtual01,"[vtables] XUI class GemStartListScene, base XuiScene, vtable 0x00016e40 slot 1"
 gemstone.exe,0x0006178c,UI,GemStartScene,,,Constructor,"[vtables] XUI class GemStartScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x000617c0,UI,GemStartScene,,,Virtual02,"[vtables] XUI class GemStartScene, base GemBaseScene, vtable 0x00016e64 slot 2"
 gemstone.exe,0x00061eb8,UI,GemStartScene,,,Virtual01,"[vtables] XUI class GemStartScene, base GemBaseScene, vtable 0x00016e64 slot 1"
+gemstone.exe,0x0006219c,UI,GemSyncScene,,,Destructor,[rules] called by UI::GemSyncScene::DeleteThis before operator delete
 gemstone.exe,0x00062534,UI,GemSyncScene,,,Constructor,"[vtables] XUI class GemSyncScene, base GemBaseScene (called from CreateInstance)"
 gemstone.exe,0x00062598,UI,GemSyncScene,,,DeleteThis,"[vtables] XUI class GemSyncScene, base GemBaseScene, vtable 0x00016ee8 slot 3"
 gemstone.exe,0x00062e60,UI,GemSyncScene,,,Virtual01,"[vtables] XUI class GemSyncScene, base GemBaseScene, vtable 0x00016ee8 slot 1"
@@ -484,10 +528,16 @@ gemstone.exe,0x00063a04,UI,GemUserCardScene,,,Virtual01,"[vtables] XUI class Gem
 gemstone.exe,0x00064b4c,UI,GemBaseScene,,,Constructor_2,"[vtables] XUI class GemBaseScene, base XuiScene (called from CreateInstance)"
 gemstone.exe,0x00064b6c,UI,GemBaseScene,,,Virtual02_4,"[vtables] XUI class GemBaseScene, base XuiScene, vtable 0x000170d4 slot 2"
 gemstone.exe,0x000653f4,UI,GemBaseScene,,,Virtual01_2,"[vtables] XUI class GemBaseScene, base XuiScene, vtable 0x000170d4 slot 1"
+gemstone.exe,0x0006c8cc,Platform,Streams,XuiResourceStream,,AddRef,IStream::AddRef of XuiResourceStream
+gemstone.exe,0x0006c8e0,Platform,Streams,XuiResourceStream,,Read,IStream::Read of XuiResourceStream
+gemstone.exe,0x0006c91c,Platform,Streams,XuiResourceStream,,Seek,IStream::Seek of XuiResourceStream
+gemstone.exe,0x0006c9d4,Platform,Streams,XuiResourceStream,,Stat,IStream::Stat of XuiResourceStream
+gemstone.exe,0x0006cabc,Platform,Streams,XuiResourceStream,,Release,IStream::Release of XuiResourceStream
 gemstone.exe,0x0006d894,UI,ZuneBatteryIcon,,,Constructor,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar (called from CreateInstance)"
 gemstone.exe,0x0006dc24,UI,ZuneBatteryIcon,,,Virtual01,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar, vtable 0x00019c14 slot 1"
 gemstone.exe,0x0006e9f0,UI,ZuneContextMenu,,,Constructor,"[vtables] XUI class ZuneContextMenu, base XuiScene (called from CreateInstance)"
 gemstone.exe,0x0006ea4c,UI,ZuneContextMenu,,,Virtual02,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x00019cc4 slot 2"
+gemstone.exe,0x0006eadc,UI,ZuneContextMenu,,,Destructor,[rules] called by UI::ZuneContextMenu::DeleteThis before operator delete
 gemstone.exe,0x0006eb68,UI,ZuneContextMenu,,,Virtual01,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x00019cc4 slot 1"
 gemstone.exe,0x0006ecd4,UI,ZuneContextMenu,,,DeleteThis,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x00019cc4 slot 3"
 gemstone.exe,0x0006ecf8,UI,ZunePlayIcon,,,Constructor,"[vtables] XUI class ZunePlayIcon, base XuiControl (called from CreateInstance)"
@@ -499,7 +549,26 @@ gemstone.exe,0x0006fad0,UI,ZuneVirtualList,,,Virtual01,"[vtables] XUI class Zune
 gemstone.exe,0x00070cc8,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
 gemstone.exe,0x00070db4,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 gemstone.exe,0x00070fac,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
+gemstone.exe,0x0007aae8,Platform,Streams,Shared,,QueryInterface,"IStream::QueryInterface shared by FileStream, MemoryStream, XuiResourceStream"
+gemstone.exe,0x0007abb4,Platform,Streams,MemoryStream,,Write,IStream::Write of MemoryStream
+gemstone.exe,0x0007ac90,Platform,Streams,MemoryStream,,Seek,IStream::Seek of MemoryStream
+gemstone.exe,0x0007ad5c,Platform,Streams,MemoryStream,,Stat,IStream::Stat of MemoryStream
+gemstone.exe,0x0007aecc,Platform,Streams,MemoryStream,,Read,IStream::Read of MemoryStream
+gemstone.exe,0x0007af78,Platform,Streams,MemoryStream,,SetSize,IStream::SetSize of MemoryStream
+gemstone.exe,0x0007b044,Platform,Streams,MemoryStream,,Release,IStream::Release of MemoryStream
+gemstone.exe,0x0007b0bc,Platform,Streams,Shared,,AddRef,"IStream::AddRef shared by FileStream, MemoryStream"
+gemstone.exe,0x0007b104,Platform,Streams,FileStream,,Read,IStream::Read of FileStream
+gemstone.exe,0x0007b1a4,Platform,Streams,FileStream,,Write,IStream::Write of FileStream
+gemstone.exe,0x0007b244,Platform,Streams,FileStream,,SetSize,IStream::SetSize of FileStream
+gemstone.exe,0x0007b338,Platform,Streams,FileStream,,Seek,IStream::Seek of FileStream
+gemstone.exe,0x0007b400,Platform,Streams,FileStream,,Stat,IStream::Stat of FileStream
+gemstone.exe,0x0007b4d0,Platform,Streams,FileStream,,Commit,IStream::Commit of FileStream
+gemstone.exe,0x0007b524,Runtime,Stub,,,ReturnENotImpl,[rules] whole body: return 0x80004001;; in 12 tables
+gemstone.exe,0x0007b530,Platform,Streams,Shared,,NotImplemented_CopyTo,"IStream::CopyTo/LockRegion/SetSize/UnlockRegion shared by FileStream, MemoryStream, XuiResourceStream"
+gemstone.exe,0x0007b644,Platform,Streams,FileStream,,Release,IStream::Release of FileStream
 gemstone.exe,0x0007b784,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
+gemstone.exe,0x0007e178,Platform,Time,,,GetLocalTime,GetSystemTime plus a minutes offset read from setting 0x832 (a time-zone bias); Lyra: GetLocalTime_wrapper
+gemstone.exe,0x0007f3cc,Runtime,Stub,,,Nop,[rules] whole body: return;; in 2 tables
 gemstone.exe,0x00084718,Runtime,Crt,,,FreeArgv,atexit handler that frees the argv block
 gemstone.exe,0x00084814,Runtime,Crt,,,ParseCommandLine,module path + command line -> argc and a malloc'd argv block
 gemstone.exe,0x000849d8,Runtime,Crt,,,MainCrtStartup,"process startup: saves the module handle, builds argc/argv from the module path and command line, runs C initializers, calls the program's main, then exit and process exit"
@@ -523,11 +592,13 @@ gemstone.exe,0x0008627c,UI,GemAlertNotify,,,Virtual09,"[vtables] XUI class GemAl
 gemstone.exe,0x000863a4,UI,GemContentTouch,,,Constructor,"[vtables] XUI class GemContentTouch, base XuiTouch (called from CreateInstance)"
 gemstone.exe,0x000866e4,UI,GemContentTouch,,,Virtual01,"[vtables] XUI class GemContentTouch, base XuiTouch, vtable 0x0001bf50 slot 1"
 gemstone.exe,0x0008678c,UI,Shared,,,SharedSlot_0008678c,"[vtables] shared by 29 XUI classes (DeleteBrowserHistoryScene, GemAlertNotify, GemBaseScene, GemCartConfirmScene...)"
+gemstone.exe,0x0008694c,UI,GemDemoNotify,,,Destructor,[rules] called by UI::GemDemoNotify::DeleteThis before operator delete
 gemstone.exe,0x00086b44,UI,GemDemoNotify,,,Constructor,"[vtables] XUI class GemDemoNotify, base XuiElement (called from CreateInstance)"
 gemstone.exe,0x00086b78,UI,GemDemoNotify,,,DeleteThis,"[vtables] XUI class GemDemoNotify, base XuiElement, vtable 0x0001bf90 slot 3"
 gemstone.exe,0x00086d48,UI,GemDemoNotify,,,Virtual01,"[vtables] XUI class GemDemoNotify, base XuiElement, vtable 0x0001bf90 slot 1"
 gemstone.exe,0x00086f18,UI,GemMultiButton,,,Constructor,"[vtables] XUI class GemMultiButton, base XuiButton (called from CreateInstance)"
 gemstone.exe,0x00086f48,UI,GemMultiButton,,,Virtual01,"[vtables] XUI class GemMultiButton, base XuiButton, vtable 0x0001bfd4 slot 1"
+gemstone.exe,0x00086fb0,UI,GemMultiButton,,,Destructor,[rules] called by UI::GemMultiButton::DeleteThis before operator delete
 gemstone.exe,0x00086ff0,UI,GemMultiButton,,,DeleteThis,"[vtables] XUI class GemMultiButton, base XuiButton, vtable 0x0001bfd4 slot 3"
 gemstone.exe,0x000870a8,UI,GemStripButton,,,Constructor,"[vtables] XUI class GemStripButton, base XuiButton (called from CreateInstance)"
 gemstone.exe,0x0008714c,UI,GemStripButton,,,Virtual01,"[vtables] XUI class GemStripButton, base XuiButton, vtable 0x0001bfe8 slot 1"
@@ -536,6 +607,7 @@ gemstone.exe,0x0008747c,UI,GemTimeline,,,Virtual01,"[vtables] XUI class GemTimel
 gemstone.exe,0x000874e4,UI,GemZoomTouch,,,Constructor,"[vtables] XUI class GemZoomTouch, base XuiTouch (called from CreateInstance)"
 gemstone.exe,0x00087e9c,UI,GemZoomTouch,,,Virtual01,"[vtables] XUI class GemZoomTouch, base XuiTouch, vtable 0x0001c100 slot 1"
 gemstone.exe,0x00097124,Runtime,Security,,,Cookie,the module's stack cookie
+gemstone.exe,0x00097300,UI,Navigator,,,Instance,the shell's scene navigator (current scene at +0x70)
 gemstone.exe,0x0009746c,Runtime,Crt,,,Argv,argument vector from ParseCommandLine (freed by FreeArgv)
 gemstone.exe,0x00097470,Runtime,Crt,,,Argc,argument count from ParseCommandLine
 gemstone.exe,0x00097474,Runtime,Entry,,,ModuleHandle,module handle saved by MainCrtStartup

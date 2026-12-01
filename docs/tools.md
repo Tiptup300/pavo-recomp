@@ -49,7 +49,7 @@ each case of any switch.
 | `zq show` | table slots and data that point at the function; `--sites` prints each caller's line |
 | `zq callers` | address-taken edges (`[ref]`): callbacks, constructors storing vtable entries |
 | `zq vtables` | XUI class records passed to any register helper, so xuidll's own 46 controls are found |
-| `zq rules` | certain names from code shape: API pass-through wrappers, callbacks of named code (`ThreadProc`, `TimerProc`, `Compare`, `WindowProc`), scalar deleting destructors of named destructors |
+| `zq rules` | certain names from code shape: API pass-through wrappers, callbacks of named code (`ThreadProc`, `TimerProc`, `Compare`, `WindowProc`), scalar deleting destructors of named destructors, destructors behind named `DeleteThis` slots, constant-return stubs (`Runtime::Stub`), and `__except` filters (`Runtime::Seh`) found as the HandlerAddress of C_SCOPE_TABLE records `{1, begin, end, filter, jump}` |
 | `zq name` / `unname` | `--batch`, `--data` (globals; live-substituted in `zq show`), taxonomy check on level 1, removal |
 | `zq status` | names per level 1; `--since REF` lists names added, renamed or removed |
 | `zq cases` | `--any` for switches that aren't adapter tables |

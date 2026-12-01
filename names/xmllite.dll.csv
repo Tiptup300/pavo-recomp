@@ -5,6 +5,7 @@ xmllite.dll,0x417d26d0,Platform,XmlLite,Unknown,,AddRef,"IUnknown::AddRef shared
 xmllite.dll,0x417d26d8,Platform,XmlLite,Reader,,GetBaseUri,IXmlReader vtable 0x417d1068 slot 18
 xmllite.dll,0x417d2740,Platform,XmlLite,Reader,,GetAttributeCount,IXmlReader vtable 0x417d1068 slot 23
 xmllite.dll,0x417d275c,Platform,XmlLite,Reader,,IsEOF,IXmlReader vtable 0x417d1068 slot 25
+xmllite.dll,0x417d2834,Runtime,Stub,,,Return_8000ffff,[rules] whole body: return 0x8000ffff;; in 1 tables
 xmllite.dll,0x417d2ad0,Platform,XmlLite,Reader,,GetProperty,IXmlReader vtable 0x417d1068 slot 4
 xmllite.dll,0x417d2bcc,Platform,XmlLite,Reader,,GetNodeType,IXmlReader vtable 0x417d1068 slot 7
 xmllite.dll,0x417d2bec,Platform,XmlLite,Reader,,MoveToElement,IXmlReader vtable 0x417d1068 slot 11
@@ -26,6 +27,8 @@ xmllite.dll,0x417d3a08,Platform,XmlLite,Reader,,MoveToAttributeByName,IXmlReader
 xmllite.dll,0x417d3ae4,Platform,XmlLite,Reader,,GetLocalName,IXmlReader vtable 0x417d1068 slot 14
 xmllite.dll,0x417d3b80,Platform,XmlLite,Reader,,GetValue,IXmlReader vtable 0x417d1068 slot 16
 xmllite.dll,0x417d3d40,Platform,XmlLite,Reader,,ReadValueChunk,IXmlReader vtable 0x417d1068 slot 17
+xmllite.dll,0x417e3f00,Runtime,Stub,,,ReturnZero,[rules] whole body: return 0;; in 10 tables
+xmllite.dll,0x417e485c,Runtime,Stub,,,ReturnOne,[rules] whole body: return 1;; in 1 tables
 xmllite.dll,0x417e9ad4,Platform,XmlLite,Writer,,QueryInterface,IXmlWriter vtable 0x417d1740 slot 0
 xmllite.dll,0x417e9b64,Platform,XmlLite,Unknown,,Release,"IUnknown::Release shared by the XmlLite objects' interfaces (reader, writer)"
 xmllite.dll,0x417e9b6c,Platform,XmlLite,Writer,,GetProperty,IXmlWriter vtable 0x417d1740 slot 4
@@ -58,6 +61,7 @@ xmllite.dll,0x417ecea8,Platform,XmlLite,Writer,,WriteWhitespace,IXmlWriter vtabl
 xmllite.dll,0x417ed348,Platform,XmlLite,Writer,,WriteNodeShallow,IXmlWriter vtable 0x417d1740 slot 21
 xmllite.dll,0x417ed928,Platform,XmlLite,Writer,,WriteAttributeString,IXmlWriter vtable 0x417d1740 slot 7
 xmllite.dll,0x417edff4,Platform,XmlLite,Writer,,WriteStartElement,IXmlWriter vtable 0x417d1740 slot 27
+xmllite.dll,0x417f2dd8,Runtime,Stub,,,Nop,[rules] whole body: return;; in 1 tables
 xmllite.dll,0x417f34f4,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
 xmllite.dll,0x417f3680,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 xmllite.dll,0x417f3734,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit

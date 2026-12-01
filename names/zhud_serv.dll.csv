@@ -1,14 +1,24 @@
 module,address,level1,level2,level3,level4,name,note
 zhud_serv.dll,0x419b5450,Runtime,Entry,,,DllMain,"the module's DllMain, called by DllMainCrtStartup with (module, reason)"
+zhud_serv.dll,0x419b5690,Runtime,Seh,,,FilterExecuteHandler,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b5604-0x419b5624 in zhud_serv!ZHD_IOControl
 zhud_serv.dll,0x419b56f4,Services,Media,Marshal,CallerBuffer,Close,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Close
 zhud_serv.dll,0x419b6044,Services,Media,Marshal,,Reqc_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Reqc_NoArgs
+zhud_serv.dll,0x419b60bc,Runtime,Seh,,,FilterExecuteHandler_2,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b607c-0x419b6098 in zhud_serv!Services::Media::Marshal::Reqc_NoArgs
 zhud_serv.dll,0x419b60c8,Services,Media,Marshal,,CheckCallerPointer,[twins] twin of zmedia_serv!Services::Media::Marshal::CheckCallerPointer
 zhud_serv.dll,0x419b6120,Services,Media,Marshal,CallerBuffer,Open,[twins] twin of zmedia_serv!Services::Media::Marshal::CallerBuffer::Open
 zhud_serv.dll,0x419b61b8,Services,Media,Marshal,,Req10_V,[twins] twin of zmedia_serv!Services::Media::Marshal::Req10_V
+zhud_serv.dll,0x419b6234,Runtime,Seh,,,FilterExecuteHandler_3,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b61f0-0x419b6210 in zhud_serv!Services::Media::Marshal::Req10_V
 zhud_serv.dll,0x419b62b4,Services,Media,Marshal,,Req14_P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_P
+zhud_serv.dll,0x419b633c,Runtime,Seh,,,FilterExecuteHandler_4,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b62ec-0x419b6318 in zhud_serv!Services::Media::Marshal::Req14_P
+zhud_serv.dll,0x419b65e0,Runtime,Seh,,,FilterExecuteHandler_5,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b655c-0x419b65bc in zhud_serv!FUN_419b6520
 zhud_serv.dll,0x419b65fc,Services,Media,Marshal,,Req14_NoArgs,[twins] twin of zmedia_serv!Services::Media::Marshal::Req14_NoArgs
+zhud_serv.dll,0x419b6684,Runtime,Seh,,,FilterExecuteHandler_6,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b6638-0x419b6660 in zhud_serv!Services::Media::Marshal::Req14_NoArgs
+zhud_serv.dll,0x419b6734,Runtime,Seh,,,FilterExecuteHandler_7,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b66d4-0x419b6710 in zhud_serv!FUN_419b6698
+zhud_serv.dll,0x419b6808,Runtime,Seh,,,FilterExecuteHandler_8,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b6784-0x419b67e4 in zhud_serv!FUN_419b6748
 zhud_serv.dll,0x419b6824,Services,Media,Marshal,,Req20_VW10P,[twins] twin of zmedia_serv!Services::Media::Marshal::Req20_VW10P
+zhud_serv.dll,0x419b68cc,Runtime,Seh,,,FilterExecuteHandler_9,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x419b6860-0x419b68a8 in zhud_serv!Services::Media::Marshal::Req20_VW10P
 zhud_serv.dll,0x419b68d8,Services,Hud,Ioctl,,Dispatch208,pass 2: ZHD_IOControl code 0x208
+zhud_serv.dll,0x419b72c0,Runtime,Stub,,,Nop,[rules] whole body: return;; in 2 tables
 zhud_serv.dll,0x419b9808,UI,ZuneBatteryIcon,,,Unregister,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar"
 zhud_serv.dll,0x419b9814,UI,ZunePlayIcon,,,Unregister,"[vtables] XUI class ZunePlayIcon, base XuiControl"
 zhud_serv.dll,0x419b9820,UI,ZuneWifiIcon,,,Unregister,"[vtables] XUI class ZuneWifiIcon, base XuiControl"
@@ -119,6 +129,7 @@ zhud_serv.dll,0x419bcff4,UI,HudActiveBaseScene,,,Virtual05,"[vtables] XUI class 
 zhud_serv.dll,0x419bd3f0,UI,HudAutoConnectScene,,,Constructor,"[vtables] XUI class HudAutoConnectScene, base HudActiveBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419bd420,UI,HudActiveBaseScene,,,Virtual02,"[vtables] shared by 2 XUI classes (HudAutoConnectScene, HudNetworkConnectScene...)"
 zhud_serv.dll,0x419bd77c,UI,HudAutoConnectScene,,,Virtual01,"[vtables] XUI class HudAutoConnectScene, base HudActiveBaseScene, vtable 0x419b2204 slot 1"
+zhud_serv.dll,0x419bdb44,UI,ConnectivityRootScene,,,Destructor,[rules] called by UI::ConnectivityRootScene::DeleteThis before operator delete
 zhud_serv.dll,0x419bdde8,UI,ConnectivityRootScene,,,Constructor,"[vtables] XUI class ConnectivityRootScene, base HudRootBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419bde14,UI,ConnectivityRootScene,,,DeleteThis,"[vtables] XUI class ConnectivityRootScene, base HudRootBaseScene, vtable 0x419b2264 slot 3"
 zhud_serv.dll,0x419be094,UI,ConnectivityRootScene,,,Virtual01,"[vtables] XUI class ConnectivityRootScene, base HudRootBaseScene, vtable 0x419b2264 slot 1"
@@ -134,6 +145,7 @@ zhud_serv.dll,0x419c45e4,UI,HudKeyboardScene,,,Virtual01,"[vtables] XUI class Hu
 zhud_serv.dll,0x419c4f34,UI,HudKeyboardTVOutScene,,,Constructor,"[vtables] XUI class HudKeyboardTVOutScene, base HudActiveBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419c4fec,UI,HudKeyboardTVOutScene,,,Virtual02,"[vtables] XUI class HudKeyboardTVOutScene, base HudActiveBaseScene, vtable 0x419b3900 slot 2"
 zhud_serv.dll,0x419c62b8,UI,HudKeyboardTVOutScene,,,Virtual01,"[vtables] XUI class HudKeyboardTVOutScene, base HudActiveBaseScene, vtable 0x419b3900 slot 1"
+zhud_serv.dll,0x419c6a5c,UI,HudPinLockScene,,,Destructor,[rules] called by UI::HudPinLockScene::DeleteThis before operator delete
 zhud_serv.dll,0x419c6c90,UI,HudPinLockScene,,,Virtual02,"[vtables] XUI class HudPinLockScene, base HudActiveBaseScene, vtable 0x419b3a30 slot 2"
 zhud_serv.dll,0x419c6ec0,UI,HudPinLockScene,,,Constructor,"[vtables] XUI class HudPinLockScene, base HudActiveBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419c6f48,UI,HudPinLockScene,,,DeleteThis,"[vtables] XUI class HudPinLockScene, base HudActiveBaseScene, vtable 0x419b3a30 slot 3"
@@ -156,6 +168,7 @@ zhud_serv.dll,0x419cb0bc,UI,HudMediaControllerVideoScene,,,Virtual01,"[vtables] 
 zhud_serv.dll,0x419cb550,UI,HudMediaControllerVideoInfoScene,,,Constructor,"[vtables] XUI class HudMediaControllerVideoInfoScene, base HudActiveBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419cb594,UI,HudMediaControllerVideoInfoScene,,,Virtual02,"[vtables] XUI class HudMediaControllerVideoInfoScene, base HudActiveBaseScene, vtable 0x419b4058 slot 2"
 zhud_serv.dll,0x419cb8e4,UI,HudMediaControllerVideoInfoScene,,,Virtual01,"[vtables] XUI class HudMediaControllerVideoInfoScene, base HudActiveBaseScene, vtable 0x419b4058 slot 1"
+zhud_serv.dll,0x419cbd88,UI,HudMessageBoxScene,,,Destructor,[rules] called by UI::HudMessageBoxScene::DeleteThis before operator delete
 zhud_serv.dll,0x419cc2f8,UI,HudMessageBoxScene,,,Virtual02,"[vtables] XUI class HudMessageBoxScene, base HudActiveBaseScene, vtable 0x419b410c slot 2"
 zhud_serv.dll,0x419cc3c8,UI,HudMessageBoxScene,,,Constructor,"[vtables] XUI class HudMessageBoxScene, base HudActiveBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419cc414,UI,HudMessageBoxScene,,,DeleteThis,"[vtables] XUI class HudMessageBoxScene, base HudActiveBaseScene, vtable 0x419b410c slot 3"
@@ -175,6 +188,7 @@ zhud_serv.dll,0x419cdcd0,UI,HudOffSwitchScene,,,Constructor,"[vtables] XUI class
 zhud_serv.dll,0x419cdd54,UI,HudOffSwitchScene,,,Virtual02,"[vtables] XUI class HudOffSwitchScene, base HudActiveBaseScene, vtable 0x419b4290 slot 2"
 zhud_serv.dll,0x419cddc4,UI,Shared,,,SharedSlot_419cddc4,"[vtables] shared by 18 XUI classes (HudActiveBaseScene, HudAutoConnectScene, HudDebugOverlayScene, HudKeyboardScene...)"
 zhud_serv.dll,0x419ce0cc,UI,HudOffSwitchScene,,,Virtual01,"[vtables] XUI class HudOffSwitchScene, base HudActiveBaseScene, vtable 0x419b4290 slot 1"
+zhud_serv.dll,0x419ce37c,UI,DimmerRootScene,,,Destructor,[rules] called by UI::DimmerRootScene::DeleteThis before operator delete
 zhud_serv.dll,0x419ce45c,UI,DimmerRootScene,,,Constructor,"[vtables] XUI class DimmerRootScene, base HudRootBaseScene (called from CreateInstance)"
 zhud_serv.dll,0x419ce488,UI,DimmerRootScene,,,DeleteThis,"[vtables] XUI class DimmerRootScene, base HudRootBaseScene, vtable 0x419b42c4 slot 3"
 zhud_serv.dll,0x419ce538,UI,DimmerRootScene,,,Virtual01,"[vtables] XUI class DimmerRootScene, base HudRootBaseScene, vtable 0x419b42c4 slot 1"
@@ -189,6 +203,14 @@ zhud_serv.dll,0x419d15f8,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Pl
 zhud_serv.dll,0x419d16cc,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 zhud_serv.dll,0x419d18c4,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
 zhud_serv.dll,0x419d2a30,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
+zhud_serv.dll,0x419d4448,Platform,Streams,XuiResourceStream,,AddRef,IStream::AddRef of XuiResourceStream
+zhud_serv.dll,0x419d445c,Platform,Streams,XuiResourceStream,,Read,IStream::Read of XuiResourceStream
+zhud_serv.dll,0x419d4498,Platform,Streams,XuiResourceStream,,Seek,IStream::Seek of XuiResourceStream
+zhud_serv.dll,0x419d4550,Platform,Streams,XuiResourceStream,,Stat,IStream::Stat of XuiResourceStream
+zhud_serv.dll,0x419d45f0,Platform,Streams,XuiResourceStream,,NotImplemented_Clone,IStream::Clone/Commit/Revert/Write of XuiResourceStream
+zhud_serv.dll,0x419d45fc,Platform,Streams,XuiResourceStream,,NotImplemented_CopyTo,IStream::CopyTo/LockRegion/SetSize/UnlockRegion of XuiResourceStream
+zhud_serv.dll,0x419d4614,Platform,Streams,XuiResourceStream,,QueryInterface,IStream::QueryInterface of XuiResourceStream
+zhud_serv.dll,0x419d46d8,Platform,Streams,XuiResourceStream,,Release,IStream::Release of XuiResourceStream
 zhud_serv.dll,0x419d4ef0,UI,ZuneBatteryIcon,,,Constructor,"[vtables] XUI class ZuneBatteryIcon, base XuiProgressBar (called from CreateInstance)"
 zhud_serv.dll,0x419d5280,UI,ZuneBatteryIcon,,,Virtual01,[twins] twin of gemstone!UI::ZuneBatteryIcon::Virtual01
 zhud_serv.dll,0x419d5348,UI,ZunePlayIcon,,,Constructor,"[vtables] XUI class ZunePlayIcon, base XuiControl (called from CreateInstance)"
@@ -199,6 +221,7 @@ zhud_serv.dll,0x419d6090,UI,ZuneVirtualList,,,Constructor,"[vtables] XUI class Z
 zhud_serv.dll,0x419d62a4,UI,ZuneVirtualList,,,Virtual01,"[vtables] XUI class ZuneVirtualList, base XuiList, vtable 0x419b4cd8 slot 1"
 zhud_serv.dll,0x419d6f1c,UI,ZuneContextMenu,,,Constructor,"[vtables] XUI class ZuneContextMenu, base XuiScene (called from CreateInstance)"
 zhud_serv.dll,0x419d6f78,UI,ZuneContextMenu,,,Virtual02,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 2"
+zhud_serv.dll,0x419d7008,UI,ZuneContextMenu,,,Destructor,[rules] called by UI::ZuneContextMenu::DeleteThis before operator delete
 zhud_serv.dll,0x419d7094,UI,ZuneContextMenu,,,Virtual01,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 1"
 zhud_serv.dll,0x419d7200,UI,ZuneContextMenu,,,DeleteThis,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 3"
 zhud_serv.dll,0x419d7ea0,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
