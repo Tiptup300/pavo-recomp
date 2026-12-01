@@ -3,6 +3,46 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: testing against the original (xmllite, `tools/ztest.py`, `docs/testing.md`)
+
+- **All of xmllite was run both ways**: every function, 3 inputs each, the original ARM
+  code in Ghidra's emulator and the recompiled C on the Android emulator. Of 1,763
+  conclusive trials, 1,718 agree exactly: return value, logged import calls, every
+  changed byte. 39 more differ only in ways the compiler is allowed to cause (which
+  access faults first through a bad pointer, stores moved before a fault). 585 of 591
+  functions agree on every trial. Before the fixes below, 518 did.
+- **Locals used as one buffer were a real bug.** `Reader::GetValue` passes `&local_2c` to
+  a callee that fills `local_2c`, `local_28` and `local_24`; as separate C locals,
+  `local_24` stayed 0 and the compiler folded the test on it away. `fixc` now puts the
+  stack locals of every function that takes a local's address into one frame buffer at
+  their original offsets (Ghidra's names give them: `local_2c` is entry sp − 0x2c).
+  xmllite has 129 such functions (322 locals).
+- **Ghidra can print a switch's default case as a bare label**
+  (`switchD_417d2b04::default:`) without a C `default:`. Out-of-range values then left
+  the switch in C. Two cases, both in xmllite; `fixc` adds the `default:`.
+- **The same string can sit at two addresses.** `fixc` found string literals by
+  searching the image and took the first copy, so `FUN_417e47a0` returned the address of
+  the other copy of `L"<?xml version=\"1.0\"?>"`. `ZuneExportC` now writes the address the
+  code uses after each literal (`/*@417d15d4*/`).
+- **Ghidra loses a return value set by conditional instructions**
+  (`moveq r0, #0; ldrne r0, [sp]`): six xmllite functions, such as `FUN_417e1d4c`, fall
+  off the end of a non-void function. `fixc --check` counts them ("return value lost").
+  Not fixed yet.
+- **Allowed differences**, seen in the remaining trials: clang drops a load whose value
+  is unused (the original faulted on it, the C didn't), orders independent loads either
+  way, and sinks a load into a loop (a store then comes before the fault).
+- **Ghidra 12.2's legacy emulator can't run ARM `BX`**: its ARM state modifier
+  (deprecated since 12.1) changes the context while executing, which `Emulate` forbids
+  ("emulator is not STOPPED"). `ZuneEmuTrials` replaces that behaviour. The firmware has no
+  Thumb functions (counted in all of xmllite).
+- **The Android emulator's ARM translator (Berberis) lives in the low 4 GB**, in a new
+  place each launch (`libberberis_exec_region.so` and its code cache between `0x40ace000`
+  and `0x4233f000` in the runs seen), sometimes over xmllite's image at `0x417d0000`. Under
+  translation, a fault in a floating-point load or inside libc's `memcpy` can't reach the
+  program's signal handler, and Android's crash report then takes minutes per crash.
+  None of this applies on the phone, which runs arm64 natively. Workarounds:
+  `docs/testing.md`.
+
 ## 2026-12-01: floats and imports (zd3d, xuidll, gemstone)
 
 - **The Zune passes floats and doubles in integer registers** ("softfp"): a float

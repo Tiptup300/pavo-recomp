@@ -113,9 +113,11 @@ errors are the easy ones, because the compiler finds every site.
   any arguments). With firmware prototypes locked to integers this matches, except a
   64-bit result, which `z_fn` cuts to 32 bits. Not checked yet whether any call through
   a pointer expects one.
-- **Locals that Ghidra reads in pieces** (`ZPIECE`) work within one variable. The one
-  store spanning two locals (`_iStack_34`) is split by `fixc`; a read spanning two
-  locals would need the original frame layout and isn't handled.
+- **Locals that Ghidra reads in pieces** (`ZPIECE`) work within one variable. In every
+  function that takes a stack local's address, the stack locals sit at their original
+  offsets in one frame buffer (`fixc`'s frame rule, 2026-12-01), so a callee filling
+  neighbouring locals through one pointer, or a read spanning two locals, sees the
+  Zune's layout. Functions that never take a local's address keep ordinary C locals.
 - **Functions are inlined into each other** at `-O2`. That's fine for the logic, but a
   crash address then names the outer function. The PC build can use `-O0`.
 - **Constants that Ghidra read as addresses**, such as `DAT_0000dbff` (a UTF-16 surrogate

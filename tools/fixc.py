@@ -63,7 +63,7 @@ C_TYPES = {"void", "char", "short", "int", "long", "float", "double", "signed", 
            "bool", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
            "uint32_t", "uint64_t", "uintptr_t"}
 STAR = re.compile(r"\b(?:(struct|union|enum)\s+)?([A-Za-z_]\w*)(\s*)(\*+)")
-LIT = re.compile(r'(L?)"((?:[^"\\\n]|\\.)*)"')
+LIT = re.compile(r'(L?)"((?:[^"\\\n]|\\.)*)"(?: /\*@([0-9a-f]+)\*/)?')
 PROTO = re.compile(r"\b(\w+)\(.*; // @([0-9a-f]+)$", re.M)
 THUNK = re.compile(r"^#define (\w+) \w+ // @([0-9a-f]+)$", re.M)
 EXTERN = re.compile(r"^extern (.+?); // @([0-9a-f]+)(.*)$", re.M)
@@ -313,6 +313,69 @@ def whole_slots(text):
     return "".join(parts), n
 
 
+FRAME_DECL = re.compile(r"^(\s+)([A-Za-z_][\w\s*]*?\s\**)((?:[a-z]*Stack_|local_)([0-9a-f]+))((?:\s*\[\d+\])*);$", re.M)
+
+
+def frames(text):
+    """Locals at their original stack offsets. Ghidra names a stack local after its
+    offset below the entry sp (local_2c is sp-0x2c, auStack_34 is sp-0x34), and the code
+    may use neighbours as one buffer: GetValue passes &local_2c to a callee that fills
+    local_2c, local_28 and local_24. Separate C locals needn't be adjacent, so in every
+    function that takes a stack local's address (or has a stack array), the stack locals
+    become views into one frame buffer, z_frame, laid out as on the Zune."""
+    n_fn = n_var = 0
+    parts = re.split(r"(\n// [0-9a-f]{8} )", text)
+    for p in range(0, len(parts), 2):
+        body = parts[p]
+        decls = [m for m in FRAME_DECL.finditer(body)]
+        if not decls:
+            continue
+        names = {m.group(3) for m in decls}
+        taken = any(m.group(5) for m in decls) or any(
+            re.search(r"&\s*" + v + r"\b|ZPIECE3?\([^,]*,\s*" + v + r"\b", body) for v in names)
+        if not taken:
+            continue
+        size = (max(int(m.group(4), 16) for m in decls) + 7) & ~7
+        top = size + 16   # room above the deepest local's offset, in case one is larger than its slot
+        for m in reversed(decls):
+            body = body[:m.start()] + body[m.end() + 1:]   # the declaration and its newline
+        first = decls[0]
+        body = body[:first.start()] + f"{first.group(1)}uint8_t z_frame[{top}] __attribute__((aligned(8)));\n" + \
+            body[first.start():]
+        for m in decls:
+            t, v, off, dims = m.group(2).strip(), m.group(3), int(m.group(4), 16), m.group(5).replace(" ", "")
+            view = f"(*({t} (*){dims})(z_frame + {size - off}))" if dims else f"(*({t} *)(z_frame + {size - off}))"
+            decl_at = body.index("z_frame[")
+            head, rest = body[:decl_at], body[decl_at:]
+            body = head + re.sub(r"(?<![\w.>])" + v + r"\b", lambda _: view, rest)
+            n_var += 1
+        parts[p] = body
+        n_fn += 1
+    return "".join(parts), n_fn, n_var
+
+
+def switch_defaults(text):
+    """Ghidra sometimes prints a switch's default case only as its label,
+    "switchD_417d2b04__default:", with no C "default:". A value outside the cases then
+    leaves the switch in C, where the original went to the default code (xmllite's
+    Reader::GetProperty returned E_NOTIMPL). The label gets a "default:"."""
+    lines, n = text.split("\n"), 0
+    for i, line in enumerate(lines):
+        m = re.match(r"^(\s*)switchD_\w+__default:$", line)
+        if not m:
+            continue
+        ind = len(m.group(1))
+        for j in range(i - 1, -1, -1):
+            s = lines[j]
+            if re.match(r"^\s*default:", s) and len(s) - len(s.lstrip()) == ind:
+                break
+            if re.match(r"^\s*switch\s*\(", s) and len(s) - len(s.lstrip()) <= ind:   # case labels sit at the switch's indent
+                lines[i] = f"{m.group(1)}default:\n{line}"
+                n += 1
+                break
+    return "\n".join(lines), n
+
+
 def calls(text):
     """(*X)(args) -> Z_CALL(X)(args), nested ones too."""
     out, i, n = [], 0, 0
@@ -394,6 +457,9 @@ def literals(text, img):
     def lit(m):
         nonlocal found, missing
         wide = m.group(1) == "L"
+        if m.group(3):   # ZuneExportC gave the address the code uses (the text can repeat)
+            found += 1
+            return f"(({'wchar16' if wide else 'char'} *)0x{m.group(3)}u)"
         try:
             s = unescape(m.group(2))
             data = s.encode("utf-16-le") + b"\0\0" if wide else s.encode("latin-1") + b"\0"
@@ -456,6 +522,8 @@ def fix(module):
     c, n_sc = struct_casts(c, {t for _, t in TYPEDEF_STRUCT.findall(h)})
     c, n_bits = bitcasts(c, types)
     c, n_slots = whole_slots(c)
+    c, n_frames, n_framed = frames(c)
+    c, n_default = switch_defaults(c)
     c, n_zero = zero_invented(c)
     c, n_raw = raw_registers(c)
     n_zero += n_raw
@@ -466,7 +534,8 @@ def fix(module):
     print(f"{module}: decomp/{module}/fixed/  wchar_t {counts[0]}, long {counts[1] + counts[2]}, "
           f"size_t {counts[3]}, structs moved {moved}, literals {lit_ok} (not found {lit_missing}), "
           f"Z_CALL {n_calls}, function values {n_fn}, pointer types {n_h + n_c}, bit casts {n_bits}, "
-          f"slot stores {n_slots}, invented variables zeroed {n_zero}, globals {n_glob}")
+          f"slot stores {n_slots}, frames {n_frames} ({n_framed} locals), switch defaults {n_default}, "
+          f"invented variables zeroed {n_zero}, globals {n_glob}")
     return os.path.join(out, module + ".c")
 
 
@@ -576,6 +645,14 @@ def hazards(cfile):
                 if any(pat.search(ln) and not DECL.match(ln) for ln in body.split("\n")))
         if n:
             parts.append(f"{name} {n}")
+    # A non-void function that falls off its end: Ghidra lost the return value, as with
+    # a result set by conditional instructions (moveq r0, #0; ldrne r0, [sp]) in xmllite.
+    cmd = [tool("clang"), TARGET, "-fsyntax-only", "-ferror-limit=0", "-Wno-everything", "-Wreturn-type",
+           "-fms-extensions", "-I" + HERE, cfile]
+    err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    n = len(re.findall(r"warning: non-void function does not return a value", err))
+    if n:
+        parts.append(f"return value lost {n}")
     print("  silent hazards (functions): " + (", ".join(parts) if parts else "none"))
 
 

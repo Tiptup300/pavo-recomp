@@ -356,7 +356,7 @@ public class ZuneExportC extends GhidraScript {
                         && top.getOutput() != null && top.getOutput().getSize() == 8) {
                     text += "_8";   // VCVT.F64: a double's bits (ghidra.h)
                 }
-                b.append(t instanceof ClangVariableToken ? floatConstant(t, text) : text);
+                b.append(t instanceof ClangVariableToken ? stringAddress(t, floatConstant(t, text)) : text);
             }
             b.append(StringUtilities.LINE_SEPARATOR);
         }
@@ -407,6 +407,29 @@ public class ZuneExportC extends GhidraScript {
             return Double.doubleToRawLongBits(Double.parseDouble(text)) == bits ? text : Double.toHexString(d);
         }
         return text;
+    }
+
+    // Ghidra prints a pointer to a string as the string's text, and the same text can sit
+    // at several addresses (xmllite has two copies of L"<?xml version=\"1.0\"?>"). The
+    // address the code uses follows as a comment, "L\"...\" /*@417d15d4*/", for fixc.
+    int stringAddresses;
+
+    private String stringAddress(ClangToken t, String text) {
+        if (!text.startsWith("\"") && !text.startsWith("L\"") && !text.startsWith("u\"")) return text;
+        Varnode vn = ((ClangVariableToken) t).getVarnode();
+        PcodeOp op = t.getPcodeOp();
+        long a = -1;
+        if (vn != null && vn.isConstant()) {
+            a = vn.getOffset();
+        } else if (op != null && op.getOpcode() == PcodeOp.PTRSUB && op.getInput(0).isConstant()
+                && op.getInput(0).getOffset() == 0 && op.getInput(1).isConstant()) {
+            a = op.getInput(1).getOffset();
+        } else if (op != null && op.getOpcode() == PcodeOp.COPY && op.getInput(0).isConstant()) {
+            a = op.getInput(0).getOffset();
+        }
+        if (a <= 0) return text;
+        stringAddresses++;
+        return text + String.format(" /*@%x*/", a);
     }
 
     private String flatten(String c) {
@@ -487,6 +510,6 @@ public class ZuneExportC extends GhidraScript {
         }
         println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed
             + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floats=" + floatConstants
-            + " pieces=" + pieces);
+            + " pieces=" + pieces + " strings=" + stringAddresses);
     }
 }
