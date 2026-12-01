@@ -753,6 +753,45 @@ def irfix(text):
     return "\n".join(out), n, left
 
 
+GEP = re.compile(r"^(\s*)(%[\w.]+) = getelementptr((?: inbounds| nuw| nusw| inrange\([^)]*\))*) (.*)$")
+
+
+def irwrap(text):
+    """Addresses in a local array wrap at 32 bits, as on ARM.
+
+    "buf[len - 2]" with an unsigned 32-bit len of 0 is 4 bytes below buf on the Zune (the
+    address wraps mod 2**32); arm64 zero-extends the index and lands about 8 GB above
+    (gemstone's FUN_0006abf8 crashed at 0x21eff9096). P32 pointers already wrap, their
+    arithmetic being 32-bit; locals are native pointers. Firmware stacks are in the arena
+    below 4 GB (docs/arena.md), so a GEP on a local (an alloca, or a GEP of one) with a
+    zero-extended index keeps the low 32 bits of its result."""
+    out, n = [], 0
+    local, zext = set(), set()
+    for line in text.split("\n"):
+        if line.startswith("define "):
+            local, zext = set(), set()
+        m = re.match(r"\s*(%[\w.]+) = (alloca|zext i32) ", line)
+        if m:
+            (local if m.group(2) == "alloca" else zext).add(m.group(1))
+        g = GEP.match(line)
+        if g:
+            ops = g.group(4)
+            base = re.search(r", ptr (%[\w.]+)", ops)
+            if base and base.group(1) in local:
+                local.add(g.group(2))
+                idx = re.findall(r"\bi64 (%[\w.]+)", ops[base.end():])
+                if any(i in zext for i in idx):
+                    ind, r, tmp = g.group(1), g.group(2), f"%zw.{n}"
+                    out += [f"{ind}{tmp} = getelementptr {ops}",
+                            f"{ind}{tmp}.i = ptrtoint ptr {tmp} to i64",
+                            f"{ind}{tmp}.m = and i64 {tmp}.i, 4294967295",
+                            f"{ind}{r} = inttoptr i64 {tmp}.m to ptr"]
+                    n += 1
+                    continue
+        out.append(line)
+    return "\n".join(out), n
+
+
 SHIFT = re.compile(r"^(\s*)(%[\w.]+) = (shl|lshr|ashr)((?: nuw| nsw| exact)*) (i(\d+)) ([^,]+), (%[\w.]+)$")
 
 
@@ -802,6 +841,7 @@ def build(cfile):
     with open(ll, encoding="utf-8") as f:
         text, n, left = irfix(f.read())
     text, shifts = irshifts(text)
+    text, wraps = irwrap(text)
     with open(ll, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     r = subprocess.run([tool("clang"), TARGET, "-O2", "-ffp-contract=off", "-c", "-o", obj, ll],
@@ -811,7 +851,8 @@ def build(cfile):
         return
     fns = len(re.findall(r"^define ", text, re.M))
     print(f"  object: {os.path.relpath(obj, ROOT)} ({os.path.getsize(obj)} bytes, {fns} functions); "
-          f"{n} memory ops through 32-bit pointers recast, {shifts} variable shifts given ARM's range"
+          f"{n} memory ops through 32-bit pointers recast, {shifts} variable shifts given ARM's range, "
+          f"{wraps} local array indexes wrapped at 32 bits"
           + (f"; {left} mem intrinsics NOT recast" if left else ""))
 
 

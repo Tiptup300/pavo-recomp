@@ -43,6 +43,59 @@ fixed by a rule (no hand edits). How each was confirmed is in brackets.
     `void`, so its callers in other modules read `extraout_r0`, which is 0 in the C.
     `ZuneFixProtos` gives such functions a return value. [xuidll's
     `XuiLookupStringTableByIndex`, which returns a UI string to gemstone.]
+  - The converse: a function some of whose returns pass on what a **void** call left in
+    r0 is void (the CRT's `DoExit` returns `TerminateProcess`'s result on one path and
+    `InitTerm`'s leftover on the other; the original returned `0x41911018`, the C 0).
+    Three refinements, each from a wrong first version:
+    - The walk back from a return goes past a conditional call or r0 write (`bleq
+      TerminateProcess`, `moveq r0, #66`): on the other path r0 still holds what came
+      before.
+    - Only calls known to be void count. An indirect call may return a value: the first
+      version voided `XuiAlloc` (its allocator hook, `bx r3`, or `malloc`), and its callers
+      then dropped the allocation. An import's void is the exporter's guess and doesn't
+      count either: gemstone's touch handlers return what xuidll's "void"
+      `XuiElementLayoutTree` and `XuiTouchSetPositionOffset` return, and compare it.
+    - A function whose every return passes on a call this rule made void is void too
+      (`CExit` tail-calls `DoExit`), but not one passing on any void callee: Ghidra's void
+      is often a guess (`_msize`).
+    - The walk back from a return follows every path into it (jumps too, not only
+      fall-through: `FUN_4184ae3c` jumps past its last call to the shared return), and
+      each path carries the condition known to hold on it: before `popeq {..., pc}`, a
+      `moveq r0, r5` did run (XuiImagePresenter's `CreateInstance` returns
+      `E_OUTOFMEMORY` there; without this it was taken for void).
+    Result: `DoExit` and `CExit` (gemstone: `Exit`) in each module and a few cleanup
+    procedures are void again. The wrongly voided ones (17 in xuidll and
+    xmllite, 5 in gemstone) were restored from the return types in the test thunks built
+    before (`zt_<module>.c`) with a one-off script, then the rule rerun.
+- **Two ways the decompiler lost sp** (`register0x00000054`, which the C sets to 0, so a
+  push wrote below address 0: gemstone's `Main` and the CRT start faulted at `0xfffffffc`
+  through their callees). `ZuneFixProtos` fixes both:
+  - A conditional branch to another function's entry is a conditional tail call
+    (`pophi {r4, r5, lr}; bhi FUN_0006e690` in `FUN_00033930`). Ghidra followed it into
+    the other function's prologue. Now a CALL_RETURN override (xmllite 5, xuidll 18,
+    gemstone 7).
+  - A large frame, `ldr r12, [pc, #x]; add sp, sp, r12` (`FUN_00041d58`): the literal is
+    in memory Ghidra takes as writable, so sp after it was unknown. Such literals are
+    marked constant, which the decompiler folds (gemstone 52, xuidll 1).
+- **A local array's address wraps at 32 bits** (`fixc --obj`, `irwrap`): `buf[len - 2]`
+  with an unsigned `len` of 0 is 4 bytes below `buf` on the Zune and about 8 GB above it
+  on arm64 (gemstone's `FUN_0006abf8` crashed at `0x21eff9096`). A GEP on a local with a
+  zero-extended index keeps the low 32 bits of its address (13 in gemstone).
+- **Ghidra prints a parallel swap in the wrong order** (open, one instance):
+  `XuiControlPlayOptionalVisual` retries with its fallback pair, `movne r7, r4; movne r8,
+  r5; movne r5, #0; movne r4, #0`, and Ghidra wrote `param_5 = 0; param_4 = 0; param_3 =
+  param_5; param_2 = param_4;`, so the C gives up with `E_INVALIDARG` where the original
+  looks the pair up and returns `0x80300026`. No rule yet.
+- **Allowed differences seen this round**: a function returning a stack address (the
+  address of a local array its last callee was passed: `XuiFreeUnusedSounds`), which
+  can't match since the C's frames differ; and the original reading an uninitialized
+  local (`FUN_4186104c`: `XuiGetClass` copies nothing when `XuiGetObjectClass` fails, and
+  `wcscmp` reads the stale slot, 0 in the emulator and a leftover in the C).
+- **A float operation reading a union's integer field** (`ZuneExportC`): Ghidra adds a
+  CAST when types disagree, except where it picks a union field. gemstone's
+  `PerfTimer::LapMilliseconds` keeps a double in a `LARGE_INTEGER`'s slot and divides
+  `local_18.QuadPart`, which C converted by value. Such reads print as
+  `(__bits double)` now (1 in the slice). It times UI animations.
 - **Bit casts** (`ZuneExportC`, `fixc`, `ghidra.h`):
   - A cast printed at each use of one expression was marked only once
     (`sin((double)(float)x)` then `cos((double)(float)x)` in `D3DX::SinCos`).

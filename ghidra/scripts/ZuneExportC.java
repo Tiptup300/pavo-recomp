@@ -245,7 +245,22 @@ public class ZuneExportC extends GhidraScript {
     // loaded float bits. Such casts are printed as "(__bits float)x" here, and fixc turns
     // them into __builtin_bit_cast. A cast is matched to its CAST op through the first
     // token of its operand, whose op is in the expression the CAST reads.
-    private int bitCasts, bitCastsMissed;
+    private int bitCasts, bitCastsMissed, floatReadCasts;
+    private static final Set<Integer> FLOAT_OPS = Set.of(PcodeOp.FLOAT_EQUAL, PcodeOp.FLOAT_NOTEQUAL,
+        PcodeOp.FLOAT_LESS, PcodeOp.FLOAT_LESSEQUAL, PcodeOp.FLOAT_NAN, PcodeOp.FLOAT_ADD,
+        PcodeOp.FLOAT_DIV, PcodeOp.FLOAT_MULT, PcodeOp.FLOAT_SUB, PcodeOp.FLOAT_NEG, PcodeOp.FLOAT_ABS,
+        PcodeOp.FLOAT_SQRT, PcodeOp.FLOAT_FLOAT2FLOAT, PcodeOp.FLOAT_TRUNC, PcodeOp.FLOAT_CEIL,
+        PcodeOp.FLOAT_FLOOR, PcodeOp.FLOAT_ROUND);
+
+    /** The type of field name in dt (a struct or union, through typedefs and a pointer). */
+    private static DataType fieldType(DataType dt, String name) {
+        while (dt instanceof TypeDef || dt instanceof Pointer)
+            dt = dt instanceof TypeDef ? ((TypeDef) dt).getBaseDataType() : ((Pointer) dt).getDataType();
+        if (!(dt instanceof Composite)) return null;
+        for (DataTypeComponent c : ((Composite) dt).getComponents())
+            if (name.equals(c.getFieldName())) return c.getDataType();
+        return null;
+    }
 
     private static boolean isFloat(DataType dt) {
         while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
@@ -360,6 +375,31 @@ public class ZuneExportC extends GhidraScript {
                     + c.getSeqnum().getTarget());
             }
         }
+        // A float op reading a variable whose printed type isn't a float: Ghidra adds a CAST
+        // op when types disagree, except where it picks a union's field. gemstone's
+        // LapMilliseconds keeps a double in a LARGE_INTEGER's slot and divides
+        // "local_18.QuadPart", which C would convert by value. Printed "(__bits double)".
+        Map<ClangToken, String> floatReads = new HashMap<>();
+        for (int i = 0; i < toks.size(); i++) {
+            if (!(toks.get(i) instanceof ClangVariableToken)) continue;
+            ClangToken t = toks.get(i);
+            PcodeOp op = t.getPcodeOp();
+            Varnode vn = t.getVarnode();
+            if (op == null || vn == null || vn.getHigh() == null || !FLOAT_OPS.contains(op.getOpcode())) continue;
+            boolean input = false;
+            for (Varnode in : op.getInputs()) input |= in.equals(vn);
+            if (!input || (vn.getSize() != 4 && vn.getSize() != 8)) continue;
+            DataType dt = vn.getHigh().getDataType();
+            int k = i + 1;
+            while (k + 1 < toks.size() && (toks.get(k).getText().equals(".") || toks.get(k).getText().equals("->"))
+                    && toks.get(k + 1) instanceof ClangFieldToken) {
+                dt = fieldType(dt, toks.get(k + 1).getText());
+                k += 2;
+            }
+            if (dt == null || isFloat(dt)) continue;
+            floatReads.put(t, "(__bits " + (vn.getSize() == 8 ? "double" : "float") + ")");
+            floatReadCasts++;
+        }
         // PrettyPrinter's text, with the marks and exact float constants
         IllegalCharCppTransformer tr = new IllegalCharCppTransformer();
         StringBuilder b = new StringBuilder();
@@ -394,6 +434,7 @@ public class ZuneExportC extends GhidraScript {
                         && top.getOutput() != null && top.getOutput().getSize() == 8) {
                     text += "_8";   // VCVT.F64: a double's bits (ghidra.h)
                 }
+                if (floatReads.containsKey(t)) b.append(floatReads.get(t));
                 b.append(t instanceof ClangVariableToken ? stringAddress(t, floatConstant(t, text)) : text);
             }
             b.append(StringUtilities.LINE_SEPARATOR);
@@ -547,7 +588,8 @@ public class ZuneExportC extends GhidraScript {
             }
         }
         println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed
-            + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floats=" + floatConstants
+            + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floatreads=" + floatReadCasts
+            + " floats=" + floatConstants
             + " pieces=" + pieces + " strings=" + stringAddresses);
     }
 }

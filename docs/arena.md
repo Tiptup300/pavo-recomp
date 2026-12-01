@@ -77,6 +77,11 @@ errors are the easy ones, because the compiler finds every site.
     multiply-accumulate isn't fused, and clang would fuse `a * b + c` on arm64.
   - Library calls stay the calls the firmware made (`-fno-builtin`): they are imports, so
     clang mustn't merge `sin` and `cos` into `sincos` or drop a `malloc`.
+  - An address in a local array wraps at 32 bits, as every ARM address does: `buf[n - 2]`
+    with an unsigned `n` of 0 is just below `buf`. P32 pointers do this already (their
+    arithmetic is 32-bit); for locals, `fixc --obj` keeps the low 32 bits of each address
+    computed with a zero-extended index. That's right only because stacks are in the
+    region (below).
 - **Threads run on stacks inside the region** (`pthread_attr_setstack`), so `&local_20`
   is a low address that can be stored in a 4-byte slot. The firmware's main entry also
   starts on such a thread.

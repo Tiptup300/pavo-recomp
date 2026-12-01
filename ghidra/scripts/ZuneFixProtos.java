@@ -34,7 +34,10 @@
 //     instruction pushed. Ghidra decodes it as an indirect jump and makes it a return only
 //     when it can see the popped value is lr; after a call it sometimes can't, and the C
 //     then calls an unknown pointer (UNRECOVERED_JUMPTABLE) instead of returning. Every
-//     such instruction gets a RETURN flow override.
+//     such instruction gets a RETURN flow override. Two ways the decompiler lost sp: a
+//     conditional branch to another function's entry is a conditional tail call
+//     (CALL_RETURN override), and the literal a large frame's "add sp, sp, r12" loads is
+//     marked constant.
 // Prints one summary line; rerunning finds nothing new. Run by rename.ps1 -Fix.
 // Arg 1 (optional): per-function timeout in seconds (default 60).
 // @category Zune
@@ -43,6 +46,8 @@ import java.io.File;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -138,7 +143,71 @@ public class ZuneFixProtos extends GhidraScript {
         return n;
     }
 
+    /** A conditional branch to another function's entry is a conditional tail call
+     *  ("pophi {r4, r5, lr}; bhi FUN_0006e690" in gemstone's FUN_00033930). Ghidra took it
+     *  for a jump inside the function, followed it into the other function's prologue and
+     *  lost sp (register0x00000054). It gets a CALL_RETURN flow override. */
+    private int fixTailBranches(Set<Function> touched) {
+        int n = 0;
+        for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
+            FlowType ft = ins.getFlowType();
+            if (!ft.isJump() || !ft.isConditional() || ft.isComputed()
+                    || ins.getFlowOverride() != FlowOverride.NONE || ins.getFlows().length != 1) continue;
+            Function t = getFunctionAt(ins.getFlows()[0]);
+            Function f = getFunctionContaining(ins.getAddress());
+            if (t == null || f == null || t.equals(f)) continue;
+            ins.setFlowOverride(FlowOverride.CALL_RETURN);
+            touched.add(f);
+            n++;
+        }
+        return n;
+    }
+
+    /** A large frame: "ldr r12, [pc, #x]; add sp, sp, r12" (gemstone's FUN_00041d58). The
+     *  literal is in memory Ghidra takes as writable, so sp after it is unknown and the C
+     *  reads register0x00000054 (0). Literals that feed sp arithmetic are marked constant,
+     *  which the decompiler folds. */
+    private int fixFrameLiterals() throws Exception {
+        int n = 0;
+        Register sp = currentProgram.getRegister("sp");
+        ghidra.program.model.listing.Listing l = currentProgram.getListing();
+        for (Instruction ins : l.getInstructions(true)) {
+            String m = ins.getMnemonicString();
+            if (!(m.equals("add") || m.equals("sub")) || ins.getNumOperands() != 3) continue;
+            if (!sp.equals(ins.getRegister(0)) || !sp.equals(ins.getRegister(1))) continue;
+            Register r = ins.getRegister(2);
+            if (r == null) continue;
+            Instruction p = ins;
+            for (int k = 0; k < 8; k++) {
+                p = l.getInstructionBefore(p.getAddress());
+                if (p == null) break;
+                boolean writes = false;
+                for (Object o : p.getResultObjects()) writes |= r.equals(o);
+                if (!writes) continue;
+                for (ghidra.program.model.symbol.Reference ref : p.getReferencesFrom()) {
+                    if (!ref.getReferenceType().isRead()) continue;
+                    Data d = l.getDataAt(ref.getToAddress());
+                    if (d == null || !d.isDefined()) d = createDWord(ref.getToAddress());
+                    ghidra.program.model.data.MutabilitySettingsDefinition.DEF.setChoice(d,
+                        ghidra.program.model.data.MutabilitySettingsDefinition.CONSTANT);
+                    n++;
+                }
+                break;
+            }
+        }
+        return n;
+    }
+
+
     // ---- T. results passed through ----------------------------------------------------
+
+    /** Known void: a function of this module typed void. An import's void is the
+     *  exporter's guess (gemstone compares what xuidll's "void" XuiElementLayoutTree
+     *  returns), so it doesn't count. */
+    private static boolean isVoid(Function g) {
+        if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
+        return g != null && !g.isExternal() && g.getReturnType() instanceof VoidDataType;
+    }
 
     private static boolean returnsValue(Function g) {
         if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
@@ -157,38 +226,109 @@ public class ZuneFixProtos extends GhidraScript {
 
     /** What f's returns leave in r0. value: a function whose result some return passes on
      *  (or tail-calls); leftover: some return passes on what a void or unknown call left. */
-    private static class Passed { Function value; boolean leftover; }
+    private static class Passed { Function value; boolean leftover, unknown; Set<Function> voids = new HashSet<>(); }
+
+    private static final int AL = 14;
+
+    /** An ARM instruction's condition field (14: always). */
+    private static int cond(Instruction p) {
+        try {
+            int c = p.getInt(0) >>> 28;
+            return c == 15 ? AL : c;   // 15: unconditional instructions (blx, pld)
+        } catch (MemoryAccessException e) {
+            return AL;
+        }
+    }
+
+    /** Whether p sets the condition flags (cmp, tst, movs, vmrs APSR_nzcv, ...). */
+    private static boolean setsFlags(Instruction p) {
+        for (Object o : p.getResultObjects()) {
+            if (o instanceof Register && Set.of("NG", "ZR", "CY", "OV").contains(((Register) o).getName())) return true;
+        }
+        return false;
+    }
+
+    /** An ARM instruction with a condition: its p-code skips the body with a CBRANCH. */
+    private static boolean conditional(Instruction p) {
+        if (p.getFlowType().isConditional()) return true;
+        for (PcodeOp op : p.getPcode()) if (op.getOpcode() == PcodeOp.CBRANCH) return true;
+        return false;
+    }
 
     private Passed passedResult(Function f) {
         Register r0 = currentProgram.getRegister("r0");
         Passed out = new Passed();
         for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
             FlowType ft = ins.getFlowType();
-            // a tail call: "b X", which Ghidra may have made a call-and-return
-            if ((ft.isJump() || (ft.isCall() && ft.isTerminal())) && !ft.isConditional() && !ft.isComputed()) {
+            // a tail call: "b X", which Ghidra may have made a call-and-return, or a
+            // conditional one ("bhi X" with a CALL_RETURN override)
+            if (((ft.isJump() && !ft.isConditional()) || (ft.isCall() && ft.isTerminal())) && !ft.isComputed()) {
                 Function c = target(ins);
                 if (c == null || c.equals(f)) continue;
                 if (returnsValue(c)) { if (out.value == null) out.value = c; }
                 else out.leftover = true;
+                if (!returnsValue(c) && !isVoid(c)) out.unknown = true;
+                if (isVoid(c)) out.voids.add(c);
                 continue;
             }
             if (!ft.isTerminal() || ft.isCall()) continue;
-            Instruction p = ins;   // back to the instruction that last wrote r0
-            for (int k = 0; k < 16; k++) {
-                Address from = p.getFallFrom();
-                p = from == null ? null : getInstructionAt(from);
-                if (p == null || !f.getBody().contains(p.getAddress())) break;
-                if (p.getFlowType().isCall()) {
-                    Function c = target(p);
-                    if (returnsValue(c)) { if (out.value == null) out.value = c; }
-                    else out.leftover = true;
-                    break;
+            // back from the return, along every path (fall-through and jumps into it), to
+            // the instruction that last wrote r0. FUN_4184ae3c returns FUN_41849184's result
+            // on one path and jumps to the shared return past it on another, where r0 still
+            // holds what the void FUN_4184ad40 left.
+            // Each path also carries the condition known to hold on it: a conditional return
+            // ("moveq r0, r5; popeq {..., pc}" in XuiImagePresenter's CreateInstance) runs
+            // only where its condition holds, so an instruction with the same condition
+            // before it, with no flags set between, ran too, and one with the opposite
+            // condition didn't.
+            List<Instruction> work = new ArrayList<>(List.of(ins));
+            List<Integer> depth = new ArrayList<>(List.of(0));
+            List<Integer> conds = new ArrayList<>(List.of(cond(ins)));
+            Set<Address> seen = new HashSet<>();
+            while (!work.isEmpty() && seen.size() < 256) {
+                Instruction x = work.remove(work.size() - 1);
+                int d = depth.remove(depth.size() - 1);
+                int known = conds.remove(conds.size() - 1);
+                if (d >= 16) continue;
+                List<Instruction> preds = new ArrayList<>();
+                List<Boolean> jumps = new ArrayList<>();
+                Address from = x.getFallFrom();
+                if (from != null) { preds.add(getInstructionAt(from)); jumps.add(false); }
+                for (ghidra.program.model.symbol.Reference r :
+                        currentProgram.getReferenceManager().getReferencesTo(x.getAddress())) {
+                    if (r.getReferenceType().isJump()) { preds.add(getInstructionAt(r.getFromAddress())); jumps.add(true); }
                 }
-                boolean writes = false;
-                for (Object o : p.getResultObjects()) {
-                    writes |= o instanceof Register && ((Register) o).getBaseRegister().equals(r0);
+                for (int i = 0; i < preds.size(); i++) {
+                    Instruction p = preds.get(i);
+                    if (p == null || !f.getBody().contains(p.getAddress()) || !seen.add(p.getAddress())) continue;
+                    int pc = cond(p);
+                    boolean never = pc < AL && known < AL && (pc ^ 1) == known;
+                    // a conditional call or r0 write ("bleq", "moveq r0") that may not have
+                    // run on this path: r0 may still hold what came before, so the walk
+                    // goes on (DoExit)
+                    boolean definite = pc == AL || pc == known;
+                    if (!never && p.getFlowType().isCall()) {
+                        Function c = target(p);
+                        if (returnsValue(c)) { if (out.value == null) out.value = c; }
+                        else out.leftover = true;
+                        if (!returnsValue(c) && !isVoid(c)) out.unknown = true;
+                        if (isVoid(c)) out.voids.add(c);
+                        if (definite) continue;
+                    } else if (!never) {
+                        boolean writes = false;
+                        for (Object o : p.getResultObjects()) {
+                            writes |= o instanceof Register && ((Register) o).getBaseRegister().equals(r0);
+                        }
+                        if (writes && definite) continue;
+                    }
+                    int next = setsFlags(p) ? AL
+                        : jumps.get(i) ? (pc < AL ? pc : known)            // the branch was taken
+                        : p.getFlowType().isJump() && pc < AL ? pc ^ 1     // not taken
+                        : known;
+                    work.add(p);
+                    depth.add(d + 1);
+                    conds.add(next);
                 }
-                if (writes || p.getFlowType().isJump() || p.getFlowType().isTerminal()) break;
             }
         }
         return out;
@@ -554,6 +694,13 @@ public class ZuneFixProtos extends GhidraScript {
         String[] args = getScriptArgs();
         timeout = args.length > 0 ? Integer.parseInt(args[0]) : 60;
         int rets = fixReturns();
+        Set<Function> touched = new HashSet<>();
+        int tails = fixTailBranches(touched), frames = fixFrameLiterals();
+        for (Function f : touched) {
+            ghidra.app.cmd.function.CreateFunctionCmd.fixupFunctionBody(currentProgram, f, monitor);
+            println("ZuneFixProtos: body of " + f.getName() + " @" + f.getEntryPoint()
+                + " redone (a conditional tail call)");
+        }
         String imports = fixImports();
         ifc = new DecompInterface();
         ifc.setOptions(new DecompileOptions());
@@ -619,6 +766,7 @@ public class ZuneFixProtos extends GhidraScript {
         }
 
         int returns = 0, passed = 0, unpassed = 0;
+        Set<Function> unpassedFns = new HashSet<>();
         // T first, repeated while it changes something (a chain of tail calls). A function
         // whose returns also pass on a void call's leftovers stays (or goes back to) void:
         // DoExit returns TerminateProcess's result on one path and InitTerm's leftover r0
@@ -627,14 +775,22 @@ public class ZuneFixProtos extends GhidraScript {
             more = 0;
             for (Function g : allFns) {
                 Passed pr = passedResult(g);
-                if (pr.value == null) continue;
-                if (pr.leftover) {
+                // every return passes on the r0 of a call this rule made void (CExit, once
+                // DoExit is). Not any void callee: Ghidra's void is often a guess (_msize).
+                boolean onlyVoid = pr.value == null && pr.leftover && !pr.unknown
+                    && !pr.voids.isEmpty() && unpassedFns.containsAll(pr.voids);
+                if (pr.value == null && !onlyVoid) continue;
+                // only known void callees: an indirect call may return a value (XuiAlloc
+                // returns its allocator hook's result or malloc's), so then the result is
+                // passed on as below
+                if (pr.leftover && !pr.unknown) {
                     // any type: the lock step may have typed it from the callee (DoExit: BOOL)
                     if (!(g.getReturnType() instanceof VoidDataType) && !voidFns.contains(g)) {
                         g.setReturnType(VoidDataType.dataType, SourceType.ANALYSIS);
                         println("ZuneFixProtos: void again " + g.getName() + " @" + g.getEntryPoint()
                             + " (a return passes on a void call's leftover r0)");
                         unpassed++;
+                        unpassedFns.add(g);
                         more++;
                     }
                     continue;
@@ -709,6 +865,6 @@ public class ZuneFixProtos extends GhidraScript {
         println("ZuneFixProtos: " + currentProgram.getName() + " params=" + extended + " returns=" + returns
             + " passed=" + passed + " unpassed=" + unpassed
             + " globals=" + globals + " skipped=" + skipped + " locked=" + locked + " (floats " + floats + ")"
-            + " pops=" + rets + " indirect=" + indirect + imports);
+            + " pops=" + rets + " tails=" + tails + " frames=" + frames + " indirect=" + indirect + imports);
     }
 }

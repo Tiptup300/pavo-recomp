@@ -196,6 +196,11 @@ def null_fault(end):
     return end.startswith("fault:") and int(end[6:], 16) < NULL_END
 
 
+def in_stack(ret):
+    """a return value inside the trials' stack, 0x1e000000-0x1effffff (zt_harness.c)"""
+    return bool(re.fullmatch(r"[0-9a-f]+", ret or "")) and 0x1e000000 <= (int(ret, 16) & 0xffffffff) < 0x1f000000
+
+
 def near_faults(a, b):
     """two faults within 4 KB: one bad pointer, different fields accessed first"""
     return (a.startswith("fault:") and b.startswith("fault:") and a != b
@@ -285,8 +290,12 @@ def _finish_writes(cur):
 def parse(path):
     trials, cur = {}, None
     with open(path, encoding="utf-8") as f:
-        for line in f:
-            line = line.rstrip("\n")
+        for raw in f:
+          # A child killed mid-write (the hang limit) leaves a cut-off line, and the next
+          # trial's "T" line follows on it: "W 300fT 418620e0 0". The cut part is dropped.
+          for line in re.split(r"(?<=.)(?=T [0-9a-f]{8} \d+$)", raw.rstrip("\n")):
+            if line.startswith("W ") and len(line.split()) != 3:
+                continue
             if line.startswith("T "):
                 _, fn, seed = line.split()
                 cur = trials[(fn, int(seed))] = {"imports": [], "runs": [], "writes": {}, "end": None, "ret": None}
@@ -378,6 +387,13 @@ def compare(module):
             continue
         if near_faults(o["end"], n["end"]):
             verdict["expected: both fault on the same bad pointer, first at another field"] += 1
+            per_fn[key[0]].add("same")
+            continue
+        if why == [f"return {o['ret']} vs {n['ret']}"] and in_stack(o["ret"]) and in_stack(n["ret"]):
+            # Both return an address in their own stack (XuiFreeUnusedSounds passes on what
+            # a local array's cleanup returned, the array's address). The C's frames are
+            # laid out unlike the original's, so such addresses can't agree.
+            verdict["expected: both return a stack address (frames are laid out differently)"] += 1
             per_fn[key[0]].add("same")
             continue
         if o["end"] == n["end"] and kind(o["end"]) == "fault":
