@@ -24,6 +24,11 @@
 //     what the machine passed: as many of r0-r3 as the function itself takes (at least r0),
 //     so registers it never received don't show up as in_r1 and widen prototypes on a rerun;
 //     a callee that takes fewer ignores the rest.
+//  P. Registers passed through: a function that checks its first argument and calls a
+//     virtual method with r1-r3 untouched (XuiBrushGetDims(brush, &w, &h)) shows only one
+//     parameter. When every call to it in the module sets r1 up to rN just before, and it
+//     writes none of them up to its indirect call, it gets N+1 parameters and that call
+//     passes them on (an override as in V).
 //  T. Results passed through: a function decompiled as void where some return leaves in r0
 //     the result of a call to a function that returns a value, or tail-calls one ("b X"),
 //     returns that value (xuidll's XuiLookupStringTableByIndex ends in "b FUN_418606dc",
@@ -353,6 +358,64 @@ public class ZuneFixProtos extends GhidraScript {
             if (op.getOpcode() != PcodeOp.CALLIND || op.getNumInputs() > 1) continue;
             out.put(op.getSeqnum().getTarget(), op.getOutput() == null ? 0 : op.getOutput().getSize());
         }
+    }
+
+    // ---- P. registers passed through to an indirect call --------------------------------
+
+    private static boolean writes(Instruction ins, String reg) {
+        for (Object o : ins.getResultObjects()) {
+            if (o instanceof Register r && r.getBaseRegister().getName().equals(reg)) return true;
+        }
+        return false;
+    }
+
+    private static boolean indirectCall(Instruction ins) {
+        FlowType ft = ins.getFlowType();
+        if (ft.isCall() && ft.isComputed()) return true;
+        Instruction prev = ins.getPrevious();   // "mov lr, pc; bx r3"
+        return ft.isJump() && ft.isComputed() && prev != null
+            && prev.getMnemonicString().startsWith("mov") && writes(prev, "lr")
+            && prev.getNumOperands() == 2 && "pc".equals(prev.getDefaultOperandRepresentation(1));
+    }
+
+    /** The highest of r1-r3 that f passes untouched to its first indirect call, by the
+     *  evidence of both sides: f writes none of them (and calls nothing) from its entry up
+     *  to that call, and every call to f in this module sets r1 up to that register in the
+     *  instructions just before it. XuiBrushGetDims(brush, &w, &h) only checks brush and
+     *  calls its virtual GetDims, so the decompiler gave it one parameter and its callers
+     *  dropped the two pointers the call fills. 0 when it doesn't apply. */
+    private int passedThrough(Function f, Address[] callAt) {
+        Instruction call = null;
+        Set<String> written = new HashSet<>();
+        for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+            if (indirectCall(ins)) { call = ins; break; }
+            if (ins.getFlowType().isCall()) return 0;
+            for (int r = 1; r <= 3; r++) if (writes(ins, "r" + r)) written.add("r" + r);
+        }
+        if (call == null) return 0;
+        int k = 3, sites = 0;
+        for (ghidra.program.model.symbol.Reference ref
+                : currentProgram.getReferenceManager().getReferencesTo(f.getEntryPoint())) {
+            if (!ref.getReferenceType().isCall()) continue;
+            Instruction site = currentProgram.getListing().getInstructionAt(ref.getFromAddress());
+            if (site == null) return 0;
+            sites++;
+            Set<String> set = new HashSet<>();
+            Instruction p = site.getPrevious();
+            for (int i = 0; i < 8 && p != null && !p.getFlowType().isCall() && !p.getFlowType().isJump(); i++) {
+                if (cond(p) == AL) for (int r = 1; r <= 3; r++) if (writes(p, "r" + r)) set.add("r" + r);
+                if (currentProgram.getReferenceManager().hasReferencesTo(p.getAddress())) break;   // a block start
+                p = p.getPrevious();
+            }
+            int n = 0;
+            while (n < 3 && set.contains("r" + (n + 1))) n++;
+            k = Math.min(k, n);
+        }
+        while (k > 0 && written.contains("r" + k)) k--;
+        for (int r = 1; r <= k; r++) if (written.contains("r" + r)) return 0;
+        if (sites == 0 || k <= f.getParameterCount() - 1) return 0;
+        callAt[0] = call.getAddress();
+        return k;
     }
 
     // ---- 0. imports ---------------------------------------------------------------------
@@ -710,6 +773,7 @@ public class ZuneFixProtos extends GhidraScript {
         Map<Function, Map<Address, Integer>> bareCalls = new LinkedHashMap<>();
         Map<Function, int[]> inputs = new LinkedHashMap<>();
         Map<Function, Integer> resultUsed = new HashMap<>();
+        Map<Function, Integer> passK = new HashMap<>();
         Map<Address, Map<String, DataType>> seen = new TreeMap<>();
         Map<Address, Map<String, Integer>> counts = new TreeMap<>();
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
@@ -720,10 +784,25 @@ public class ZuneFixProtos extends GhidraScript {
             if (hf == null) continue;
             Map<Address, Integer> bare = new LinkedHashMap<>();
             bareIndirectCalls(hf, bare);
-            if (!bare.isEmpty()) bareCalls.put(f, bare);
-            if (hf.getFunctionPrototype().getReturnType() instanceof VoidDataType) voidFns.add(f);
             int[] in = inputsBeyondParams(hf);
             if (in[0] >= 0 || in[1] >= 0) inputs.put(f, in);
+            Address[] callAt = new Address[1];
+            int pk = passedThrough(f, callAt);
+            if (pk > 0) {
+                for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
+                    PcodeOpAST op = it.next();
+                    if (op.getOpcode() == PcodeOp.CALLIND && op.getSeqnum().getTarget().equals(callAt[0])) {
+                        bare.put(callAt[0], op.getOutput() == null ? 0 : op.getOutput().getSize());
+                        passK.put(f, pk);
+                        inputs.merge(f, new int[] { pk, -1 },
+                            (a, b) -> new int[] { Math.max(a[0], b[0]), a[1] });
+                        println("ZuneFixProtos: " + f.getName() + " @" + f.getEntryPoint()
+                            + " passes r1-r" + pk + " through to its indirect call");
+                    }
+                }
+            }
+            if (!bare.isEmpty()) bareCalls.put(f, bare);
+            if (hf.getFunctionPrototype().getReturnType() instanceof VoidDataType) voidFns.add(f);
             for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
                 PcodeOpAST op = it.next();
                 if (op.getOpcode() != PcodeOp.CALL || op.getOutput() == null) continue;
@@ -747,7 +826,9 @@ public class ZuneFixProtos extends GhidraScript {
                 try {
                     // as many registers as the function itself was passed (1-4): those hold
                     // known values if they pass straight through; others would be garbage
-                    int n = Math.max(1, Math.min(4, e.getKey().getParameterCount()));
+                    // (or, rule P, the registers it passes through)
+                    int n = Math.max(1, Math.min(4, Math.max(e.getKey().getParameterCount(),
+                        passK.getOrDefault(e.getKey(), 0) + 1)));
                     HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
                     indirect++;
                 } catch (Exception ex) {

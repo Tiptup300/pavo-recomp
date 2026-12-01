@@ -389,6 +389,14 @@ def compare(module):
             verdict["expected: both fault on the same bad pointer, first at another field"] += 1
             per_fn[key[0]].add("same")
             continue
+        if (len(why) == 1 and why[0].startswith("end") and kind(o["end"]) == "fault" and kind(n["end"]) == "jump"
+                and o["end"][6:] == n["end"][5:] and (o.get("where") or "").split(" ")[0] == o["end"][6:]):
+            # A call through a pointer to unmapped memory: Ghidra's emulator faults fetching
+            # the instruction there (pc is the fault address), the C's call table reports a
+            # jump to that address (Runtime__Crt__InitTerm calling a hashed table entry).
+            verdict["expected: both call the same unmapped address"] += 1
+            per_fn[key[0]].add("same")
+            continue
         if why == [f"return {o['ret']} vs {n['ret']}"] and in_stack(o["ret"]) and in_stack(n["ret"]):
             # Both return an address in their own stack (XuiFreeUnusedSounds passes on what
             # a local array's cleanup returned, the array's address). The C's frames are

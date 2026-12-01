@@ -55,6 +55,9 @@ RULES = [
     (re.compile(r"\bunsigned long\b(?!\s+long\b)"), "uint32_t"),
     (re.compile(r"(?<!unsigned )(?<!long )\blong\b(?!\s+long\b)"), "int32_t"),
     (re.compile(r"\bsize_t\b"), "size32"),
+    # Ghidra's 3-byte integers (a value it knows has 24 bits, in a 4-byte slot) come out
+    # as a plain int, which keeps the fourth byte: FUN_41855a90 hashed it in.
+    (re.compile(r"^typedef (unsigned )?int\s+(u?int3);", re.M), r"typedef \1_BitInt(24) \2;"),
 ]
 STRUCT = re.compile(r"^(?:struct|union) (\w+) \{\n.*?^\};\n", re.M | re.S)
 TYPEDEF_STRUCT = re.compile(r"^typedef (?:struct|union) (\w+) (\w+)[,;]", re.M)

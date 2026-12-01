@@ -72,6 +72,10 @@ Defined twice, in `ZuneEmuTrials.java` and `zt_harness.c`. Keep the two in step.
 - **expected: both return a stack address**: only the return values differ, and both are
   addresses in the stack (a function passing on the address of a local array that its
   last callee returned). The C's frames are laid out unlike the original's.
+- **expected: both call the same unmapped address**: the original stopped on a fault
+  whose address is its pc (a call through a pointer into unmapped memory, so fetching
+  the instruction faulted), and the C's call table reported a jump to that same address.
+  Nothing else differs.
 - **expected: floats below the normal range**: every word the two sides wrote
   differently holds a zero or subnormal float on both sides. Ghidra's emulator rounds
   there unlike IEEE: its float multiply gives −0 for a product IEEE rounds to the

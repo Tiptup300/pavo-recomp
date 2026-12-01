@@ -48,6 +48,8 @@ import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
+import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.lang.Register;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.symbol.Symbol;
@@ -520,6 +522,63 @@ public class ZuneExportC extends GhidraScript {
         return w.replaceAll(m -> Matcher.quoteReplacement(flat.getOrDefault(m.group(), m.group())));
     }
 
+    // Ghidra's "simplify predication" merges a run of instructions on one condition into a
+    // single conditional block, and then can print its copies in the wrong order: the run
+    // `movne r7, r4; movne r8, r5; movne r5, #0; movne r4, #0` came out as r5 = 0; r4 = 0;
+    // r7 = r5; r8 = r4 (XuiControlPlayOptionalVisual). A function with such a run (a later
+    // instruction overwrites a register an earlier one read) is decompiled with predication
+    // off, which keeps each instruction's order. Only for runs of moves: with
+    // predication off the decompiler prints other functions worse (a value set under a
+    // condition becomes Ghidra's in_r3).
+    private static final Set<String> FLAGS = Set.of("NG", "ZR", "CY", "OV", "pc", "sp");
+
+    private boolean predicatedReorder(Function f) {
+        int runCond = -1;
+        Set<String> read = new HashSet<>();
+        for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+            int cond;
+            try {
+                cond = ins.getInt(0) >>> 28;
+            } catch (Exception e) {
+                return false;
+            }
+            if (cond >= 14 || ins.getLength() != 4) {
+                runCond = -1;
+                continue;
+            }
+            if (cond != runCond) {
+                runCond = cond;
+                read.clear();
+            }
+            // only moves ("movne r7, r4", which Ghidra calls cpyne, and "movne r4, #0"): a run
+            // like "addne r3, r0, #0x3000; ldrne r0, [r3, #0x354]" also reads before it
+            // writes, but prints right
+            String mn = ins.getMnemonicString();
+            boolean move = (mn.startsWith("mov") || mn.startsWith("cpy") || mn.startsWith("mvn"))
+                && ins.getNumOperands() == 2 && ins.getOpObjects(1).length == 1;
+            boolean flags = false;
+            for (Object o : ins.getResultObjects()) {
+                if (o instanceof Register r) {
+                    String n = r.getBaseRegister().getName();
+                    if (FLAGS.contains(n)) {
+                        flags |= !n.equals("pc") && !n.equals("sp");
+                    } else if (move && read.contains(n)) {
+                        return true;
+                    }
+                }
+            }
+            if (move && ins.getOpObjects(1)[0] instanceof Register r) {
+                read.add(r.getBaseRegister().getName());
+            }
+            if (flags) {
+                runCond = -1;
+            }
+        }
+        return false;
+    }
+
+    private int unpredicated = 0;
+
     @Override
     protected void run() throws Exception {
         String[] args = getScriptArgs();
@@ -537,6 +596,12 @@ public class ZuneExportC extends GhidraScript {
         opts.setNamespaceStrategy(DecompileOptions.NamespaceStrategy.All);
         ifc.setOptions(opts);
         ifc.openProgram(currentProgram);
+        DecompInterface ifcNoPred = new DecompInterface();
+        DecompileOptions optsNoPred = new DecompileOptions();
+        optsNoPred.setNamespaceStrategy(DecompileOptions.NamespaceStrategy.All);
+        optsNoPred.setPredicate(false);
+        ifcNoPred.setOptions(optsNoPred);
+        ifcNoPred.openProgram(currentProgram);
 
         int ok = 0, failed = 0;
         File out = new File(dir, module + ".c");
@@ -554,7 +619,13 @@ public class ZuneExportC extends GhidraScript {
                 if (f.isThunk() || f.isExternal()) {
                     continue;
                 }
-                DecompileResults res = ifc.decompileFunction(f, timeout, monitor);
+                boolean noPred = predicatedReorder(f);
+                if (noPred) {
+                    unpredicated++;
+                    println("ZuneExportC: predication off for " + f.getName()
+                        + " (a conditional run overwrites a register it read)");
+                }
+                DecompileResults res = (noPred ? ifcNoPred : ifc).decompileFunction(f, timeout, monitor);
                 w.println("// " + f.getEntryPoint() + " " + path(f.getSymbol()));
                 if (res != null && res.decompileCompleted() && res.getDecompiledFunction() != null) {
                     w.println(flatten(cText(res)));
@@ -574,6 +645,7 @@ public class ZuneExportC extends GhidraScript {
             }
         }
         ifc.dispose();
+        ifcNoPred.dispose();
         writeHeader(dir, module);
 
         for (MemoryBlock b : currentProgram.getMemory().getBlocks()) {
@@ -590,6 +662,6 @@ public class ZuneExportC extends GhidraScript {
         println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed
             + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floatreads=" + floatReadCasts
             + " floats=" + floatConstants
-            + " pieces=" + pieces + " strings=" + stringAddresses);
+            + " pieces=" + pieces + " strings=" + stringAddresses + " unpredicated=" + unpredicated);
     }
 }

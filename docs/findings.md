@@ -3,6 +3,37 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: the differences left after the first full cycle
+
+- **Ghidra's "simplify predication" can print a run of conditional moves in the wrong
+  order.** `movne r7, r4; movne r8, r5; movne r5, #0; movne r4, #0` (a loop retrying with
+  its fallback pair, `XuiControlPlayOptionalVisual`) came out as `r5 = 0; r4 = 0; r7 =
+  r5; r8 = r4`. Decompiled with `DecompileOptions.setPredicate(false)`, the order is
+  right. `ZuneExportC` turns predication off for a function with a run of moves on one
+  condition in which a later move overwrites a register an earlier move copied. Ghidra
+  names a register-to-register `mov` `cpy`. Turning predication off for every function
+  where any conditional instruction overwrites a register read earlier in its run (664
+  functions) prints worse C: a value set under a condition becomes Ghidra's `in_r3`, and
+  fixc's hazard counts went up several times over. [the function now agrees; the
+  printed C is checked by eye]
+- **Ghidra's 3-byte integers** (`uint3`, a value it knows has 24 bits, in a 4-byte slot)
+  were a plain `unsigned int` in the header, so the fourth byte stayed in. `fixc` makes
+  them `unsigned _BitInt(24)` (4 bytes, 24-bit value). [`FUN_41855a90`, a hash of a
+  byte-swapped GUID, now agrees]
+- **A function that passes registers straight through to a virtual call**
+  (`XuiBrushGetDims(brush, &w, &h)`: checks `brush`, then calls its `GetDims` with r1
+  and r2 untouched) got one parameter from the decompiler, so its callers dropped the two
+  pointers, and then read locals the call should have filled. `ZuneFixProtos` rule P adds
+  the parameters if every call in the module sets those registers just before the call,
+  and the function writes none of them up to its indirect call. Found 5 in xuidll and
+  2 in gemstone. [`FUN_4183ddc0` now passes `&local_2c, &local_30`; what still differs
+  there is the original reading those locals uninitialized when the brush is null]
+- **Allowed, no fix**: clang skips a load whose value doesn't matter on that path, where
+  the original faulted on it (gemstone `FUN_0001eb1c` reads `this->field_10` before
+  testing a failed result). The Android translator sometimes hangs on a fault instead of
+  passing it on (`UI__XuiPivot__Virtual09` ends `crash:9`; its C is right). Both stay
+  listed as differences, so a real hang or a dropped store isn't hidden.
+
 ## 2026-12-01: testing the whole first slice (zd3d, xuidll, gemstone; `docs/testing.md`)
 
 Each bug below was found by a function whose result differed from the original's, and
