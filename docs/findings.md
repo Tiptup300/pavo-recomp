@@ -3,6 +3,31 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: first compile check (`xmllite.dll`, `tools/fixc.py --check`)
+
+- **clang supports 32-bit pointers on arm64.** `T * __ptr32 __uptr` with
+  `-fms-extensions` gives a 4-byte slot: loads zero-extend (`ldr w0`), stores truncate
+  (`str w1`), indexing steps by 4. Checked by compiling a test file with the NDK's clang
+  21 at `-O2` and reading the assembly. This makes the low-4 GB arena model cheap; see
+  `docs/arena.md`.
+- **Most compile errors were missing declarations.** The first check gave 3,428 errors.
+  `ZuneExportC` now also writes `<module>.h` (Ghidra's data types, every function's
+  prototype with its address, and the globals). With that header and four `fixc` rules
+  the count is 476, with no undeclared names. All 476 are sites the arena model has to
+  handle (int-pointer 300, function stored as a value 124), plus two Ghidra problems
+  (results dropped 48, conflicting global types 4).
+- **Ghidra drops some return values.** Eleven xmllite functions decompile as `void`
+  while their callers use the result. One is `FUN_417da544`, a bump allocator whose
+  callers use the returned pointer. Found from clang's "assigning from incompatible
+  type 'void'" errors. The fix (giving those functions a return value in Ghidra) is
+  not done yet.
+- **Pointers loaded from memory are the main silent hazard**: 1,222 `*(T **)` sites in
+  xmllite alone, which would read 8 bytes on arm64 with no compiler error. Counted by
+  regex over the fixed C.
+- **The Ghidra export's `data/` folder holds only the PE headers** for every module.
+  Not checked why. The section bytes are in `extracted/*/pe/<module>` anyway, and step
+  4c can load them from there.
+
 ## 2026-11-30: census of the cut line (`tools/census.py`, `docs/census.md`)
 
 - **Every shader is a Tegra binary.** All four `glShaderBinary` call sites (two in

@@ -1,7 +1,7 @@
 /* ghidra.h: the types and helpers Ghidra's decompiler output uses.
- * v0 (step 3): sizes match the original 32-bit ARM target. Step 4 (the 64-bit arena
- * memory model) changes how pointers and absolute addresses are handled; until then
- * this only documents what the exported C expects. */
+ * v1 (step 4b): sizes match the original 32-bit ARM target. Each module's generated
+ * <module>.h (ZuneExportC) includes this, then declares that module's own types,
+ * functions and globals. How pointers and addresses work on arm64: docs/arena.md. */
 #ifndef ZUNE_GHIDRA_H
 #define ZUNE_GHIDRA_H
 
@@ -24,10 +24,15 @@ typedef unsigned int   uint;
 typedef uint32_t ulong;        /* 32-bit on the original target */
 typedef int64_t  longlong;
 typedef uint64_t ulonglong;
-typedef uint16_t wchar16;
+typedef uint16_t wchar16;     /* WinCE wchar_t; tools/fixc.py renames wchar_t to this */
 typedef long double float10;
-typedef void code(void);
+typedef uint32_t code();       /* unprototyped: Ghidra calls through code * with any arguments */
 typedef uint32_t pointer;      /* a 32-bit target address */
+typedef uint32_t pointer32;    /* an image-relative 32-bit offset */
+typedef uint8_t  bool;
+#define true  1
+#define false 0
+typedef struct { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; } GUID;
 
 #define CONCAT11(a, b) ((uint16_t)(((uint16_t)(uint8_t)(a) << 8) | (uint8_t)(b)))
 #define CONCAT12(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 16) | (uint16_t)(b)))
