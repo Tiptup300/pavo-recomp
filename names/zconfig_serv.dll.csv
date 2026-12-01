@@ -19,9 +19,13 @@ zconfig_serv.dll,0x418f28ac,Services,Config,Ioctl,,Dispatch202,pass 2: ZCO_IOCon
 zconfig_serv.dll,0x418f2eec,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 zconfig_serv.dll,0x418f3260,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
 zconfig_serv.dll,0x418f3988,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zconfig_serv.dll,0x418f3a68,Runtime,Crt,,,StartupExceptionFilter,"__except filter around zconfig_serv!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 zconfig_serv.dll,0x418f3ab4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zconfig_serv.dll,0x418f3b84,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
+zconfig_serv.dll,0x418f3ba4,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+zconfig_serv.dll,0x418f3be0,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 zconfig_serv.dll,0x418f3c04,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zconfig_serv.dll,0x418f3c74,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 zconfig_serv.dll,0x418f3cb8,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
 zconfig_serv.dll,0x418f3d80,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 zconfig_serv.dll,0x418f3d9c,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm

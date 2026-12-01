@@ -202,6 +202,7 @@ zhud_serv.dll,0x419cf7b4,UI,HudDebugMenuScene,,,DeleteThis,"[vtables] XUI class 
 zhud_serv.dll,0x419d15f8,Platform,Paths,,,Combine,[twins] twin of zmedia_serv!Platform::Paths::Combine
 zhud_serv.dll,0x419d16cc,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownPath
 zhud_serv.dll,0x419d18c4,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
+zhud_serv.dll,0x419d22f8,Platform,Time,,,GetLocalTime,[twins] twin of gemstone!Platform::Time::GetLocalTime
 zhud_serv.dll,0x419d2a30,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
 zhud_serv.dll,0x419d4448,Platform,Streams,XuiResourceStream,,AddRef,IStream::AddRef of XuiResourceStream
 zhud_serv.dll,0x419d445c,Platform,Streams,XuiResourceStream,,Read,IStream::Read of XuiResourceStream
@@ -225,9 +226,13 @@ zhud_serv.dll,0x419d7008,UI,ZuneContextMenu,,,Destructor,[rules] called by UI::Z
 zhud_serv.dll,0x419d7094,UI,ZuneContextMenu,,,Virtual01,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 1"
 zhud_serv.dll,0x419d7200,UI,ZuneContextMenu,,,DeleteThis,"[vtables] XUI class ZuneContextMenu, base XuiScene, vtable 0x419b4d88 slot 3"
 zhud_serv.dll,0x419d7ea0,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zhud_serv.dll,0x419d7f80,Runtime,Crt,,,StartupExceptionFilter,"__except filter around zhud_serv!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 zhud_serv.dll,0x419d7fcc,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zhud_serv.dll,0x419d809c,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
+zhud_serv.dll,0x419d80bc,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+zhud_serv.dll,0x419d80f8,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 zhud_serv.dll,0x419d811c,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zhud_serv.dll,0x419d818c,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 zhud_serv.dll,0x419d81d0,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
 zhud_serv.dll,0x419d8298,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 zhud_serv.dll,0x419d82b4,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm

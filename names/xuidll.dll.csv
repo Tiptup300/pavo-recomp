@@ -17,6 +17,8 @@ xuidll.dll,0x4180ae18,UI,XuiElement,,,Virtual04,"[vtables] shared by 2 XUI class
 xuidll.dll,0x4180bea4,UI,XuiHtmlElement,,,Virtual01,"[vtables] XUI class XuiHtmlElement, base XuiElement, vtable 0x41801940 slot 1"
 xuidll.dll,0x4180bf14,UI,XuiHtmlPresenter,,,DeleteThis,"[vtables] XUI class XuiHtmlPresenter, base XuiElement, vtable 0x41801928 slot 3"
 xuidll.dll,0x4180bf38,UI,XuiHtmlElement,,,DeleteThis,"[vtables] XUI class XuiHtmlElement, base XuiElement, vtable 0x41801940 slot 3"
+xuidll.dll,0x41819174,UI,Xui,RenderDevice,,SetVertexShaderConstantF,vtable 0x41801b90 slot 9: D3DDevice_SetVertexShaderConstantFN on the device at +0xc with a dirty mask for the touched registers
+xuidll.dll,0x418191e8,UI,Xui,RenderDevice,,SetPixelShaderConstantF,vtable 0x41801b90 slot 10: D3DDevice_SetPixelShaderConstantFN on the device at +0xc with a dirty mask for the touched registers
 xuidll.dll,0x4181f798,UI,XuiCanvas,,,ObjectProc,"[vtables] XUI class XuiCanvas, base XuiElement"
 xuidll.dll,0x4181f7a0,UI,XuiText,,,ObjectProc,"[vtables] XUI class XuiText, base XuiElement"
 xuidll.dll,0x4181f7a8,UI,XuiLabel,,,ObjectProc,"[vtables] XUI class XuiLabel, base XuiControl"
@@ -171,6 +173,7 @@ xuidll.dll,0x4182d9fc,UI,XuiCommonList,,,CreateInstance,"[vtables] XUI class Xui
 xuidll.dll,0x4182da8c,UI,XuiCommonList,,,DestroyInstance,"[vtables] XUI class XuiCommonList, base XuiList"
 xuidll.dll,0x4182dab0,UI,XuiCommonList,,,Register,"[vtables] XUI class XuiCommonList, base XuiList"
 xuidll.dll,0x4182e3e4,UI,XuiSound,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiSound"
+xuidll.dll,0x41836834,UI,Xui,Math,,NearlyEqual,fabsf(a - b) < 0.001
 xuidll.dll,0x41837958,UI,XuiCaret,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiCaret"
 xuidll.dll,0x4183b50c,UI,XuiTextPresenter,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiTextPresenter"
 xuidll.dll,0x4183b9bc,UI,XuiCanvas,,,ProcessMessage,"message handler the class's ObjectProc forwards to (this, message); used by XuiCanvas"
@@ -241,9 +244,13 @@ xuidll.dll,0x41862f88,UI,XuiKeyStrip,,,Virtual01,"[vtables] XUI class XuiKeyStri
 xuidll.dll,0x41863404,UI,Shared,,,DeleteThis_XuiKeyStrip_XuiPivot,"[vtables] shared by 2 XUI classes (XuiKeyStrip, XuiPivot)"
 xuidll.dll,0x4186355c,UI,XuiPivot,,,Virtual01,"[vtables] XUI class XuiPivot, base XuiScene, vtable 0x418049d4 slot 1"
 xuidll.dll,0x41863c6c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+xuidll.dll,0x41863d4c,Runtime,Crt,,,StartupExceptionFilter,"__except filter around xuidll!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 xuidll.dll,0x41863d98,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 xuidll.dll,0x41863e68,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
+xuidll.dll,0x41863e88,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+xuidll.dll,0x41863ec4,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 xuidll.dll,0x41863ee8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+xuidll.dll,0x41863f58,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 xuidll.dll,0x41863f9c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
 xuidll.dll,0x41864064,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 xuidll.dll,0x41864080,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm

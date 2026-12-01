@@ -16,6 +16,7 @@ zcontent_serv.dll,0x418d62c8,Runtime,Seh,,,FilterExecuteHandler_7,[rules] __exce
 zcontent_serv.dll,0x418d63a4,Runtime,Seh,,,FilterExecuteHandler_8,[rules] __except filter (return 1;) for 1 scope record(s); first guards 0x418d6318-0x418d6380 in zcontent_serv!FUN_418d62dc
 zcontent_serv.dll,0x418d63b8,Services,Content,Ioctl,,Dispatch206,pass 2: ZCN_IOControl code 0x206
 zcontent_serv.dll,0x418d6588,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zcontent_serv.dll,0x418d6668,Runtime,Crt,,,StartupExceptionFilter,"__except filter around zcontent_serv!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 zcontent_serv.dll,0x418d66b4,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zcontent_serv.dll,0x418d6784,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
 zcontent_serv.dll,0x418d67a4,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
@@ -25,4 +26,7 @@ zcontent_serv.dll,0x418d68bc,Runtime,Crt,,,CInit,[twins] twin of gemstone!Runtim
 zcontent_serv.dll,0x418d68f0,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 zcontent_serv.dll,0x418d6a00,Runtime,Stub,,,ReturnZero,[rules] whole body: return 0;; in 0 tables
 zcontent_serv.dll,0x418dc364,Platform,Memory,,,LocalFree,[rules] passes its arguments straight to COREDLL.DLL::LocalFree
+zcontent_serv.dll,0x418dd36c,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+zcontent_serv.dll,0x418dd3a8,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
+zcontent_serv.dll,0x418dd3e0,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 zcontent_serv.dll,0x418de0cc,Runtime,Stub,,,Nop,[rules] whole body: return;; in 0 tables

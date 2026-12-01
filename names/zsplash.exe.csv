@@ -1,9 +1,13 @@
 module,address,level1,level2,level3,level4,name,note
 zsplash.exe,0x00012a60,Runtime,Entry,,,WinMain,"the program's WinMain (instance, previous instance, command line)"
 zsplash.exe,0x00013458,Runtime,Crt,,,WinMainCrtStartup,"runs C initializers, calls WinMain with the startup arguments, then exit and process exit"
+zsplash.exe,0x000134b0,Runtime,Crt,,,StartupExceptionFilter,"__except filter around zsplash!Runtime::Crt::WinMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 zsplash.exe,0x00013504,Runtime,Crt,,,OnExit,pass 2: MSVC _onexit: grows the onexit table
 zsplash.exe,0x000135d4,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
+zsplash.exe,0x000135f4,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+zsplash.exe,0x00013630,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 zsplash.exe,0x00013654,Runtime,Crt,,,SecurityInitCookie,pass 2: MSVC __security_init_cookie (twin in every module)
+zsplash.exe,0x000136c4,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 zsplash.exe,0x00013708,Runtime,Crt,,,DoExit,"pass 2: MSVC doexit: runs the onexit table, then TerminateProcess"
 zsplash.exe,0x000137d0,Runtime,Crt,,,Exit,"DoExit(code, 0, 0): the C exit()"
 zsplash.exe,0x000137e8,Runtime,Crt,,,ExitProcess,[twins] twin of gemstone!Runtime::Crt::ExitProcess

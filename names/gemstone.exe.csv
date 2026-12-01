@@ -572,8 +572,12 @@ gemstone.exe,0x0007f3cc,Runtime,Stub,,,Nop,[rules] whole body: return;; in 2 tab
 gemstone.exe,0x00084718,Runtime,Crt,,,FreeArgv,atexit handler that frees the argv block
 gemstone.exe,0x00084814,Runtime,Crt,,,ParseCommandLine,module path + command line -> argc and a malloc'd argv block
 gemstone.exe,0x000849d8,Runtime,Crt,,,MainCrtStartup,"process startup: saves the module handle, builds argc/argv from the module path and command line, runs C initializers, calls the program's main, then exit and process exit"
+gemstone.exe,0x00084a90,Runtime,Crt,,,StartupExceptionFilter,"__except filter around gemstone!Runtime::Crt::MainCrtStartup: _XcptFilter(exception code, exception pointers)"
+gemstone.exe,0x00084ae8,Runtime,Security,,,GSHandlerCheckCommon,finds the frame's cookie (with the alignment adjustment) and checks it with CheckStackCookie
+gemstone.exe,0x00084b24,Runtime,Security,,,GSHandlerCheck,"exception handler of functions with stack buffers: checks the cookie, returns 1 (continue search)"
 gemstone.exe,0x00084b48,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
 gemstone.exe,0x00084ba4,Runtime,Security,,,CheckStackCookie,"compares a frame's cookie with the module cookie, __report_gsfailure on mismatch"
+gemstone.exe,0x00084bb8,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 gemstone.exe,0x00084bfc,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 gemstone.exe,0x00084ccc,Runtime,Crt,,,AtExit,"OnExit(fn) mapped to 0 / -1, the C atexit()"
 gemstone.exe,0x00084cec,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
@@ -581,6 +585,7 @@ gemstone.exe,0x00084db4,Runtime,Crt,,,Exit,"DoExit(code, 0, 0): the C exit()"
 gemstone.exe,0x00084dcc,Runtime,Crt,,,ExitProcess,"runs the terminator table, then TerminateProcess(current process, code)"
 gemstone.exe,0x00084e0c,Runtime,Crt,,,InitTerm,"calls every non-null function pointer in [begin, end)"
 gemstone.exe,0x00084e40,Runtime,Crt,,,CInit,runs the C and C++ initializer tables through InitTerm
+gemstone.exe,0x00084e74,Runtime,Security,,,GSHandlerCheckSeh,"checks the cookie, then __C_specific_handler for functions with __try"
 gemstone.exe,0x0008586c,UI,GemAlertNotify,,,Constructor,"[vtables] XUI class GemAlertNotify, base XuiElement (called from CreateInstance)"
 gemstone.exe,0x00085898,UI,GemAlertNotify,,,Virtual01,"[vtables] XUI class GemAlertNotify, base XuiElement, vtable 0x0001bf14 slot 1"
 gemstone.exe,0x00085ac4,UI,GemArtCache,,,Constructor,"[vtables] XUI class GemArtCache, base XuiElement (called from CreateInstance)"
@@ -600,12 +605,15 @@ gemstone.exe,0x00086f18,UI,GemMultiButton,,,Constructor,"[vtables] XUI class Gem
 gemstone.exe,0x00086f48,UI,GemMultiButton,,,Virtual01,"[vtables] XUI class GemMultiButton, base XuiButton, vtable 0x0001bfd4 slot 1"
 gemstone.exe,0x00086fb0,UI,GemMultiButton,,,Destructor,[rules] called by UI::GemMultiButton::DeleteThis before operator delete
 gemstone.exe,0x00086ff0,UI,GemMultiButton,,,DeleteThis,"[vtables] XUI class GemMultiButton, base XuiButton, vtable 0x0001bfd4 slot 3"
+gemstone.exe,0x00087014,UI,GemStripButton,,,ReleaseCaptureOnDrag,releases touch capture and marks the message handled once the finger moves more than 70 units from the press position
 gemstone.exe,0x000870a8,UI,GemStripButton,,,Constructor,"[vtables] XUI class GemStripButton, base XuiButton (called from CreateInstance)"
 gemstone.exe,0x0008714c,UI,GemStripButton,,,Virtual01,"[vtables] XUI class GemStripButton, base XuiButton, vtable 0x0001bfe8 slot 1"
 gemstone.exe,0x00087208,UI,GemTimeline,,,Constructor,"[vtables] XUI class GemTimeline, base XuiProgressBar (called from CreateInstance)"
 gemstone.exe,0x0008747c,UI,GemTimeline,,,Virtual01,"[vtables] XUI class GemTimeline, base XuiProgressBar, vtable 0x0001c020 slot 1"
 gemstone.exe,0x000874e4,UI,GemZoomTouch,,,Constructor,"[vtables] XUI class GemZoomTouch, base XuiTouch (called from CreateInstance)"
 gemstone.exe,0x00087e9c,UI,GemZoomTouch,,,Virtual01,"[vtables] XUI class GemZoomTouch, base XuiTouch, vtable 0x0001c100 slot 1"
+gemstone.exe,0x00093b2c,Runtime,StaticInit,,,Init_00097458,C++ dynamic initializer (initializer table 0x00011068): global 0x00097458 = log(constant)
+gemstone.exe,0x00093b50,Runtime,StaticInit,,,Init_00097460,C++ dynamic initializer (initializer table 0x0001106c): global 0x00097460 = log(constant) / global 0x00097458
 gemstone.exe,0x00097124,Runtime,Security,,,Cookie,the module's stack cookie
 gemstone.exe,0x00097300,UI,Navigator,,,Instance,the shell's scene navigator (current scene at +0x70)
 gemstone.exe,0x0009746c,Runtime,Crt,,,Argv,argument vector from ParseCommandLine (freed by FreeArgv)

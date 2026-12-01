@@ -63,7 +63,11 @@ xmllite.dll,0x417ed928,Platform,XmlLite,Writer,,WriteAttributeString,IXmlWriter 
 xmllite.dll,0x417edff4,Platform,XmlLite,Writer,,WriteStartElement,IXmlWriter vtable 0x417d1740 slot 27
 xmllite.dll,0x417f2dd8,Runtime,Stub,,,Nop,[rules] whole body: return;; in 1 tables
 xmllite.dll,0x417f34f4,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+xmllite.dll,0x417f35d4,Runtime,Crt,,,StartupExceptionFilter,"__except filter around xmllite!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
+xmllite.dll,0x417f3620,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+xmllite.dll,0x417f365c,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 xmllite.dll,0x417f3680,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+xmllite.dll,0x417f36f0,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 xmllite.dll,0x417f3734,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
 xmllite.dll,0x417f37fc,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 xmllite.dll,0x417f3818,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm

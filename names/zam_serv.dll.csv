@@ -34,10 +34,15 @@ zam_serv.dll,0x4189ed54,Platform,Paths,,,GetKnownPath,[twins] twin of zmedia_ser
 zam_serv.dll,0x4189ef4c,Platform,Paths,,,GetKnownFilePath,[twins] twin of zmedia_serv!Platform::Paths::GetKnownFilePath
 zam_serv.dll,0x4189f910,Platform,Registry,,,ReadString,[twins] twin of zmedia_serv!Platform::Registry::ReadString
 zam_serv.dll,0x418a21d4,Runtime,Stub,,,Nop,[rules] whole body: return;; in 0 tables
+zam_serv.dll,0x418a23a8,Platform,Time,,,GetLocalTime,[twins] twin of gemstone!Platform::Time::GetLocalTime
 zam_serv.dll,0x418a334c,Runtime,Crt,,,DllMainCrtStartup,[twins] twin of zd3d!Runtime::Crt::DllMainCrtStartup
+zam_serv.dll,0x418a342c,Runtime,Crt,,,StartupExceptionFilter,"__except filter around zam_serv!Runtime::Crt::DllMainCrtStartup: _XcptFilter(exception code, exception pointers)"
 zam_serv.dll,0x418a3478,Runtime,Crt,,,OnExit,[twins] twin of zsplash!Runtime::Crt::OnExit
 zam_serv.dll,0x418a3548,Runtime,Crt,,,AtExit,[twins] twin of gemstone!Runtime::Crt::AtExit
+zam_serv.dll,0x418a3568,Runtime,Security,,,GSHandlerCheckCommon,[twins] twin of gemstone!Runtime::Security::GSHandlerCheckCommon
+zam_serv.dll,0x418a35a4,Runtime,Security,,,GSHandlerCheck,[twins] twin of gemstone!Runtime::Security::GSHandlerCheck
 zam_serv.dll,0x418a35c8,Runtime,Crt,,,SecurityInitCookie,[twins] twin of zsplash!Runtime::Crt::SecurityInitCookie
+zam_serv.dll,0x418a3638,Runtime,Security,,,ReportCookieFailure,"the stack-cookie failure path: __report_gsfailure, never returns"
 zam_serv.dll,0x418a367c,Runtime,Crt,,,DoExit,[twins] twin of zsplash!Runtime::Crt::DoExit
 zam_serv.dll,0x418a3744,Runtime,Crt,,,CExit,"DoExit(0, 0, 1): the C _cexit(), at process detach"
 zam_serv.dll,0x418a3760,Runtime,Crt,,,InitTerm,[twins] twin of gemstone!Runtime::Crt::InitTerm
