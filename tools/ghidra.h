@@ -34,6 +34,15 @@ typedef uint8_t  bool;
 #define false 0
 typedef struct { uint32_t Data1; uint16_t Data2, Data3; uint8_t Data4[8]; } GUID;
 
+/* The arena (docs/arena.md): every pointer the firmware C knows is 32 bits, zero-extended
+ * to a real address in the low 4 GB (needs -fms-extensions; tools/fixc.py adds P32). */
+#define P32 __ptr32 __uptr
+/* A call through a firmware pointer: the value is an ARM address, and z_call returns the
+ * recompiled C function for it (a generated table, step 4d). */
+typedef uint32_t z_fn();
+z_fn *z_call(uint32_t address);
+#define Z_CALL(x) (z_call((uint32_t)(uintptr_t)(x)))
+
 #define CONCAT11(a, b) ((uint16_t)(((uint16_t)(uint8_t)(a) << 8) | (uint8_t)(b)))
 #define CONCAT12(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 16) | (uint16_t)(b)))
 #define CONCAT13(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 24) | ((uint32_t)(b) & 0xffffff)))

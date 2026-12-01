@@ -3,6 +3,24 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: xmllite builds (`tools/fixc.py xmllite.dll --obj`)
+
+- **xmllite.dll compiles to an arm64 object with all 591 functions** (317 KB), under the
+  arena model, with no hand edits. The machine code was spot-checked: firmware globals
+  are 32-bit stores at their own addresses (`str w0` to `0x417f8608`), and a vtable
+  pointer store writes `0x417d103c`.
+- **The AArch64 backend miscompiles narrow stores through `__ptr32` pointers.** A 2-byte
+  or 1-byte store through an `addrspace(271)` pointer is emitted as a 4-byte `str w`, and
+  a 64-bit value truncated to 32 bits is stored with `str x`. This happens at `-O0` and
+  `-O2`, with the NDK's clang 21. Loads are correct at every width, and the IR is correct.
+  The workaround, applied in `fixc --obj`, is an `addrspacecast` to a normal pointer
+  before every load, store, atomic and `memset`/`memcpy` in the IR. Found by reading the
+  assembly of small tests.
+- **Calls whose arguments start on the next line** were missed by the first version
+  of the `Z_CALL` rule. One of them made the backend crash ("Cannot select
+  AArch64ISD::CALL"), because the callee was a 32-bit pointer. A call through a raw
+  32-bit pointer is now impossible to miss, because the build fails on it.
+
 ## 2026-12-01: first compile check (`xmllite.dll`, `tools/fixc.py --check`)
 
 - **clang supports 32-bit pointers on arm64.** `T * __ptr32 __uptr` with

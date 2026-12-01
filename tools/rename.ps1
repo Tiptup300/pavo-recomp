@@ -3,7 +3,9 @@
 #   powershell -File tools/rename.ps1 [module ...]   only modules whose names/<module>.csv
 #                                                    changed since their last export
 #   powershell -File tools/rename.ps1 -All           every keep-module
-param([string[]]$Modules, [switch]$All)
+#   -Fix   also run ZuneFixProtos first (step 4b: make prototypes and global types agree;
+#          decompiles the module once more, so it's slower)
+param([string[]]$Modules, [switch]$All, [switch]$Fix)
 
 $ErrorActionPreference = 'Stop'
 $R = Split-Path -Parent $PSScriptRoot
@@ -22,15 +24,17 @@ if (-not $Modules) {
         if (-not $Modules) { Write-Output "no names changed since the last export (use -All to force)"; exit 0 }
     }
 }
+$fixArgs = if ($Fix) { @('-postScript', 'ZuneFixProtos.java') } else { @() }
 foreach ($m in $Modules) {
     $log = "$R\ghidra\logs\$m.rename.log"
     & "$ghidra\support\analyzeHeadless.bat" "$R\ghidra\project" zune -process $m -noanalysis `
         -scriptPath "$R\ghidra\scripts" `
         -postScript ZuneApplyNames.java "$R\names" `
+        @fixArgs `
         -postScript ZuneExportC.java "$R\decomp" `
         -postScript ZuneExportGraph.java "$R\decomp" `
         *> $log
-    $summary = Select-String -Path $log -Pattern 'ZuneApplyNames:|ZuneExportC:|ZuneExportGraph:|REJECT|RESET|SCRIPT ERROR|ERROR REPORT' |
+    $summary = Select-String -Path $log -Pattern 'ZuneApplyNames:|ZuneFixProtos: \S+ returns=|ZuneExportC:|ZuneExportGraph:|REJECT|RESET|SCRIPT ERROR|ERROR REPORT' |
         ForEach-Object { ($_.Line -split '> ')[-1] }
     Write-Output "$m : $($summary -join ' | ')"
 }

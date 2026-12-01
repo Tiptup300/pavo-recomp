@@ -131,7 +131,8 @@ public class ZuneExportC extends GhidraScript {
             if (a == null || getFunctionAt(a) != null) continue;   // functions get prototypes
             // The HighSymbol's own name is a placeholder (UNK_n); the C prints the label.
             Symbol sym = currentProgram.getSymbolTable().getPrimarySymbol(a);
-            String name = flatten(sym != null ? path(sym) : "DAT_" + a);
+            // the decompiler prints labels with every non-identifier character as '_'
+            String name = flatten(sym != null ? path(sym) : "DAT_" + a).replaceAll("\\W", "_");
             addType(g.getDataType());
             String d = decl(g.getDataType(), name);
             if (globals.putIfAbsent(name, "extern " + d + "; // @" + a) != null

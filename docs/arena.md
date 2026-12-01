@@ -27,17 +27,29 @@ errors are the easy ones, because the compiler finds every site.
   (the `extracted/*/pe/` files, section by section), and the heap and the thread stacks
   wherever the host chooses inside the low 4 GB. A firmware address and a host pointer
   are then the same number, so `DAT_417f8608` is simply the memory at `0x417f8608`.
-- **Pointers in memory are 32-bit.** clang supports Microsoft's `__ptr32 __uptr`
-  qualifier on arm64 with `-fms-extensions`, as tested with the NDK's clang 21 on
-  2026-12-01. A `T * __ptr32 __uptr` slot is 4 bytes. A load zero-extends (`ldr w0`), a
-  store truncates (`str w1`), and indexing steps by 4. So `fixc` rewrites every
-  `T **` cast to `T * __ptr32 __uptr *`, and the 1,222 silent sites read and write 4 bytes,
-  as on the Zune. Pointer variables and parameters stay native 64-bit; they only live in
-  registers.
-- **Pointer to 4-byte value and back** is a plain cast (`(uint32_t)(uintptr_t)p` and
-  `(T *)(uintptr_t)v`). It's exact because everything the firmware sees is below 4 GB.
-  `fixc` adds the casts where clang reports `-Wint-conversion`; the
-  `-fdiagnostics-print-source-range-info` flag gives the exact expression to wrap.
+- **Every pointer is 32-bit.** clang supports Microsoft's `__ptr32 __uptr` qualifier on
+  arm64 with `-fms-extensions` (tested with the NDK's clang 21 on 2026-12-01).
+  `ghidra.h` calls it `P32`, and `fixc` turns every pointer type in the C and the header
+  into `T * P32`: variables, parameters, casts, struct fields and typedefs.
+  - A `T * P32` is 4 bytes, so pointer slots in memory and struct layouts match the
+    Zune. The 1,222 silent `*(T **)` sites read 4 bytes, and indexing steps by 4.
+  - A cast from an `int` never sign-extends, and address arithmetic wraps at 4 GB as it
+    did on the Zune.
+  - When the code dereferences one, the value is zero-extended to a real address.
+- **The AArch64 backend miscompiles stores through these pointers, so the build works
+  around it.** A 1- or 2-byte store through an `addrspace(271)` pointer comes out as a
+  4-byte `str`, and a truncated 8-byte value is stored as 8 bytes. Loads are right at every
+  width, and the LLVM IR itself is right. So `fixc --obj` compiles C to IR, gives each
+  load, store, atomic and `memset`/`memcpy` an `addrspacecast` to a normal pointer, then
+  compiles the IR. With that, stores come out as `strh`/`strb`/`str w`, checked in the
+  assembly. xmllite has 11,256 such memory operations.
+- **Pointer to 4-byte value and back** is a plain cast (`(T)(uintptr_t)(...)`). It's exact
+  because everything the firmware sees is below 4 GB. `fixc` adds these casts where clang
+  reports `-Wint-conversion`, using `-fdiagnostics-print-source-range-info` for the exact
+  expression to wrap (283 in xmllite).
+- **String literals become addresses.** Ghidra prints the text of a string the code
+  points at, but the code needs the address. `fixc` finds each one in the module image
+  (31 in xmllite, all found).
 - **Code addresses stay ARM addresses.** A function stored as a value becomes its
   original address (`FUN_417d701c` becomes `0x417d701c`; the header's prototypes carry
   `// @address`). A call through a pointer goes through `Z_CALL(address)`, a generated
@@ -53,9 +65,12 @@ errors are the easy ones, because the compiler finds every site.
 ## Why not the other ways
 
 - **Offsets from a base pointer** (a 4 GB region anywhere, each slot holding an offset)
-  turns every dereference into `base + offset`, which needs a real C rewrite of all
-  1,222 sites plus every pointer variable. The low-4 GB model needs only the `**` cast
-  rewrite, and its cost at run time is zero.
+  turns every dereference into `base + offset`, which needs a real C rewrite of every
+  pointer expression. The low-4 GB model needs only text rules on types, and its cost at
+  run time is close to zero (a zero-extend before each access).
+- **Only `T **` as 32-bit, other pointers native** (the first plan): struct fields
+  holding pointers would be 8 bytes, and a native `T *` cast from a signed `int`
+  sign-extends. Making every pointer `P32` avoids both.
 - **32-bit ARM code (`armeabi-v7a`)**: the Pixel 7 can't run it.
 
 ## What has to be true, and how to check it
@@ -75,19 +90,21 @@ errors are the easy ones, because the compiler finds every site.
 2. **Two EXEs share `0x00010000`.** In WinCE, `gemstone.exe` and `zsplash.exe` ran as
    separate processes. Here only one can sit at its own address, and the splash moves or
    is left out.
-3. **Globals in the generated header** become `#define DAT_x (*(T *)0xADDR)`. That isn't
-   done yet: the header still has `extern` lines, which is enough for compile checks.
+3. **The prototypes must agree.** `ZuneFixProtos` (run by `rename.ps1 -Fix`) makes Ghidra's
+   view consistent before the export:
+   - A function decompiled as `void` whose callers use its result gets a return value.
+     In xmllite there were 11, and one was `FUN_417da544`, a bump allocator: its body now
+     returns the pointer it hands out.
+   - A global that different functions read with different types of one size gets a
+     single type: a pointer if any function reads it as one, otherwise the most common
+     type. In xmllite there were 18.
 
-## Open problems found by the check
+## Still open
 
-- **Results Ghidra dropped** (48 sites, 11 functions in xmllite). A function decompiled
-  as `void` whose callers use its result. Example: `FUN_417da544`, a bump allocator whose
-  callers use the returned pointer; its decompiled body never returns one. The fix
-  belongs in Ghidra: give those functions a return value, then re-export, so the callee
-  returns what `r0` held.
-- **Untyped globals get a different type in each function.** `DAT_417f63d8` appears as
-  seven different types. The header keeps the first and lists the others (`also seen
-  as:`); 18 globals in xmllite. The fix is to set the data type at those addresses in
-  Ghidra.
+- **Calls through a pointer are unprototyped** (`z_fn` returns `uint32_t` and takes
+  any arguments). Every firmware argument is 32-bit, so this matches, except a `float`
+  argument, which an unprototyped call promotes to `double`. Not checked yet.
+- **Functions are inlined into each other** at `-O2`. That's fine for the logic, but a
+  crash address then names the outer function. The PC build can use `-O0`.
 - **Constants that Ghidra read as addresses**, such as `DAT_0000dbff` (a UTF-16 surrogate
-  limit), work as they are under this model, because the number is the address.
+  limit), work as they are, because the number is the address.
