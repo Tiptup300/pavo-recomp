@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuse firmware bytes (tools/policy.py). Enabled by: git config core.hooksPath .githooks
+exec python tools/policy.py --staged
