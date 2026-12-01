@@ -64,6 +64,19 @@ errors are the easy ones, because the compiler finds every site.
   The decompiler then writes a CAST wherever a float is used, and `fixc` turns those
   into `__builtin_bit_cast` (`ZuneExportC` marks them; `docs/findings.md`). Imports keep
   their float types, because they call the shim's native functions directly.
+- **The C is compiled with the Zune compiler's rules where C leaves a choice**, each found
+  by testing against the original (`docs/testing.md`, 2026-12-01):
+  - `char` is signed (`-fsigned-char`). MSVC made it signed and the ARM code loads it
+    with `LDRSB`; clang makes it unsigned on arm64 Linux. A string hash in zd3d came out
+    different.
+  - A shift by a variable amount of the width or more gives 0 (or the sign, for `>>` of
+    a signed value). An ARM shift by a register uses the amount's low byte, and Ghidra's
+    p-code is defined the same way, while arm64 takes the amount modulo the width.
+    `fixc --obj` rewrites each such shift in the IR before any optimization runs.
+  - Floats are rounded after every operation (`-ffp-contract=off`). The Zune's VFP
+    multiply-accumulate isn't fused, and clang would fuse `a * b + c` on arm64.
+  - Library calls stay the calls the firmware made (`-fno-builtin`): they are imports, so
+    clang mustn't merge `sin` and `cos` into `sincos` or drop a `malloc`.
 - **Threads run on stacks inside the region** (`pthread_attr_setstack`), so `&local_20`
   is a low address that can be stored in a 4-byte slot. The firmware's main entry also
   starts on such a thread.

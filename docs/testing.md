@@ -53,8 +53,11 @@ Defined twice, in `ZuneEmuTrials.java` and `zt_harness.c`. Keep the two in step.
   the window, seed 1 does that only for pointer-typed parameters (small numbers
   otherwise), and seed 2 mixes them.
 - **A trial ends** with a return (the value is compared), a fault, a jump to an address
-  that isn't a function, a division by zero, or a timeout (2 seconds of emulation; those
-  trials aren't run on the C side).
+  that isn't a function, a division by zero, `baddata`, or a timeout (2 seconds of
+  emulation; those trials aren't run on the C side). `baddata` is code running on into a
+  word that doesn't decode, such as WinCE's debug break `0xe6000010`: Ghidra's decompiler
+  writes `halt_baddata()` there, and the harness reports that the same way. On the C
+  side, a trial that makes no progress for 60 seconds is killed (`crash:9`).
 
 ## Reading the comparison
 
@@ -63,8 +66,21 @@ Defined twice, in `ZuneEmuTrials.java` and `zt_harness.c`. Keep the two in step.
   different first address or after different writes. The compiler orders loads and
   stores differently, so with a null `this` either field access can come first.
 - **differ**: anything else. Those trials are listed in `diff.txt`, the first thing to
-  read for that function.
-- **inconclusive**: the original side timed out or hit something the emulator can't run.
+  read for that function. When the original stopped on a fault, `diff.txt` gives the
+  instruction and `lr` there ("orig stopped at pc ..., lr ..."; `tools/dis.py` shows the
+  code).
+- **expected: floats below the normal range**: every word the two sides wrote
+  differently holds a zero or subnormal float on both sides. Ghidra's emulator rounds
+  there unlike IEEE: its float multiply gives −0 for a product IEEE rounds to the
+  smallest subnormal (checked with `FloatFormat.opMult` against Java's float multiply,
+  2026-12-01). Its float-to-integer conversion also wraps out-of-range values
+  (4294967296.0 becomes 0), where ARM's `VCVT` and arm64's `FCVTZS` saturate. So for float
+  edge cases the C on arm64 is closer to the Zune than the emulator is. Ghidra's float
+  behaviours are fixed enums in 12.2, so the script can't replace them.
+- **inconclusive**: the original side timed out or hit something the emulator can't run;
+  or the original faulted and the C died of a SIGSEGV the translator didn't pass to the
+  harness (a fault in a floating-point load, see below), so the C's fault address is
+  unknown.
 
 ## Two traps of the Android emulator
 

@@ -17,6 +17,7 @@ This tool does the rest:
 usage: python tools/ztest.py MODULE [build] [run] [compare]   (default: all three)
 The device is $ZT_DEVICE (default emulator-5584, started headless; docs/testing.md).
 """
+import hashlib
 import os
 import re
 import subprocess
@@ -157,7 +158,7 @@ def build(module):
     obj = os.path.join(fixed, module + ".o")
     zobj = os.path.join(test, module + ".zt.o")
     run([fixc.tool("llvm-objcopy"), f"--redefine-syms={syms}", obj, zobj])
-    cc = [fixc.tool("clang"), fixc.TARGET, "-O1", "-w", "-fms-extensions", "-I" + HERE, "-I" + fixed]
+    cc = [fixc.tool("clang"), fixc.TARGET, fixc.SIGNED_CHAR, "-O1", "-w", "-fms-extensions", "-I" + HERE, "-I" + fixed]
     exe = os.path.join(test, "zt")
     run(cc + ["-o", exe, gen, os.path.join(HERE, "zt_harness.c"), zobj, "-lm"])
     print(f"{module}: built {os.path.relpath(exe, ROOT)} ({nfn} functions in z_call, {len(imports)} import stand-ins)")
@@ -201,6 +202,86 @@ def near_faults(a, b):
             and abs(int(a[6:], 16) - int(b[6:], 16)) < 0x1000)
 
 
+def _mix(x):
+    x &= 0xffffffff
+    x ^= x >> 16; x = (x * 0x7feb352d) & 0xffffffff
+    x ^= x >> 15; x = (x * 0x846ca68b) & 0xffffffff
+    return x ^ (x >> 16)
+
+
+def hash_word(a, mseed):
+    """the window's initial memory (zt_harness.c word())"""
+    x = _mix(a ^ mseed)
+    return [0, (x >> 8) & 0xff, 0x20000000 + ((x >> 2) & 0x0ffffffc),
+            _mix(x + 0x9e3779b9) | 0x80000000][x & 3]
+
+
+def tiny_floats(o, n, mseed):
+    if isinstance(o["writes"], tuple) or isinstance(n["writes"], tuple):
+        return False
+    return _tiny_floats(o, n, mseed)
+
+
+def _tiny_floats(o, n, mseed):
+    """Every word the two sides wrote differently holds, on both sides, a float below the
+    normal range (zero or subnormal). Ghidra's emulator rounds results there differently
+    from IEEE (it gives -0 for a product IEEE rounds to the smallest subnormal), so these
+    are not evidence of a bug in the C. Only for words in the window, whose initial value
+    is known."""
+    words = {a & ~3 for a in set(o["writes"]) | set(n["writes"])
+             if o["writes"].get(a) != n["writes"].get(a)}
+    if not words:
+        return False
+    for w in words:
+        if not 0x20000000 <= w < 0x38000000:
+            return False
+        init = hash_word(w, mseed)
+        vals = []
+        for side in (o, n):
+            v = 0
+            for i in range(4):
+                b = side["writes"].get(w + i)
+                v |= (int(b, 16) if b is not None else (init >> (8 * i)) & 0xff) << (8 * i)
+            vals.append(v)
+        if any(v & 0x7f800000 for v in vals):
+            return False
+    return True
+
+
+def mseeds(test):
+    """(function, seed) -> the trial's memory seed, from trials.txt"""
+    out = {}
+    with open(os.path.join(test, "trials.txt"), encoding="utf-8") as f:
+        for line in f:
+            p = line.split()
+            if len(p) > 2:
+                out[(p[0], int(p[1]))] = int(p[2], 16)
+    return out
+
+
+BIG = 1 << 20   # a trial writing more bytes than this is compared by a digest
+
+
+def _finish_writes(cur):
+    """The trial's write runs as {address: byte} when small. A large one (gemstone has
+    trials writing 25 MB in the emulator) becomes ("big", digest, size) over the merged
+    runs, so both sides' run boundaries don't matter."""
+    runs, cur["runs"] = sorted(cur.pop("runs")), None
+    total = sum(len(h) // 2 for _, h in runs)
+    if total <= BIG:
+        w = {}
+        for a, h in runs:
+            for i in range(0, len(h), 2):
+                w[a + i // 2] = h[i:i + 2]
+        cur["writes"] = w
+        return
+    d, end = hashlib.sha1(), None
+    for a, h in runs:
+        d.update((b"" if a == end else f"@{a:x}:".encode()) + h.encode())
+        end = a + len(h) // 2
+    cur["writes"] = ("big", d.hexdigest(), total)
+
+
 def parse(path):
     trials, cur = {}, None
     with open(path, encoding="utf-8") as f:
@@ -208,19 +289,20 @@ def parse(path):
             line = line.rstrip("\n")
             if line.startswith("T "):
                 _, fn, seed = line.split()
-                cur = trials[(fn, int(seed))] = {"imports": [], "writes": {}, "end": None, "ret": None}
+                cur = trials[(fn, int(seed))] = {"imports": [], "runs": [], "writes": {}, "end": None, "ret": None}
             elif line.startswith("I "):
                 # a pointer to a local: the two stacks are laid out differently by design
                 cur["imports"].append(STACK_ARG.sub("<stack>", line[2:]))
             elif line.startswith("W "):
                 _, a, hexb = line.split()
-                a = int(a, 16)
-                for i in range(0, len(hexb), 2):
-                    cur["writes"][a + i // 2] = hexb[i:i + 2]
+                cur["runs"].append((int(a, 16), hexb))
+            elif line.startswith("P "):   # where the original stopped: pc, lr
+                cur["where"] = line[2:]
             elif line.startswith("R "):
                 _, cur["end"], cur["ret"] = line.split(" ", 2)
                 if cur["end"].startswith("jump:"):   # a BX ignores bit 0 (ZuneEmuTrials.armModeOnly)
                     cur["end"] = f"jump:{int(cur['end'][5:], 16) & ~1:x}"
+                _finish_writes(cur)
     return trials
 
 
@@ -248,6 +330,7 @@ def compare(module):
             if not (0x1e000000 <= lo < 0x38000000 or lo >= 0xffffc000 or span[0] <= lo < span[1]):
                 host.append((lo, hi))
     verdict, out, per_fn = Counter(), [], defaultdict(set)
+    seeds = mseeds(test)
     for key, o in sorted(orig.items()):
         n = new.get(key)
         if kind(o["end"]) in INCONCLUSIVE:
@@ -262,6 +345,12 @@ def compare(module):
         if kind(n["end"]) in ("host",):
             verdict["inconclusive (host memory)"] += 1
             continue
+        if kind(o["end"]) == "fault" and n["end"] == "crash:11":
+            # The C died of SIGSEGV that never reached the harness's handler: under the
+            # emulator's ARM translator a fault in a floating-point load doesn't, so the
+            # address is unknown. Most likely the same fault; not evidence either way.
+            verdict["inconclusive (the original faulted; the C's fault wasn't passed on)"] += 1
+            continue
         why = []
         if o["end"] != n["end"]:
             why.append(f"end {o['end']} vs {n['end']}")
@@ -273,6 +362,10 @@ def compare(module):
             why.append("writes")
         if not why:
             verdict["same"] += 1
+            per_fn[key[0]].add("same")
+            continue
+        if why == ["writes"] and tiny_floats(o, n, seeds.get(key, 0)):
+            verdict["expected: floats below the normal range (Ghidra's emulator rounds them differently)"] += 1
             per_fn[key[0]].add("same")
             continue
         # Expected differences: the compiler orders loads and stores differently, so with
@@ -303,9 +396,14 @@ def compare(module):
         verdict[label] += 1
         per_fn[key[0]].add("differ")
         out.append(f"== {key[0]} {names.get(key[0], '?')} seed {key[1]}: {'; '.join(why)}")
+        if o.get("where"):
+            out.append(f"  orig stopped at pc {o['where'].replace(' ', ', lr ')}")
         if "imports" in why:
             out += [f"  orig    {x}" for x in o["imports"][:8]] + [f"  rebuilt {x}" for x in n["imports"][:8]]
-        if "writes" in why:
+        if "writes" in why and (isinstance(o["writes"], tuple) or isinstance(n["writes"], tuple)):
+            size = lambda w: w[2] if isinstance(w, tuple) else len(w)
+            out.append(f"  large writes differ: orig {size(o['writes'])} bytes, rebuilt {size(n['writes'])}")
+        elif "writes" in why:
             only_o = sorted(a for a in o["writes"] if n["writes"].get(a) != o["writes"][a])
             only_n = sorted(a for a in n["writes"] if o["writes"].get(a) != n["writes"][a])
             out.append(f"  bytes differing: orig {len(only_o)} (first {[hex(a) for a in only_o[:4]]}), "

@@ -18,6 +18,23 @@
 //     keeps them in integer registers as the Zune did, and the decompiler then writes a
 //     CAST (fixc's __builtin_bit_cast) wherever a float is used. Calls through pointers
 //     (Z_CALL, unprototyped) then pass only integers too.
+//  V. Indirect calls the decompiler found no arguments for (205 in the first slice, mostly
+//     C++ virtual calls like (*(code **)(*param_1 + 0xc))() where "this" was still in r0
+//     from the function's own entry) get a call-site override taking registers, so the C passes
+//     what the machine passed: as many of r0-r3 as the function itself takes (at least r0),
+//     so registers it never received don't show up as in_r1 and widen prototypes on a rerun;
+//     a callee that takes fewer ignores the rest.
+//  T. Results passed through: a function decompiled as void where some return leaves in r0
+//     the result of a call to a function that returns a value, or tail-calls one ("b X"),
+//     returns that value (xuidll's XuiLookupStringTableByIndex ends in "b FUN_418606dc",
+//     and gemstone read its string through extraout_r0, which the C sets to 0). r0 holds it
+//     on the machine anyway, so returning it changes nothing for callers that ignore it.
+//     Not when another return passes on what a void call left in r0 (garbage on the Zune).
+//  R. Returns: "ldr pc, [sp], #4" pops the return address that the function's first
+//     instruction pushed. Ghidra decodes it as an indirect jump and makes it a return only
+//     when it can see the popped value is lr; after a call it sometimes can't, and the C
+//     then calls an unknown pointer (UNRECOVERED_JUMPTABLE) instead of returning. Every
+//     such instruction gets a RETURN flow override.
 // Prints one summary line; rerunning finds nothing new. Run by rename.ps1 -Fix.
 // Arg 1 (optional): per-function timeout in seconds (default 60).
 // @category Zune
@@ -50,6 +67,10 @@ import ghidra.program.model.data.DataUtilities;
 import ghidra.program.model.data.DoubleDataType;
 import ghidra.program.model.data.Enum;
 import ghidra.program.model.data.FloatDataType;
+import ghidra.program.model.data.FunctionDefinitionDataType;
+import ghidra.program.model.data.ParameterDefinition;
+import ghidra.program.model.data.ParameterDefinitionImpl;
+import ghidra.program.model.data.Undefined8DataType;
 import ghidra.program.model.data.IntegerDataType;
 import ghidra.program.model.data.LongLongDataType;
 import ghidra.program.model.data.Pointer;
@@ -67,12 +88,16 @@ import ghidra.program.model.data.WideChar16DataType;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.FlowOverride;
+import ghidra.program.model.symbol.FlowType;
 import ghidra.program.model.listing.Function.FunctionUpdateType;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.listing.ParameterImpl;
 import ghidra.program.model.listing.Program;
 import ghidra.program.model.listing.ReturnParameterImpl;
 import ghidra.program.model.listing.VariableStorage;
+import ghidra.program.model.mem.MemoryAccessException;
 import ghidra.program.model.pcode.FunctionPrototype;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighFunctionDBUtil;
@@ -92,6 +117,102 @@ public class ZuneFixProtos extends GhidraScript {
     private HighFunction decompile(Function f) {
         DecompileResults res = ifc.decompileFunction(f, timeout, monitor);
         return res == null ? null : res.getHighFunction();
+    }
+
+    // ---- R. returns ----------------------------------------------------------------------
+
+    private int fixReturns() {
+        int n = 0;
+        for (Instruction ins : currentProgram.getListing().getInstructions(true)) {
+            int w;
+            try {
+                w = ins.getInt(0);
+            } catch (MemoryAccessException e) {
+                continue;
+            }
+            // ldr<cond> pc, [sp], #4 (post-indexed, any condition)
+            if ((w & 0x0fffffff) != 0x049df004 || ins.getFlowOverride() == FlowOverride.RETURN) continue;
+            ins.setFlowOverride(FlowOverride.RETURN);
+            n++;
+        }
+        return n;
+    }
+
+    // ---- T. results passed through ----------------------------------------------------
+
+    private static boolean returnsValue(Function g) {
+        if (g != null && g.isThunk()) g = g.getThunkedFunction(true);
+        if (g == null) return false;
+        DataType rt = g.getReturnType();   // DEFAULT: never set, so not known
+        return rt != null && rt != DataType.DEFAULT && !(rt instanceof VoidDataType) && rt.getLength() > 0;
+    }
+
+    private Function target(Instruction ins) {
+        for (Address t : ins.getFlows()) {
+            Function c = getFunctionAt(t);
+            if (c != null) return c;
+        }
+        return null;
+    }
+
+    /** What f's returns leave in r0. value: a function whose result some return passes on
+     *  (or tail-calls); leftover: some return passes on what a void or unknown call left. */
+    private static class Passed { Function value; boolean leftover; }
+
+    private Passed passedResult(Function f) {
+        Register r0 = currentProgram.getRegister("r0");
+        Passed out = new Passed();
+        for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+            FlowType ft = ins.getFlowType();
+            // a tail call: "b X", which Ghidra may have made a call-and-return
+            if ((ft.isJump() || (ft.isCall() && ft.isTerminal())) && !ft.isConditional() && !ft.isComputed()) {
+                Function c = target(ins);
+                if (c == null || c.equals(f)) continue;
+                if (returnsValue(c)) { if (out.value == null) out.value = c; }
+                else out.leftover = true;
+                continue;
+            }
+            if (!ft.isTerminal() || ft.isCall()) continue;
+            Instruction p = ins;   // back to the instruction that last wrote r0
+            for (int k = 0; k < 16; k++) {
+                Address from = p.getFallFrom();
+                p = from == null ? null : getInstructionAt(from);
+                if (p == null || !f.getBody().contains(p.getAddress())) break;
+                if (p.getFlowType().isCall()) {
+                    Function c = target(p);
+                    if (returnsValue(c)) { if (out.value == null) out.value = c; }
+                    else out.leftover = true;
+                    break;
+                }
+                boolean writes = false;
+                for (Object o : p.getResultObjects()) {
+                    writes |= o instanceof Register && ((Register) o).getBaseRegister().equals(r0);
+                }
+                if (writes || p.getFlowType().isJump() || p.getFlowType().isTerminal()) break;
+            }
+        }
+        return out;
+    }
+
+    // ---- V. indirect calls without arguments -------------------------------------------
+
+    private FunctionDefinitionDataType regsSig(int n, int retSize) {
+        FunctionDefinitionDataType sig = new FunctionDefinitionDataType("z_indirect" + n + "_" + retSize);
+        ParameterDefinition[] ps = new ParameterDefinition[n];
+        for (int i = 0; i < n; i++) ps[i] = new ParameterDefinitionImpl("r" + i, Undefined4DataType.dataType, null);
+        sig.setArguments(ps);
+        sig.setReturnType(retSize <= 0 ? VoidDataType.dataType
+            : retSize == 8 ? Undefined8DataType.dataType : Undefined4DataType.dataType);
+        return sig;
+    }
+
+    /** CALLIND sites in hf that pass nothing: (address, size of the result or 0). */
+    private void bareIndirectCalls(HighFunction hf, Map<Address, Integer> out) {
+        for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
+            PcodeOpAST op = it.next();
+            if (op.getOpcode() != PcodeOp.CALLIND || op.getNumInputs() > 1) continue;
+            out.put(op.getSeqnum().getTarget(), op.getOutput() == null ? 0 : op.getOutput().getSize());
+        }
     }
 
     // ---- 0. imports ---------------------------------------------------------------------
@@ -432,12 +553,14 @@ public class ZuneFixProtos extends GhidraScript {
     protected void run() throws Exception {
         String[] args = getScriptArgs();
         timeout = args.length > 0 ? Integer.parseInt(args[0]) : 60;
+        int rets = fixReturns();
         String imports = fixImports();
         ifc = new DecompInterface();
         ifc.setOptions(new DecompileOptions());
         ifc.openProgram(currentProgram);
 
-        List<Function> voidFns = new ArrayList<>();
+        List<Function> voidFns = new ArrayList<>(), allFns = new ArrayList<>();
+        Map<Function, Map<Address, Integer>> bareCalls = new LinkedHashMap<>();
         Map<Function, int[]> inputs = new LinkedHashMap<>();
         Map<Function, Integer> resultUsed = new HashMap<>();
         Map<Address, Map<String, DataType>> seen = new TreeMap<>();
@@ -445,8 +568,12 @@ public class ZuneFixProtos extends GhidraScript {
         for (Function f : currentProgram.getFunctionManager().getFunctions(true)) {
             if (monitor.isCancelled()) break;
             if (f.isThunk() || f.isExternal()) continue;
+            allFns.add(f);
             HighFunction hf = decompile(f);
             if (hf == null) continue;
+            Map<Address, Integer> bare = new LinkedHashMap<>();
+            bareIndirectCalls(hf, bare);
+            if (!bare.isEmpty()) bareCalls.put(f, bare);
             if (hf.getFunctionPrototype().getReturnType() instanceof VoidDataType) voidFns.add(f);
             int[] in = inputsBeyondParams(hf);
             if (in[0] >= 0 || in[1] >= 0) inputs.put(f, in);
@@ -467,6 +594,21 @@ public class ZuneFixProtos extends GhidraScript {
             }
         }
 
+        int indirect = 0;
+        for (Map.Entry<Function, Map<Address, Integer>> e : bareCalls.entrySet()) {
+            for (Map.Entry<Address, Integer> c : e.getValue().entrySet()) {
+                try {
+                    // as many registers as the function itself was passed (1-4): those hold
+                    // known values if they pass straight through; others would be garbage
+                    int n = Math.max(1, Math.min(4, e.getKey().getParameterCount()));
+                    HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
+                    indirect++;
+                } catch (Exception ex) {
+                    println("ZuneFixProtos: can't override the call at " + c.getKey() + ": " + ex.getMessage());
+                }
+            }
+        }
+
         int extended = 0;
         for (Map.Entry<Function, int[]> e : inputs.entrySet()) {
             try {
@@ -476,7 +618,39 @@ public class ZuneFixProtos extends GhidraScript {
             }
         }
 
-        int returns = 0;
+        int returns = 0, passed = 0, unpassed = 0;
+        // T first, repeated while it changes something (a chain of tail calls). A function
+        // whose returns also pass on a void call's leftovers stays (or goes back to) void:
+        // DoExit returns TerminateProcess's result on one path and InitTerm's leftover r0
+        // on the other.
+        for (int round = 0, more = 1; more > 0 && round < 10; round++) {
+            more = 0;
+            for (Function g : allFns) {
+                Passed pr = passedResult(g);
+                if (pr.value == null) continue;
+                if (pr.leftover) {
+                    // any type: the lock step may have typed it from the callee (DoExit: BOOL)
+                    if (!(g.getReturnType() instanceof VoidDataType) && !voidFns.contains(g)) {
+                        g.setReturnType(VoidDataType.dataType, SourceType.ANALYSIS);
+                        println("ZuneFixProtos: void again " + g.getName() + " @" + g.getEntryPoint()
+                            + " (a return passes on a void call's leftover r0)");
+                        unpassed++;
+                        more++;
+                    }
+                    continue;
+                }
+                if (!(g.getReturnType() instanceof VoidDataType) || resultUsed.containsKey(g)) continue;
+                HighFunction hf = decompile(g);
+                if (hf == null) continue;
+                HighFunctionDBUtil.commitParamsToDatabase(hf, true,
+                    HighFunctionDBUtil.ReturnCommitOption.NO_COMMIT, SourceType.ANALYSIS);
+                g.setReturnType(Undefined4DataType.dataType, SourceType.ANALYSIS);
+                println("ZuneFixProtos: return " + g.getName() + " @" + g.getEntryPoint()
+                    + " (passes on " + pr.value.getName() + "'s result)");
+                passed++;
+                more++;
+            }
+        }
         for (Function g : voidFns) {
             if (!resultUsed.containsKey(g)) continue;
             HighFunction hf = decompile(g);
@@ -533,7 +707,8 @@ public class ZuneFixProtos extends GhidraScript {
         }
         ifc.dispose();
         println("ZuneFixProtos: " + currentProgram.getName() + " params=" + extended + " returns=" + returns
+            + " passed=" + passed + " unpassed=" + unpassed
             + " globals=" + globals + " skipped=" + skipped + " locked=" + locked + " (floats " + floats + ")"
-            + imports);
+            + " pops=" + rets + " indirect=" + indirect + imports);
     }
 }

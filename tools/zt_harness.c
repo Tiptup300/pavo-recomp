@@ -19,6 +19,7 @@
 #include <sys/prctl.h>
 #include <fcntl.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #define NULL_END 0x10000u
@@ -463,6 +464,7 @@ static void *runner(void *arg) {
         int n, k;
         char *p = line;
         if (sscanf(p, "%" SCNx32 " %d %" SCNx32 " %d%n", &t->fn, &t->seed, &t->ms, &n, &k) != 4) continue;
+        if (n > 16) continue;   /* the call thunks pass at most 16 (ZuneEmuTrials skips these) */
         p += k;
         for (int i = 0; i < n && i < 16; i++) {
             sscanf(p, " %" SCNx64 "%n", &t->a[i], &k);
@@ -500,11 +502,16 @@ static void *runner(void *arg) {
             *cur = nt;
             _exit(0);
         }
-        int st, last = -1, still = 0;
-        while (waitpid(pid, &st, WNOHANG) == 0) {   /* a trial that hangs is killed */
+        /* A trial that hangs is killed. 60 s of wall time: under the translator a busy
+         * machine has made a trivial first trial take over 20 s. */
+        int st, last = -1;
+        struct timespec since, now;
+        clock_gettime(CLOCK_MONOTONIC, &since);
+        while (waitpid(pid, &st, WNOHANG) == 0) {
             usleep(5000);
-            if (*cur != last) { last = *cur; still = 0; }
-            else if ((still += 5) > 20000) {
+            clock_gettime(CLOCK_MONOTONIC, &now);
+            if (*cur != last) { last = *cur; since = now; }
+            else if (now.tv_sec - since.tv_sec > 60) {
                 kill(pid, SIGKILL);
                 waitpid(pid, &st, 0);
                 break;

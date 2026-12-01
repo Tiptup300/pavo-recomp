@@ -51,6 +51,9 @@ z_fn *z_call(uint32_t address);
 #define VectorUnsignedToFloat(x, mode) __builtin_bit_cast(uint32_t, (float)(uint32_t)(x))
 #define VectorSignedToFloat_8(x, mode)   __builtin_bit_cast(uint64_t, (double)(int32_t)(x))
 #define VectorUnsignedToFloat_8(x, mode) __builtin_bit_cast(uint64_t, (double)(uint32_t)(x))
+/* The low sizeof(T) bytes of x, as a T: bytes Ghidra cut out of a wider value (a SUBPIECE)
+ * with a float on either side, such as one float of a 64-bit load that holds two. */
+#define ZLOWBITS(T, x) ({ __typeof_unqual__(x) z_lb = (x); T z_lt; __builtin_memcpy(&z_lt, &z_lb, sizeof(T)); z_lt; })
 typedef int8_t sbyte;
 #define NAN(x) __builtin_isnan(x)
 #define SQRT(x) _Generic((x), float: __builtin_sqrtf, default: __builtin_sqrt)(x)
@@ -66,26 +69,33 @@ _Noreturn void halt_baddata(void);
 struct z_u24 { uint32_t v : 24; } __attribute__((packed));
 #define ZPIECE3(x, n) (((struct z_u24 *)((char *)&(x) + (n)))->v)
 
-#define CONCAT11(a, b) ((uint16_t)(((uint16_t)(uint8_t)(a) << 8) | (uint8_t)(b)))
-#define CONCAT12(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 16) | (uint16_t)(b)))
-#define CONCAT13(a, b) ((uint32_t)(((uint32_t)(uint8_t)(a) << 24) | ((uint32_t)(b) & 0xffffff)))
-#define CONCAT21(a, b) ((uint32_t)(((uint32_t)(uint16_t)(a) << 8) | (uint8_t)(b)))
-#define CONCAT22(a, b) ((uint32_t)(((uint32_t)(uint16_t)(a) << 16) | (uint16_t)(b)))
-#define CONCAT31(a, b) ((uint32_t)(((uint32_t)(a) << 8) | (uint8_t)(b)))
-#define CONCAT14(a, b) ((uint64_t)(((uint64_t)(uint8_t)(a) << 32) | (uint32_t)(b)))
-#define CONCAT24(a, b) ((uint64_t)(((uint64_t)(uint16_t)(a) << 32) | (uint32_t)(b)))
-#define CONCAT34(a, b) ((uint64_t)(((uint64_t)((uint32_t)(a) & 0xffffff) << 32) | (uint32_t)(b)))
-#define CONCAT44(a, b) ((uint64_t)(((uint64_t)(uint32_t)(a) << 32) | (uint32_t)(b)))
-#define SUB41(x, n) ((uint8_t)((uint32_t)(x) >> ((n) * 8)))
-#define SUB42(x, n) ((uint16_t)((uint32_t)(x) >> ((n) * 8)))
-#define SUB81(x, n) ((uint8_t)((uint64_t)(x) >> ((n) * 8)))
-#define SUB84(x, n) ((uint32_t)((uint64_t)(x) >> ((n) * 8)))
+/* Ghidra's PIECE and SUBPIECE helpers work on bytes, so each operand is taken as its raw
+ * bytes (the low ones, if it's wider): a float operand is its bit pattern, as when the
+ * Zune passed a double in two integer registers (xuidll's XuiGetCharMetrics builds one
+ * with CONCAT44(high, fVar4)). For integers this is the same as a conversion. The type
+ * of (x) + 0 is x's value type: no address space, and a 24-bit ZPIECE3 field becomes int. */
+#define Z_RAW32(x) ({ __typeof__((x) + 0) z_v = (x); uint32_t z_r = 0;     __builtin_memcpy(&z_r, &z_v, sizeof z_v < 4 ? sizeof z_v : 4); z_r; })
+#define Z_RAW64(x) ({ __typeof__((x) + 0) z_v = (x); uint64_t z_r = 0;     __builtin_memcpy(&z_r, &z_v, sizeof z_v < 8 ? sizeof z_v : 8); z_r; })
+#define CONCAT11(a, b) ((uint16_t)(((Z_RAW32(a) & 0xff) << 8) | (Z_RAW32(b) & 0xff)))
+#define CONCAT12(a, b) ((uint32_t)(((Z_RAW32(a) & 0xff) << 16) | (Z_RAW32(b) & 0xffff)))
+#define CONCAT13(a, b) ((uint32_t)(((Z_RAW32(a) & 0xff) << 24) | (Z_RAW32(b) & 0xffffff)))
+#define CONCAT21(a, b) ((uint32_t)(((Z_RAW32(a) & 0xffff) << 8) | (Z_RAW32(b) & 0xff)))
+#define CONCAT22(a, b) ((uint32_t)(((Z_RAW32(a) & 0xffff) << 16) | (Z_RAW32(b) & 0xffff)))
+#define CONCAT31(a, b) ((uint32_t)((Z_RAW32(a) << 8) | (Z_RAW32(b) & 0xff)))
+#define CONCAT14(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xff) << 32) | Z_RAW32(b)))
+#define CONCAT24(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xffff) << 32) | Z_RAW32(b)))
+#define CONCAT34(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xffffff) << 32) | Z_RAW32(b)))
+#define CONCAT44(a, b) ((uint64_t)(((uint64_t)Z_RAW32(a) << 32) | Z_RAW32(b)))
+#define SUB41(x, n) ((uint8_t)(Z_RAW32(x) >> ((n) * 8)))
+#define SUB42(x, n) ((uint16_t)(Z_RAW32(x) >> ((n) * 8)))
+#define SUB81(x, n) ((uint8_t)(Z_RAW64(x) >> ((n) * 8)))
+#define SUB84(x, n) ((uint32_t)(Z_RAW64(x) >> ((n) * 8)))
 #define ZEXT14(x) ((uint32_t)(uint8_t)(x))
 #define ZEXT24(x) ((uint32_t)(uint16_t)(x))
-#define ZEXT48(x) ((uint64_t)(uint32_t)(x))
+#define ZEXT48(x) ((uint64_t)Z_RAW32(x))
 #define SEXT14(x) ((int32_t)(int8_t)(x))
 #define SEXT24(x) ((int32_t)(int16_t)(x))
-#define SEXT48(x) ((int64_t)(int32_t)(x))
+#define SEXT48(x) ((int64_t)(int32_t)Z_RAW32(x))
 #define CARRY4(a, b) ((uint32_t)(a) + (uint32_t)(b) < (uint32_t)(a))
 #define SCARRY4(a, b) (((int32_t)(a) > 0 && (int32_t)(b) > INT32_MAX - (int32_t)(a)) || \
                        ((int32_t)(a) < 0 && (int32_t)(b) < INT32_MIN - (int32_t)(a)))

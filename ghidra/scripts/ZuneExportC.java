@@ -257,6 +257,17 @@ public class ZuneExportC extends GhidraScript {
         return dt instanceof Composite || dt instanceof Array;
     }
 
+    /** How many times op is printed: once if its result is a variable, else once inside
+     *  each printing of each op that reads it (an expression without a variable is
+     *  written out at every use). */
+    private static int printed(PcodeOp op, int depth) {
+        Varnode out = op.getOutput();
+        if (out == null || depth > 8 || (out.getHigh() != null && out.getHigh().getSymbol() != null)) return 1;
+        int n = 0;
+        for (Iterator<PcodeOp> it = out.getDescendants(); it.hasNext(); ) n += printed(it.next(), depth + 1);
+        return Math.max(1, n);
+    }
+
     private static void tokens(ClangNode n, List<ClangToken> out) {
         if (n instanceof ClangToken) { out.add((ClangToken) n); return; }
         for (int i = 0; i < n.numChildren(); i++) tokens(n.Child(i), out);
@@ -277,23 +288,35 @@ public class ZuneExportC extends GhidraScript {
         HighFunction hf = res.getHighFunction();
         Map<PcodeOp, List<PcodeOp>> member = new HashMap<>();
         int casts = 0;
+        List<PcodeOp> castOps = new ArrayList<>();
         if (hf != null) {
             for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
                 PcodeOpAST op = it.next();
-                if (op.getOpcode() != PcodeOp.CAST) continue;
+                int oc = op.getOpcode();
+                if (oc != PcodeOp.CAST && oc != PcodeOp.SUBPIECE) continue;
                 Varnode in = op.getInput(0);
-                if (in.getHigh() == null || op.getOutput().getHigh() == null) continue;
+                if (in.getHigh() == null || op.getOutput() == null || op.getOutput().getHigh() == null) continue;
                 DataType it0 = in.getHigh().getDataType(), ot = op.getOutput().getHigh().getDataType();
-                // float <-> non-float, and anything <-> struct/union (C has no such conversion)
-                if (isFloat(it0) == isFloat(ot) && !isComposite(it0) && !isComposite(ot)) continue;
+                if (oc == PcodeOp.SUBPIECE) {
+                    // bytes cut out of a wider value, printed as a cast when a float is on
+                    // either side: "(float)((ulonglong)uVar1 >> 0x20)" is the high float of
+                    // a 64-bit load holding two (xuidll's FUN_4184aadc); C would convert
+                    if (!isFloat(it0) && !isFloat(ot)) continue;
+                } else if (isFloat(it0) == isFloat(ot) && !isComposite(it0) && !isComposite(ot)) {
+                    // float <-> non-float, and anything <-> struct/union (C has no such conversion)
+                    continue;
+                }
                 casts++;
+                castOps.add(op);
                 subtree(op, op, member, 0);
             }
         }
         List<ClangToken> toks = new ArrayList<>();
         tokens(res.getCCodeMarkup(), toks);
-        Set<ClangToken> marked = new HashSet<>();
-        Set<PcodeOp> found = new HashSet<>();
+        Set<ClangToken> marked = new HashSet<>(), lowMarked = new HashSet<>();
+        // A cast whose result isn't kept in a variable is printed at each of its uses
+        // ("sin((double)(float)x) ... cos((double)(float)x)"): one op, several marks.
+        Map<PcodeOp, Integer> found = new HashMap<>();
         for (int i = 0; i < toks.size(); i++) {
             if (!toks.get(i).getText().equals("(")) continue;
             int j = i + 1;
@@ -315,14 +338,28 @@ public class ZuneExportC extends GhidraScript {
             if (first == null || !member.containsKey(first)) continue;
             for (PcodeOp c : member.get(first)) {
                 String out = c.getOutput().getHigh().getDataType().getDisplayName().replace(" ", "");
-                if (out.equals(type.toString()) && found.add(c)) {
-                    marked.add(toks.get(i));
+                if (out.equals(type.toString()) && found.getOrDefault(c, 0) < printed(c, 0)) {
+                    found.merge(c, 1, Integer::sum);
+                    (c.getOpcode() == PcodeOp.SUBPIECE ? lowMarked : marked).add(toks.get(i));
                     break;
                 }
             }
         }
-        bitCasts += marked.size();
-        bitCastsMissed += casts - marked.size();
+        bitCasts += marked.size() + lowMarked.size();
+        // A piece (SUBPIECE) that isn't printed as a cast is printed with SUB84, CONCAT44
+        // or ZPIECE, which take raw bytes (ghidra.h): only CASTs left unmarked count.
+        castOps.removeIf(c -> c.getOpcode() == PcodeOp.SUBPIECE && !found.containsKey(c));
+        if (castOps.size() > found.size()) {
+            bitCastsMissed += castOps.size() - found.size();
+            for (PcodeOp c : castOps) {
+                if (found.containsKey(c)) continue;
+                println("ZuneExportC: unmatched bit cast in " + res.getFunction().getName()
+                    + " @" + res.getFunction().getEntryPoint() + ": ("
+                    + c.getOutput().getHigh().getDataType().getDisplayName() + ") of "
+                    + c.getInput(0).getHigh().getDataType().getDisplayName() + " at "
+                    + c.getSeqnum().getTarget());
+            }
+        }
         // PrettyPrinter's text, with the marks and exact float constants
         IllegalCharCppTransformer tr = new IllegalCharCppTransformer();
         StringBuilder b = new StringBuilder();
@@ -350,7 +387,8 @@ public class ZuneExportC extends GhidraScript {
                 boolean clean = (t instanceof ClangFuncNameToken || t instanceof ClangVariableToken
                     || t instanceof ClangTypeToken || t instanceof ClangFieldToken || t instanceof ClangLabelToken)
                     && t.getSyntaxType() != ClangToken.CONST_COLOR;
-                String text = marked.contains(t) ? "(__bits " : clean ? tr.simplify(t.getText()) : t.getText();
+                String text = marked.contains(t) ? "(__bits " : lowMarked.contains(t) ? "(__lowbits "
+                    : clean ? tr.simplify(t.getText()) : t.getText();
                 PcodeOp top = t.getPcodeOp();
                 if (top != null && top.getOpcode() == PcodeOp.CALLOTHER && text.matches("Vector\\w+ToFloat")
                         && top.getOutput() != null && top.getOutput().getSize() == 8) {

@@ -46,6 +46,9 @@ import subprocess
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 TARGET = "--target=aarch64-linux-android29"
+# The Zune's compiler (MSVC) made plain char signed (the ARM code loads it with LDRSB);
+# clang makes it unsigned on arm64 Linux. Every compile of firmware C uses this.
+SIGNED_CHAR = "-fsigned-char"
 
 RULES = [
     (re.compile(r"\bwchar_t\b"), "wchar16"),
@@ -62,7 +65,8 @@ TYPEDEF_FN = re.compile(r"^typedef\s+[^;(]*?\b(\w+)\s*\([^;]*\);", re.M)   # fun
 C_TYPES = {"void", "char", "short", "int", "long", "float", "double", "signed", "unsigned",
            "bool", "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t",
            "uint32_t", "uint64_t", "uintptr_t"}
-STAR = re.compile(r"\b(?:(struct|union|enum)\s+)?([A-Za-z_]\w*)(\s*)(\*+)")
+# "T * *" too: Ghidra's library prototypes space the stars (wcstol's wchar_t * * _EndPtr)
+STAR = re.compile(r"\b(?:(struct|union|enum)\s+)?([A-Za-z_]\w*)(\s*)(\*(?:\s*\*)*)")
 LIT = re.compile(r'(L?)"((?:[^"\\\n]|\\.)*)"(?: /\*@([0-9a-f]+)\*/)?')
 PROTO = re.compile(r"\b(\w+)\(.*; // @([0-9a-f]+)$", re.M)
 THUNK = re.compile(r"^#define (\w+) \w+ // @([0-9a-f]+)$", re.M)
@@ -147,9 +151,10 @@ def p32(text, types):
         nonlocal n
         if not (m.group(1) or m.group(2) in types):
             return m.group(0)
-        n += len(m.group(4))
+        k = m.group(4).count("*")
+        n += k
         nxt = line[m.end():m.end() + 1]
-        stars = " ".join("* P32" for _ in m.group(4))
+        stars = " ".join("* P32" for _ in range(k))
         return m.group(0)[:m.start(4) - m.start()] + stars + (" " if nxt[:1].isalnum() or nxt == "_" else "")
 
     out = []
@@ -242,17 +247,21 @@ def struct_casts(text, structs):
 
 def bitcasts(text, types):
     """(__bits T)x, the same bits seen as another type (ZuneExportC marks the CAST ops
-    between float and non-float types), becomes __builtin_bit_cast(T, x). Innermost
-    first, so an operand's own casts are already rewritten."""
+    between float and non-float types), becomes __builtin_bit_cast(T, x); (__lowbits T)x,
+    the low bytes of a wider value as a T (a SUBPIECE with a float on either side), becomes
+    ZLOWBITS(T, x) (ghidra.h). Innermost first, so an operand's own casts are already
+    rewritten."""
     n = 0
     while True:
-        i = text.rfind("(__bits ")
+        i = max(text.rfind("(__bits "), text.rfind("(__lowbits "))
         if i < 0:
             return text, n
+        low = text.startswith("(__lowbits ", i)
         j = text.index(")", i)
         k = operand_end(text, j + 1, types)
         operand = text[j + 1:k].strip()
-        text = text[:i] + f"__builtin_bit_cast({text[i + 8:j].strip()}, {operand})" + text[k:]
+        t = text[i + (11 if low else 8):j].strip()
+        text = text[:i] + (f"ZLOWBITS({t}, {operand})" if low else f"__builtin_bit_cast({t}, {operand})") + text[k:]
         n += 1
 
 
@@ -313,7 +322,19 @@ def whole_slots(text):
     return "".join(parts), n
 
 
-FRAME_DECL = re.compile(r"^(\s+)([A-Za-z_][\w\s*]*?\s\**)((?:[a-z]*Stack_|local_)([0-9a-f]+))((?:\s*\[\d+\])*);$", re.M)
+FRAME_DECL = re.compile(r"^(\s+)(?!return\b)([A-Za-z_][\w\s*]*?\s\**)((?:[a-z]*Stack_|local_)([0-9a-f]+))"
+                        r"((?:\s*\[\d+\])*);$", re.M)
+
+
+def decl_block(body):
+    """(start, end) of the declarations Ghidra prints first in a function body: from the
+    line after "{" to the blank line that ends them."""
+    start = body.find("\n{\n")
+    if start < 0:
+        return 0, 0
+    start += 3
+    end = body.find("\n  \n", start)
+    return start, (end + 1 if end >= 0 else start)
 
 
 def frames(text):
@@ -327,7 +348,9 @@ def frames(text):
     parts = re.split(r"(\n// [0-9a-f]{8} )", text)
     for p in range(0, len(parts), 2):
         body = parts[p]
-        decls = [m for m in FRAME_DECL.finditer(body)]
+        # only the declarations: "return uStack_8;" has the same shape (it was taken for
+        # one, and the frame rule deleted the return: xmllite's FUN_417e1d4c and others)
+        decls = [m for m in FRAME_DECL.finditer(body, *decl_block(body))]
         if not decls:
             continue
         names = {m.group(3) for m in decls}
@@ -493,8 +516,10 @@ def globals_to_macros(text):
             return m.group(0)
         n += 1
         t, name, dims = d.group(1).strip(), d.group(2), d.group(3)
-        ptr = f"({t} (*){dims})" if dims else f"({t} *)"
-        return f"#define {name} (*{ptr}0x{m.group(2)}UL) // @{m.group(2)}{m.group(3)}"
+        # a 32-bit pointer, so &DAT_x + i wraps at 4 GB as on the Zune (a native pointer
+        # took xuidll's &DAT_41801958 + (n - 1) * 0x40 above 4 GB for a negative n)
+        ptr = f"({t} (* P32){dims})" if dims else f"({t} * P32)"
+        return f"#define {name} (*{ptr}0x{m.group(2)}U) // @{m.group(2)}{m.group(3)}"
     return EXTERN.sub(ext, text), n
 
 
@@ -542,7 +567,7 @@ def fix(module):
 # ---- compiling ----------------------------------------------------------------------
 
 def diagnose(cfile):
-    cmd = [tool("clang"), TARGET, "-fsyntax-only", "-ferror-limit=0", "-w", "-fms-extensions",
+    cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-w", "-fms-extensions",
            "-fdiagnostics-print-source-range-info", "-fno-caret-diagnostics", "-I" + HERE, cfile]
     err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
     out = []
@@ -647,7 +672,7 @@ def hazards(cfile):
             parts.append(f"{name} {n}")
     # A non-void function that falls off its end: Ghidra lost the return value, as with
     # a result set by conditional instructions (moveq r0, #0; ldrne r0, [sp]) in xmllite.
-    cmd = [tool("clang"), TARGET, "-fsyntax-only", "-ferror-limit=0", "-Wno-everything", "-Wreturn-type",
+    cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-Wno-everything", "-Wreturn-type",
            "-fms-extensions", "-I" + HERE, cfile]
     err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
     n = len(re.findall(r"warning: non-void function does not return a value", err))
@@ -728,28 +753,66 @@ def irfix(text):
     return "\n".join(out), n, left
 
 
+SHIFT = re.compile(r"^(\s*)(%[\w.]+) = (shl|lshr|ashr)((?: nuw| nsw| exact)*) (i(\d+)) ([^,]+), (%[\w.]+)$")
+
+
+def irshifts(text):
+    """Shifts by a variable amount, as the ARM code and Ghidra's p-code meant them.
+
+    An ARM shift by a register takes the amount from its low byte, so 32 or more gives
+    0 (or the sign, for ASR), and p-code's shifts are defined the same way. In C (and
+    LLVM), an amount of the width or more is undefined, and arm64 takes it modulo the
+    width. Each one becomes a shift chosen only when the amount is below the width."""
+    out, n = [], 0
+    for line in text.split("\n"):
+        m = SHIFT.match(line)
+        if not m:
+            out.append(line)
+            continue
+        ind, res, op, flags, ty, bits, x, amt = m.groups()
+        t = f"%zsh.{n}"
+        out.append(f"{ind}{t} = {op}{flags} {ty} {x}, {amt}")
+        out.append(f"{ind}{t}.ok = icmp ult {ty} {amt}, {bits}")
+        if op == "ashr":
+            out.append(f"{ind}{t}.big = ashr {ty} {x}, {int(bits) - 1}")
+            out.append(f"{ind}{res} = select i1 {t}.ok, {ty} {t}, {ty} {t}.big")
+        else:
+            out.append(f"{ind}{res} = select i1 {t}.ok, {ty} {t}, {ty} 0")
+        n += 1
+    return "\n".join(out), n
+
+
 def build(cfile):
     ll = cfile[:-2] + ".ll"
     obj = cfile[:-2] + ".o"
     # Ghidra's C reads one memory as several types, relies on wrapping arithmetic, and
-    # may touch address 0: no strict aliasing, -fwrapv, keep null checks.
-    cc = [tool("clang"), TARGET, "-O2", "-w", "-fms-extensions", "-fno-strict-aliasing", "-fwrapv",
-          "-fno-delete-null-pointer-checks", "-I" + HERE]
-    r = subprocess.run(cc + ["-S", "-emit-llvm", "-o", ll, cfile], capture_output=True, text=True)
+    # may touch address 0: no strict aliasing, -fwrapv, keep null checks. The Zune's VFP
+    # rounded every multiply and add separately (VMLA isn't fused): no fused multiply-add.
+    # The firmware's library calls are imports (coredll's sin, memcpy, malloc): with
+    # -fno-builtin each stays the call the original made (no sin+cos into sincos).
+    cc = [tool("clang"), TARGET, SIGNED_CHAR, "-O2", "-w", "-fms-extensions", "-fno-strict-aliasing", "-fwrapv",
+          "-fno-delete-null-pointer-checks", "-ffp-contract=off", "-fno-builtin", "-I" + HERE]
+    # The IR comes out before any optimization (-disable-llvm-passes), so nothing has used
+    # an out-of-range shift yet when irshifts defines it; -O2 then runs on the fixed IR.
+    r = subprocess.run(cc + ["-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", "-o", ll, cfile],
+                       capture_output=True, text=True)
     if r.returncode:
         print("  IR: failed\n" + r.stderr[-2000:])
         return
     with open(ll, encoding="utf-8") as f:
         text, n, left = irfix(f.read())
+    text, shifts = irshifts(text)
     with open(ll, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    r = subprocess.run([tool("clang"), TARGET, "-O2", "-c", "-o", obj, ll], capture_output=True, text=True)
+    r = subprocess.run([tool("clang"), TARGET, "-O2", "-ffp-contract=off", "-c", "-o", obj, ll],
+                       capture_output=True, text=True)
     if r.returncode:
         print("  object: failed\n" + r.stderr[-2000:])
         return
     fns = len(re.findall(r"^define ", text, re.M))
     print(f"  object: {os.path.relpath(obj, ROOT)} ({os.path.getsize(obj)} bytes, {fns} functions); "
-          f"{n} memory ops through 32-bit pointers recast" + (f"; {left} mem intrinsics NOT recast" if left else ""))
+          f"{n} memory ops through 32-bit pointers recast, {shifts} variable shifts given ARM's range"
+          + (f"; {left} mem intrinsics NOT recast" if left else ""))
 
 
 def main():

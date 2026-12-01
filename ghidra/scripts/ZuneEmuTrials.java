@@ -49,6 +49,7 @@ import ghidra.program.model.data.TypeDef;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.lang.RegisterValue;
 import ghidra.program.model.listing.Function;
+import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Parameter;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.Varnode;
@@ -197,8 +198,17 @@ public class ZuneEmuTrials extends GhidraScript {
 
         Trial(int seed) { this.seed = seed; }
 
+        String where;   // the instruction (and lr) where the trial stopped on a fault
+
         RuntimeException stop(String why) {
-            if (end == null) end = why;
+            if (end == null) {
+                end = why;
+                try {
+                    where = String.format("%08x %08x", emu.getExecutionAddress().getOffset(), reg("lr"));
+                } catch (RuntimeException e) {
+                    where = null;
+                }
+            }
             return new Stop(why);
         }
 
@@ -230,13 +240,24 @@ public class ZuneEmuTrials extends GhidraScript {
             write(a, b);
         }
 
+        // the register a parameter or return sits in: r0-r12, sp and lr by offset, any
+        // other (a VFP register, say) by Ghidra's name for that storage
+        String regName(Varnode vn) {
+            String r = regAt.get(vn.getOffset());
+            if (r != null) return r;
+            Register g = currentProgram.getRegister(vn.getAddress(), vn.getSize());
+            if (g == null) g = currentProgram.getRegister(vn.getAddress());
+            if (g == null) throw new IllegalArgumentException("no register at " + vn);
+            return g.getName();
+        }
+
         // value of a parameter or return in its storage, at the current state
         long get(Varnode[] vns, long sp) {
             long v = 0;
             for (Varnode vn : vns) {   // most significant first
                 long part;
                 if (vn.getAddress().isStackAddress()) part = readU(sp + vn.getOffset(), vn.getSize());
-                else part = reg(regAt.get(vn.getOffset())) & mask(vn.getSize());
+                else part = reg(regName(vn)) & mask(vn.getSize());
                 v = (v << (8 * vn.getSize())) | part;
             }
             return v;
@@ -247,7 +268,7 @@ public class ZuneEmuTrials extends GhidraScript {
                 Varnode vn = vns[i];
                 long part = v & mask(vn.getSize());
                 if (vn.getAddress().isStackAddress()) writeU(sp + vn.getOffset(), vn.getSize(), part);
-                else setReg(regAt.get(vn.getOffset()), part);
+                else setReg(regName(vn), part);
                 v = vn.getSize() >= 8 ? 0 : v >>> (8 * vn.getSize());
             }
         }
@@ -383,10 +404,11 @@ public class ZuneEmuTrials extends GhidraScript {
             if (r == null) r = 0L;
             int rs = f == null || f.getReturn().getLength() <= 0 ? 0 : f.getReturn().getLength();
             if (!quiet) log.add(s + " = " + (rs == 0 ? "-" : String.format("%0" + (2 * rs) + "x", r & mask(rs))));
-            if (f != null && rs > 0) {
-                setReg("r1", 0);
-                set(f.getReturn().getVariableStorage().getVarnodes(), sp, r);
-            }
+            // An import leaves 0 in every register a call may change, as the C side's
+            // extraout_r0 and the like start at 0 (fixc): XuiFree returns what free() left
+            // in r0, which used to be free's argument here.
+            for (String x : new String[] {"r0", "r1", "r2", "r3", "r12"}) setReg(x, 0);
+            if (f != null && rs > 0) set(f.getReturn().getVariableStorage().getVarnodes(), sp, r);
             long lr = reg("lr");
             emu.writeRegister(emu.getPCRegister(), lr & ~1L);
             emu.setContextRegister(tmode, BigInteger.valueOf(lr & 1));
@@ -491,7 +513,17 @@ public class ZuneEmuTrials extends GhidraScript {
                     long pc = emu.getExecutionAddress().getOffset();
                     if (!ok && emu.getEmulateExecutionState() != EmulateExecutionState.BREAKPOINT) {
                         String err = emu.getLastError();
-                        end = "error:" + (err == null ? "?" : err.replaceAll("\\s+", " "));
+                        // Code ran on into a word that doesn't decode (WinCE's DebugBreak,
+                        // 0xe6000010): the decompiler wrote halt_baddata() there, which the
+                        // rebuilt side reports as "baddata".
+                        Instruction prev = getInstructionBefore(toAddr(pc));
+                        if (err != null && err.contains("Instruction decode failed")
+                                && getInstructionAt(toAddr(pc)) == null && prev != null
+                                && toAddr(pc).equals(prev.getFallThrough())) {
+                            end = "baddata";
+                        } else {
+                            end = "error:" + (err == null ? "?" : err.replaceAll("\\s+", " "));
+                        }
                         break;
                     }
                     if (pc == RET) {
@@ -526,6 +558,7 @@ public class ZuneEmuTrials extends GhidraScript {
                 }
             }
             diff(all, mseed, out);
+            if (where != null) out.printf("P %s%n", where);
             out.printf("R %s %s%n", end, end.equals("ret") ? ret : "-");
             emu.dispose();
             return end;
@@ -601,6 +634,8 @@ public class ZuneEmuTrials extends GhidraScript {
     String unsuitable(Function f) {
         if (f.isThunk() || f.isExternal()) return "thunk";
         if (f.hasVarArgs()) return "varargs";
+        // zt_harness.c passes at most 16 (gemstone's by-value struct helpers take hundreds)
+        if (f.getParameterCount() > 16) return "over 16 parameters";
         if (isComposite(f.getReturnType())) return "struct return";
         for (Parameter p : f.getParameters()) {
             if (isComposite(p.getDataType()) || p.getLength() > 8) return "struct parameter";

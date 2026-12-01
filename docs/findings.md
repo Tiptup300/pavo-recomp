@@ -3,6 +3,65 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-01: testing the whole first slice (zd3d, xuidll, gemstone; `docs/testing.md`)
+
+Each bug below was found by a function whose result differed from the original's, and
+fixed by a rule (no hand edits). How each was confirmed is in brackets.
+
+- **Fixes in how C is compiled** (`docs/arena.md`):
+  - `char` is signed on the Zune and unsigned on arm64 Linux: `-fsigned-char`. [zd3d's
+    string hash `FUN_41939b14` differed by exactly 0x10100, two sign-extended bytes.]
+  - An ARM shift by a register of 32 or more gives 0; arm64 takes the amount modulo 32.
+    `fixc --obj` now emits the IR unoptimized, rewrites each shift by a variable amount to
+    give ARM's result, then optimizes (1 to 7 per module). [zd3d's `FUN_41938404`,
+    `1 << (n & 0xff)`.]
+  - The Zune's VFP rounds a multiply and an add separately; clang fused them:
+    `-ffp-contract=off`. [`D3DXMatrixMultiply`: +0 against the smallest negative
+    subnormal, which IEEE float32 confirms is the fused result.]
+  - clang merged `sin(x)` and `cos(x)` into one `sincos` call that skips the import:
+    `-fno-builtin`.
+- **`fixc` bugs**:
+  - The frame rule took `return uStack_8;` for a declaration and deleted it. This was
+    the "return value lost" hazard (xmllite 6, zd3d 2, gemstone 18), which the last round
+    blamed on conditional instructions. It only matches declarations now.
+  - A global was `*(T *)0x41801958UL`, a native 64-bit pointer, so `&DAT_41801958 + i`
+    with a negative `i` went above 4 GB instead of wrapping. Globals are `* P32` now.
+    [xuidll's `FUN_4180f13c` crashed at `0xffffffffe75cad18`.]
+  - `wchar_t * * _EndPtr` (Ghidra's library prototypes space the stars) became
+    `wchar16 * P32 *`, a native outer pointer. Spaced stars are handled now (`wcstol`,
+    `wcstod`, `wcstoul`).
+- **Ghidra's output, fixed before export**:
+  - `ldr pc, [sp], #4` (a return) was decoded as an indirect jump when it came after a
+    call: the C called an unknown pointer instead of returning. `ZuneFixProtos` marks all
+    52 in the slice as returns (xmllite 1, zd3d 6, xuidll 34, gemstone 11).
+  - An indirect call can come out with no arguments when `this` is still in r0 from the
+    function's entry: 205 in the slice, mostly C++ virtual calls, whose callee then read
+    a garbage `this`. `ZuneFixProtos` gives each a call-site override that passes as many
+    registers as the function itself takes. [xuidll's texture brushes faulted at
+    `0x12c1e624`, the low half of a host pointer left in x0.]
+  - A function that tail-calls a function returning a value (`b FUN_418606dc`) came out
+    `void`, so its callers in other modules read `extraout_r0`, which is 0 in the C.
+    `ZuneFixProtos` gives such functions a return value. [xuidll's
+    `XuiLookupStringTableByIndex`, which returns a UI string to gemstone.]
+- **Bit casts** (`ZuneExportC`, `fixc`, `ghidra.h`):
+  - A cast printed at each use of one expression was marked only once
+    (`sin((double)(float)x)` then `cos((double)(float)x)` in `D3DX::SinCos`).
+  - Bytes cut out of a wider value (SUBPIECE) print as casts too:
+    `(float)((ulonglong)uVar1 >> 0x20)` is one float of a 64-bit load holding two
+    (xuidll's `FUN_4184aadc`, scrolling). They become `ZLOWBITS(float, ...)` (7 in the slice).
+  - Ghidra's `CONCAT44` and `SUB84` helpers converted float operands by value
+    (`CONCAT44(high, fVar4)` in `XuiGetCharMetrics`, `SUB84(dVar4, 0)` as a `%lf` argument
+    in gemstone). `ghidra.h` now takes every operand's raw bytes.
+- **WinCE's debug break** (`0xe6000010`, an undefined instruction) appears 85 times in the
+  firmware and once in the slice (zd3d, after a failed `eglGetError`). Ghidra writes
+  `halt_baddata()` there, which aborts as an unhandled break did on the Zune; both test
+  sides now report it the same way.
+- **Allowed differences seen**: the C drops loads whose value nothing uses, and with
+  them the original's fault (xuidll's `XUIKeyFrame_DeleteArray` with a negative count; a
+  call into a zd3d stub whose argument load Ghidra dropped).
+- **Ghidra's emulator gets float edge cases wrong**: subnormal results and
+  out-of-range float-to-integer conversions (`docs/testing.md`).
+
 ## 2026-12-01: testing against the original (xmllite, `tools/ztest.py`, `docs/testing.md`)
 
 - **All of xmllite was run both ways**: every function, 3 inputs each, the original ARM
@@ -24,10 +83,10 @@ found. "Not checked" means just that.
   searching the image and took the first copy, so `FUN_417e47a0` returned the address of
   the other copy of `L"<?xml version=\"1.0\"?>"`. `ZuneExportC` now writes the address the
   code uses after each literal (`/*@417d15d4*/`).
-- **Ghidra loses a return value set by conditional instructions**
-  (`moveq r0, #0; ldrne r0, [sp]`): six xmllite functions, such as `FUN_417e1d4c`, fall
-  off the end of a non-void function. `fixc --check` counts them ("return value lost").
-  Not fixed yet.
+- **Six xmllite functions, such as `FUN_417e1d4c`, fell off the end of a non-void
+  function** ("return value lost" in `fixc --check`). First blamed on conditional
+  instructions (`moveq r0, #0; ldrne r0, [sp]`); the cause was `fixc`'s frame rule
+  deleting `return uStack_8;` (fixed, see the section above).
 - **Allowed differences**, seen in the remaining trials: clang drops a load whose value
   is unused (the original faulted on it, the C didn't), orders independent loads either
   way, and sinks a load into a loop (a store then comes before the fault).
