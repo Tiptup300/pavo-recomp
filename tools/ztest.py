@@ -434,10 +434,57 @@ def compare(module):
                        f"rebuilt {len(only_n)} (first {[hex(a) for a in only_n[:4]]})")
     with open(os.path.join(test, "diff.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    fns = Counter("differ" if "differ" in s else "same" for s in per_fn.values())
+    flaky = flaky_names(module)
+    status = {a: ("flaky" if short(names.get(a, "?")) in flaky else "differ" if "differ" in s else "same")
+              for a, s in per_fn.items()}
+    fns = Counter(status.values())
     print(f"{module}: {sum(verdict.values())} trials: " + ", ".join(f"{k} {v}" for k, v in verdict.most_common()))
     print(f"  functions with a conclusive trial: {len(per_fn)} (all same {fns['same']}, "
-          f"some differ {fns['differ']}); details in {os.path.relpath(os.path.join(test, 'diff.txt'), ROOT)}")
+          f"some differ {fns['differ']}" + (f", flaky {fns['flaky']}" if fns["flaky"] else "") +
+          f"); details in {os.path.relpath(os.path.join(test, 'diff.txt'), ROOT)}")
+    report_changes(test, status, names)
+
+
+def short(name):
+    """A function's own name, without its namespaces (Platform__XmlLite__Writer__X is X)."""
+    return name.rsplit("__", 1)[-1]
+
+
+def flaky_names(module):
+    """tests/flaky.txt: functions whose result varies between launches of one build."""
+    out = set()
+    with open(os.path.join(ROOT, "tests", "flaky.txt"), encoding="utf-8") as f:
+        for line in f:
+            parts = line.split()
+            if len(parts) >= 2 and not line.startswith("#") and parts[0] == module:
+                out.add(parts[1])
+    return out
+
+
+def report_changes(test, status, names):
+    """Write status.txt (one line per function with a conclusive trial) and print what
+    changed since the last compare, whose status.txt becomes status.prev.txt."""
+    path, prev_path = os.path.join(test, "status.txt"), os.path.join(test, "status.prev.txt")
+    prev = {}
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            prev = {a: st for a, _, st in (line.split() for line in f if line.strip())}
+        os.replace(path, prev_path)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("".join(f"{a} {names.get(a, '?')} {st}\n" for a, st in sorted(status.items())))
+    if not prev:
+        print("  (no earlier status.txt to compare with)")
+        return
+    by = defaultdict(list)
+    for a in sorted(set(prev) | set(status)):
+        was, now = prev.get(a, "untested"), status.get(a, "untested")
+        if was != now and "flaky" not in (was, now):
+            by[(was, now)].append(short(names.get(a, a)))
+    if not by:
+        print("  no change since the last compare")
+    for (was, now), fns in sorted(by.items()):
+        more = f" and {len(fns) - 12} more" if len(fns) > 12 else ""
+        print(f"  {was} -> {now} ({len(fns)}): {', '.join(fns[:12])}{more}")
 
 
 def main():

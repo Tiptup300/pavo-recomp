@@ -8,9 +8,15 @@ before anything runs as a whole.
 ## How to run it
 
 ```
+python tools/round.py [MODULE ...] [--no-rename] [--no-orig]   # the whole cycle, below
 sh tools/emu_orig.sh MODULE [SEEDS] [ADDRESS ...]   # the original side, in Ghidra (read-only)
 python tools/ztest.py MODULE [build] [run] [compare]
 ```
+
+- `round.py` runs a whole round for the first slice (or the modules named): `rename.ps1
+  -Fix` until ZuneFixProtos changes nothing in any module, then per module `fixc.py
+  --obj`, `emu_orig.sh` and `ztest.py`, with a line or two per step. The full output goes
+  to `decomp/round.log`.
 
 - `emu_orig.sh` runs `ghidra/scripts/ZuneEmuTrials.java` headless on the module's
   program, read-only. It writes `decomp/MODULE/test/`: `image.txt` and `image.bin` (the
@@ -22,7 +28,12 @@ python tools/ztest.py MODULE [build] [run] [compare]
   stand-in per import. It renames the object's imports to `zimp_*` and links
   `tools/zt_harness.c` into an arm64 program.
 - `ztest.py run` pushes it to the device and runs it. `compare` writes a summary and
-  `decomp/MODULE/test/diff.txt`.
+  `decomp/MODULE/test/diff.txt`. It also writes `status.txt` (each function with a
+  conclusive trial: same, differ or flaky), keeps the last one as `status.prev.txt`, and
+  prints the functions whose status changed, such as `same -> differ (2): ...`.
+- `tests/flaky.txt` lists functions whose result varies between launches of one build
+  (for example by where the ARM translator puts its own memory). They're counted as
+  "flaky" and left out of the changes.
 - The device is the Android emulator, started headless (no window):
   `emulator -avd headless36 -no-window -no-audio -no-boot-anim -read-only -no-snapshot-save -port 5584`.
   Its x86-64 system image runs arm64 programs through Google's ARM translator (Berberis).

@@ -125,7 +125,9 @@ public class ZuneApplyNames extends GhidraScript {
         // Only this script writes USER_DEFINED names (ordinals and pdata use other sources).
         List<Symbol> stale = new ArrayList<>();
         for (Symbol s : st.getAllSymbols(false)) {
+            // ZuneFixProtos keeps its call overrides as labels in the "override" namespace.
             if (s.getSource() == SourceType.USER_DEFINED && !s.isExternal()
+                    && !"override".equals(s.getParentNamespace().getName())
                     && s.getAddress().isMemoryAddress() && !listed.contains(s.getAddress())
                     && (s.getSymbolType() == ghidra.program.model.symbol.SymbolType.FUNCTION
                         || s.getSymbolType() == ghidra.program.model.symbol.SymbolType.LABEL)) {

@@ -1,0 +1,4 @@
+# Functions whose two-sided test result varies between launches of the same build.
+# ztest.py compare counts them apart ("flaky") and leaves them out of the changes it
+# reports against the previous round. One per line: MODULE NAME  reason
+xmllite.dll WriteCharEntity  passes or differs depending on where the ARM translator puts its own memory that launch (seen 2026-12-01)
