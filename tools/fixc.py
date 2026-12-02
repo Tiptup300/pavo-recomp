@@ -43,6 +43,8 @@ import re
 import struct
 import subprocess
 
+import memcap
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
 TARGET = "--target=aarch64-linux-android29"
@@ -94,6 +96,15 @@ def tool(name):
     if not found:
         raise SystemExit(f"fixc: no NDK {name} under {nd}")
     return found[-1]
+
+
+def clang(cmd):
+    """Run a compile under memcap's 3 GB cap: a runaway compile fails on its own instead of
+    taking the PC's memory (13.9 GB, shared with the emulator and other use)."""
+    r, peak = memcap.run(cmd, 3000)
+    if r.returncode and peak >= 2900:
+        r.stderr += f"\n(fixc: stopped at the 3 GB memory cap, peak {peak} MB)"
+    return r
 
 
 # ---- text rules ---------------------------------------------------------------------
@@ -340,6 +351,29 @@ def decl_block(body):
     return start, (end + 1 if end >= 0 else start)
 
 
+LOCAL_DECL = re.compile(r"^\s+(?!return\b)[A-Za-z_][\w\s*]*?\s\**(\w+)(?:\s*\[\d+\])*(?: = 0)?;\n", re.M)
+
+
+def unused_locals(text):
+    """Delete local declarations the function never uses. Ghidra can declare a huge unused
+    stack array: gemstone's FUN_00041238 (three 636-byte structs by value) has
+    auStack_7ffffffc[536870425], FUN_0004a4cc auStackY_7ffffffe[2147482474]. Such a 2 GB
+    local (or a 2 GB z_frame around it) made clang run out of memory zero-filling it."""
+    n = 0
+    parts = re.split(r"(\n// [0-9a-f]{8} )", text)
+    for p in range(0, len(parts), 2):
+        body = parts[p]
+        start, end = decl_block(body)
+        code = body[end:]
+        dead = [m for m in LOCAL_DECL.finditer(body, start, end)
+                if not re.search(r"\b" + m.group(1) + r"\b", code)]
+        for m in reversed(dead):
+            body = body[:m.start()] + body[m.end():]
+        parts[p] = body
+        n += len(dead)
+    return "".join(parts), n
+
+
 def frames(text):
     """Locals at their original stack offsets. Ghidra names a stack local after its
     offset below the entry sp (local_2c is sp-0x2c, auStack_34 is sp-0x34), and the code
@@ -550,6 +584,7 @@ def fix(module):
     c, n_sc = struct_casts(c, {t for _, t in TYPEDEF_STRUCT.findall(h)})
     c, n_bits = bitcasts(c, types)
     c, n_slots = whole_slots(c)
+    c, n_unused = unused_locals(c)
     c, n_frames, n_framed = frames(c)
     c, n_default = switch_defaults(c)
     c, n_zero = zero_invented(c)
@@ -562,7 +597,7 @@ def fix(module):
     print(f"{module}: decomp/{module}/fixed/  wchar_t {counts[0]}, long {counts[1] + counts[2]}, "
           f"size_t {counts[3]}, structs moved {moved}, literals {lit_ok} (not found {lit_missing}), "
           f"Z_CALL {n_calls}, function values {n_fn}, pointer types {n_h + n_c}, bit casts {n_bits}, "
-          f"slot stores {n_slots}, frames {n_frames} ({n_framed} locals), switch defaults {n_default}, "
+          f"slot stores {n_slots}, unused locals {n_unused}, frames {n_frames} ({n_framed} locals), switch defaults {n_default}, "
           f"invented variables zeroed {n_zero}, globals {n_glob}")
     return os.path.join(out, module + ".c")
 
@@ -571,8 +606,9 @@ def fix(module):
 
 def diagnose(cfile):
     cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-w", "-fms-extensions",
-           "-fdiagnostics-print-source-range-info", "-fno-caret-diagnostics", "-I" + HERE, cfile]
-    err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+           "-fdiagnostics-print-source-range-info", "-fno-caret-diagnostics", "-I" + HERE,
+           "-I" + os.path.dirname(os.path.dirname(os.path.abspath(cfile))), cfile]
+    err = clang(cmd).stderr
     out = []
     for line in err.splitlines():
         m = DIAG.match(line)
@@ -622,13 +658,19 @@ def kind_of(path, msg):
 
 
 def check(cfile, samples):
-    casts = 0
-    for _ in range(6):
-        errs = diagnose(cfile)
-        n = add_casts(cfile, errs)
-        casts += n
-        if not n:
-            break
+    # Piece by piece: clang -fsyntax-only on gemstone's whole file took over 6 GB.
+    parts = pieces(cfile)
+    casts, errs = 0, []
+    for p in parts:
+        for _ in range(6):
+            perr = diagnose(p)
+            n = add_casts(p, perr)
+            casts += n
+            if not n:
+                break
+        errs += perr
+    join(cfile, parts)
+    errs = list(dict.fromkeys((os.path.abspath(path), ln, col, tuple(r), msg) for path, ln, col, r, msg in errs))
     by_kind = collections.defaultdict(list)
     for path, ln, col, ranges, msg in errs:
         by_kind[kind_of(path, msg)].append((path, ln, msg))
@@ -645,7 +687,7 @@ def check(cfile, samples):
                     lines[path] = f.read().split("\n")
             print(f"      {os.path.basename(path)}:{ln}: {msg[:120]}")
             print(f"        {lines[path][ln - 1].strip()[:120]}")
-    hazards(cfile)
+    hazards(cfile, parts)
     return total
 
 
@@ -662,7 +704,7 @@ HAZARDS = [
 DECL = re.compile(r"\s+(?!return\b)[A-Za-z_][\w\s*]*?\s\**\w+(?: = 0)?;$")   # a local's declaration
 
 
-def hazards(cfile):
+def hazards(cfile, parts):
     """Count the functions that use each kind of invented variable (declarations aside)."""
     with open(cfile, encoding="utf-8") as f:
         text = f.read()
@@ -675,10 +717,12 @@ def hazards(cfile):
             parts.append(f"{name} {n}")
     # A non-void function that falls off its end: Ghidra lost the return value, as with
     # a result set by conditional instructions (moveq r0, #0; ldrne r0, [sp]) in xmllite.
-    cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-Wno-everything", "-Wreturn-type",
-           "-fms-extensions", "-I" + HERE, cfile]
-    err = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
-    n = len(re.findall(r"warning: non-void function does not return a value", err))
+    n = 0
+    for p in parts:
+        cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-Wno-everything", "-Wreturn-type",
+               "-fms-extensions", "-I" + HERE, "-I" + os.path.dirname(cfile), p]
+        err = clang(cmd).stderr
+        n += len(re.findall(r"warning: non-void function does not return a value", err))
     if n:
         parts.append(f"return value lost {n}")
     print("  silent hazards (functions): " + (", ".join(parts) if parts else "none"))
@@ -858,7 +902,76 @@ def irshifts(text):
     return "\n".join(out), n
 
 
+PIECE = 300_000   # bytes of C per piece
+
+
+def pieces(cfile):
+    """Cut the fixed C at function boundaries into files of about PIECE bytes, each with
+    the includes. clang -O2 on gemstone's whole 2.9 MB ran the PC (13.9 GB) out of memory;
+    piece by piece only one piece is in memory at a time. Writes fixed/parts/; returns the
+    piece paths."""
+    with open(cfile, encoding="utf-8") as f:
+        text = f.read()
+    cut = re.search(r"^// [0-9a-f]{8} ", text, re.M).start()
+    head, funcs = text[:cut], re.split(r"(?m)^(?=// [0-9a-f]{8} )", text[cut:])
+    groups, cur, size = [], [], 0
+    for fn in funcs:
+        if cur and size + len(fn) > PIECE:
+            groups.append(cur)
+            cur, size = [], 0
+        cur.append(fn)
+        size += len(fn)
+    if cur:
+        groups.append(cur)
+    parts = os.path.join(os.path.dirname(cfile), "parts")
+    os.makedirs(parts, exist_ok=True)
+    for old in glob.glob(os.path.join(parts, "*")):
+        os.remove(old)
+    base = os.path.basename(cfile)[:-2]
+    out = []
+    for i, g in enumerate(groups):
+        p = os.path.join(parts, f"{base}.{i:02}.c")
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(head + "".join(g))
+        out.append(p)
+    return out
+
+
+def join(cfile, parts):
+    """Put the pieces (with the casts check added) back together as the one fixed C file
+    the other tools read."""
+    texts = []
+    for p in parts:
+        with open(p, encoding="utf-8") as f:
+            texts.append(f.read())
+    cut = [re.search(r"^// [0-9a-f]{8} ", t, re.M).start() for t in texts]
+    with open(cfile, "w", encoding="utf-8", newline="\n") as f:
+        f.write(texts[0][:cut[0]] + "".join(t[c:] for t, c in zip(texts, cut)))
+
+
 def build(cfile):
+    obj = cfile[:-2] + ".o"
+    total = collections.Counter()
+    objs = []
+    for piece in pieces(cfile):
+        counts = build_piece(piece, os.path.dirname(cfile))
+        if counts is None:
+            return
+        total.update(counts)
+        objs.append(piece[:-2] + ".o")
+    # One relocatable object, as before: ztest renames its imports with objcopy.
+    r = subprocess.run([tool("ld.lld"), "-r", "-o", obj] + objs, capture_output=True, text=True)
+    if r.returncode:
+        print("  link: failed\n" + r.stderr[-2000:])
+        return
+    print(f"  object: {os.path.relpath(obj, ROOT)} ({os.path.getsize(obj)} bytes, {total['fns']} functions, "
+          f"{len(objs)} pieces); {total['n']} memory ops through 32-bit pointers recast, "
+          f"{total['shifts']} variable shifts given ARM's range, "
+          f"{total['wraps']} local array indexes wrapped at 32 bits, {total['fcvts']} float conversions made signed"
+          + (f"; {total['left']} mem intrinsics NOT recast" if total['left'] else ""))
+
+
+def build_piece(cfile, inc):
     ll = cfile[:-2] + ".ll"
     obj = cfile[:-2] + ".o"
     # Ghidra's C reads one memory as several types, relies on wrapping arithmetic, and
@@ -872,13 +985,12 @@ def build(cfile):
     cc = [tool("clang"), TARGET, SIGNED_CHAR, "-O2", "-w", "-fms-extensions", "-fno-strict-aliasing", "-fwrapv",
           "-fno-delete-null-pointer-checks", "-ffp-contract=off", "-fno-builtin", "-ftrivial-auto-var-init=zero",
           "-fno-strict-float-cast-overflow",
-          "-I" + HERE]
+          "-I" + HERE, "-I" + inc]
     # The IR comes out before any optimization (-disable-llvm-passes), so nothing has used
     # an out-of-range shift yet when irshifts defines it; -O2 then runs on the fixed IR.
-    r = subprocess.run(cc + ["-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", "-o", ll, cfile],
-                       capture_output=True, text=True)
+    r = clang(cc + ["-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", "-o", ll, cfile])
     if r.returncode:
-        print("  IR: failed\n" + r.stderr[-2000:])
+        print(f"  IR of {os.path.basename(cfile)}: failed\n" + r.stderr[-2000:])
         return
     with open(ll, encoding="utf-8") as f:
         text, n, left = irfix(f.read())
@@ -887,16 +999,12 @@ def build(cfile):
     text, fcvts = irfcvt(text)
     with open(ll, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
-    r = subprocess.run([tool("clang"), TARGET, "-O2", "-ffp-contract=off", "-c", "-o", obj, ll],
-                       capture_output=True, text=True)
+    r = clang([tool("clang"), TARGET, "-O2", "-ffp-contract=off", "-c", "-o", obj, ll])
     if r.returncode:
-        print("  object: failed\n" + r.stderr[-2000:])
+        print(f"  object of {os.path.basename(cfile)}: failed\n" + r.stderr[-2000:])
         return
-    fns = len(re.findall(r"^define ", text, re.M))
-    print(f"  object: {os.path.relpath(obj, ROOT)} ({os.path.getsize(obj)} bytes, {fns} functions); "
-          f"{n} memory ops through 32-bit pointers recast, {shifts} variable shifts given ARM's range, "
-          f"{wraps} local array indexes wrapped at 32 bits, {fcvts} float conversions made signed"
-          + (f"; {left} mem intrinsics NOT recast" if left else ""))
+    return {"fns": len(re.findall(r"^define ", text, re.M)), "n": n, "left": left,
+            "shifts": shifts, "wraps": wraps, "fcvts": fcvts}
 
 
 def main():

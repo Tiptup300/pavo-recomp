@@ -43,6 +43,11 @@ errors are the easy ones, because the compiler finds every site.
   load, store, atomic and `memset`/`memcpy` an `addrspacecast` to a normal pointer, then
   compiles the IR. With that, stores come out as `strh`/`strb`/`str w`, checked in the
   assembly. xmllite has 11,256 such memory operations.
+- **The build goes piece by piece.** `fixc` checks and compiles the fixed C in pieces of
+  about 300 KB (`fixed/parts/`), joins the objects with `ld.lld -r` into one `M.o`, and
+  runs every clang under `tools/memcap.py`'s 3 GB cap, so one runaway compile fails alone
+  instead of taking the PC's memory (gemstone did, 2026-12-01). Clang can't inline across
+  pieces, which only changes the order of some loads.
 - **Pointer to 4-byte value and back** is a plain cast (`(T)(uintptr_t)(...)`). It's exact
   because everything the firmware sees is below 4 GB. `fixc` adds these casts where clang
   reports `-Wint-conversion`, using `-fdiagnostics-print-source-range-info` for the exact
