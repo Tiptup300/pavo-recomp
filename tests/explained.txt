@@ -6,3 +6,7 @@ xuidll.dll FUN_41819530  same as FUN_4184df64: the original loads param_1[3] for
 xuidll.dll XUIKeyFrame_DeleteArray  the C skips the loop's loads when param_3 <= 0 makes them unused (clang may drop an unused load); only the original faults on a bad array
 xmllite.dll FUN_417f32b8  the original loads the first character before testing the length; the C loads it only when the length isn't 0, so with a bad pointer and length 0 only the original faults
 xmllite.dll FUN_417de2e0  both read through two bad pointers; the original reads param_2's first, the C param_1's (load order)
+xmllite.dll FUN_417df5ec  load order: clang inlined FUN_417e591c, whose read through *(param_1+0xc4) now comes before the original's read through *(param_1+0xc8); both are bad in the differing trial
+xuidll.dll FUN_4180c958  load order: param_1 is null and param_2 bad in the differing trial; the original reads *param_1 first, the C reads through param_2 first (the *param_1 value is only used later)
+xuidll.dll FUN_418426dc  load order: param_1 is null and param_2 bad in the differing trial; the original reads param_1[7] first, the C reads through param_2 first
+xuidll.dll CompareByName  load order: both *param_1 and *param_2 are bad in the differing trial; the original dereferences *param_2 first, the C *param_1
