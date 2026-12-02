@@ -795,6 +795,40 @@ def irwrap(text):
     return "\n".join(out), n
 
 
+FCVT = re.compile(r"^(\s*)(%[\w.]+) = call (i(\d+)) @llvm\.fpto[su]i\.sat\.i\d+\.(\w+)\((\w+) ([^)]+)\)")
+
+
+def irfcvt(text):
+    """Floating-point to integer conversions as the ARM's VFP did them.
+
+    Ghidra's p-code has one conversion, TRUNC, a signed one: VCVT.S32 is a TRUNC, and
+    VCVT.U32 becomes "(uint)(0.0f < x) * (int)x". So a cast of a float in its C, even to
+    an unsigned type, means VCVT.S32, which saturates to the int range (NaN gives 0);
+    C's "(uint)x" of a negative x is undefined and arm64's FCVTZU gives 0 (xuidll's
+    FUN_41850ab4 divides and converts a count). clang's -fno-strict-float-cast-overflow
+    makes each cast a saturating llvm.fpto[su]i.sat; each becomes a signed one, and a
+    narrower one keeps the low bits of the 32-bit result, as the ARM code's STRB/STRH did."""
+    out, n, used = [], 0, set()
+    for line in text.split("\n"):
+        if re.match(r"declare \S+ @llvm\.fpto[su]i\.sat\.", line):
+            continue
+        m = FCVT.match(line)
+        if not m:
+            out.append(line)
+            continue
+        ind, res, ty, bits, suffix, fty, x = m.groups()
+        w = max(int(bits), 32)
+        name = f"llvm.fptosi.sat.i{w}.{suffix}"
+        used.add(f"declare i{w} @{name}({fty})")
+        if w == int(bits):
+            out.append(f"{ind}{res} = call {ty} @{name}({fty} {x})")
+        else:
+            out.append(f"{ind}%zfc.{n} = call i{w} @{name}({fty} {x})")
+            out.append(f"{ind}{res} = trunc i{w} %zfc.{n} to {ty}")
+        n += 1
+    return "\n".join(out + sorted(used)), n
+
+
 SHIFT = re.compile(r"^(\s*)(%[\w.]+) = (shl|lshr|ashr)((?: nuw| nsw| exact)*) (i(\d+)) ([^,]+), (%[\w.]+)$")
 
 
@@ -832,8 +866,13 @@ def build(cfile):
     # rounded every multiply and add separately (VMLA isn't fused): no fused multiply-add.
     # The firmware's library calls are imports (coredll's sin, memcpy, malloc): with
     # -fno-builtin each stays the call the original made (no sin+cos into sincos).
+    # Some functions read a local that a call was meant to fill but didn't (an import's
+    # stand-in in the tests, a failed call on the device): locals start as zero, as the
+    # original's untouched stack does in the emulator, instead of a previous call's leftovers.
     cc = [tool("clang"), TARGET, SIGNED_CHAR, "-O2", "-w", "-fms-extensions", "-fno-strict-aliasing", "-fwrapv",
-          "-fno-delete-null-pointer-checks", "-ffp-contract=off", "-fno-builtin", "-I" + HERE]
+          "-fno-delete-null-pointer-checks", "-ffp-contract=off", "-fno-builtin", "-ftrivial-auto-var-init=zero",
+          "-fno-strict-float-cast-overflow",
+          "-I" + HERE]
     # The IR comes out before any optimization (-disable-llvm-passes), so nothing has used
     # an out-of-range shift yet when irshifts defines it; -O2 then runs on the fixed IR.
     r = subprocess.run(cc + ["-Xclang", "-disable-llvm-passes", "-S", "-emit-llvm", "-o", ll, cfile],
@@ -845,6 +884,7 @@ def build(cfile):
         text, n, left = irfix(f.read())
     text, shifts = irshifts(text)
     text, wraps = irwrap(text)
+    text, fcvts = irfcvt(text)
     with open(ll, "w", encoding="utf-8", newline="\n") as f:
         f.write(text)
     r = subprocess.run([tool("clang"), TARGET, "-O2", "-ffp-contract=off", "-c", "-o", obj, ll],
@@ -855,7 +895,7 @@ def build(cfile):
     fns = len(re.findall(r"^define ", text, re.M))
     print(f"  object: {os.path.relpath(obj, ROOT)} ({os.path.getsize(obj)} bytes, {fns} functions); "
           f"{n} memory ops through 32-bit pointers recast, {shifts} variable shifts given ARM's range, "
-          f"{wraps} local array indexes wrapped at 32 bits"
+          f"{wraps} local array indexes wrapped at 32 bits, {fcvts} float conversions made signed"
           + (f"; {left} mem intrinsics NOT recast" if left else ""))
 
 

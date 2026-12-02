@@ -1,0 +1,8 @@
+# Test differences that were read and found not to be a fault in the C. ztest.py compare
+# counts such a function as "explained" while it still differs (and "same" once it
+# doesn't). One per line: MODULE NAME  reason
+xuidll.dll FUN_4184df64  the original loads *param_1 for a shared stub that returns 0 and ignores it; Ghidra dropped the dead load and the parameter, so with the trial's r0 = 0 only the original faults
+xuidll.dll FUN_41819530  same as FUN_4184df64: the original loads param_1[3] for zd3d's D3DDevice_CreateQueryTiled, a shared stub that returns 0 and ignores it; only the original faults on a bad param_1
+xuidll.dll XUIKeyFrame_DeleteArray  the C skips the loop's loads when param_3 <= 0 makes them unused (clang may drop an unused load); only the original faults on a bad array
+xmllite.dll FUN_417f32b8  the original loads the first character before testing the length; the C loads it only when the length isn't 0, so with a bad pointer and length 0 only the original faults
+xmllite.dll FUN_417de2e0  both read through two bad pointers; the original reads param_2's first, the C param_1's (load order)

@@ -34,6 +34,12 @@ python tools/ztest.py MODULE [build] [run] [compare]
 - `tests/flaky.txt` lists functions whose result varies between launches of one build
   (for example by where the ARM translator puts its own memory). They're counted as
   "flaky" and left out of the changes.
+- `tests/explained.txt` lists differences that were read and found not to be a fault in
+  the C (an unused load only the original makes, two bad pointers read in another
+  order), each with its reason. While such a function differs it's counted as
+  "explained"; once it agrees, as "same".
+- `tools/show.py MODULE NAME --asm` is the way to read a difference: status, diff.txt
+  entries, each differing word as orig / rebuilt (hex and float), the fixed C and the ARM.
 - The device is the Android emulator, started headless (no window):
   `emulator -avd headless36 -no-window -no-audio -no-boot-anim -read-only -no-snapshot-save -port 5584`.
   Its x86-64 system image runs arm64 programs through Google's ARM translator (Berberis).

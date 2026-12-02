@@ -8,11 +8,41 @@ fixed C (decomp/<module>/fixed/<module>.c); with --asm also the original ARM cod
 """
 import os
 import re
+import struct
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
+
+
+def words(test, addr, most=16):
+    """The words each differing trial wrote differently, as orig / rebuilt (hex and float);
+    '--' is a byte that side didn't write."""
+    import ztest
+    orig, new = ztest.parse(os.path.join(test, "orig.txt")), ztest.parse(os.path.join(test, "rebuilt.txt"))
+    for (fn, seed), o in sorted(orig.items()):
+        n = new.get((fn, seed))
+        if fn != addr or n is None or isinstance(o["writes"], tuple) or isinstance(n["writes"], tuple):
+            continue
+        ws = sorted({a & ~3 for a in set(o["writes"]) | set(n["writes"])
+                     if o["writes"].get(a) != n["writes"].get(a)})
+        if not ws:
+            continue
+        print(f"seed {seed}: {len(ws)} words written differently")
+        for w in ws[:most]:
+            cols = []
+            for side in (o, n):
+                bs = [side["writes"].get(w + i) for i in range(4)]
+                text = "".join(b or "--" for b in reversed(bs))
+                if None not in bs:
+                    f = struct.unpack("<f", bytes(int(b, 16) for b in bs))[0]
+                    text += f" ({f:.7g})"
+                cols.append(text)
+            print(f"  {w:08x}  {cols[0]:<24} {cols[1]}")
+        if len(ws) > most:
+            print(f"  and {len(ws) - most} more")
 
 
 def main():
@@ -53,6 +83,8 @@ def main():
                 sys.stdout.write(line)
         if not shown:
             print("no entry in diff.txt")
+        else:
+            words(test, addr)
     print()
     sys.stdout.write(body.rstrip() + "\n")
     if "--asm" in sys.argv:

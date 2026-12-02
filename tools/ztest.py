@@ -434,13 +434,15 @@ def compare(module):
                        f"rebuilt {len(only_n)} (first {[hex(a) for a in only_n[:4]]})")
     with open(os.path.join(test, "diff.txt"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(out) + "\n")
-    flaky = flaky_names(module)
-    status = {a: ("flaky" if short(names.get(a, "?")) in flaky else "differ" if "differ" in s else "same")
+    flaky, explained = flaky_names(module), flaky_names(module, "explained.txt")
+    status = {a: ("flaky" if short(names.get(a, "?")) in flaky else "same" if "differ" not in s
+                  else "explained" if short(names.get(a, "?")) in explained else "differ")
               for a, s in per_fn.items()}
     fns = Counter(status.values())
     print(f"{module}: {sum(verdict.values())} trials: " + ", ".join(f"{k} {v}" for k, v in verdict.most_common()))
     print(f"  functions with a conclusive trial: {len(per_fn)} (all same {fns['same']}, "
-          f"some differ {fns['differ']}" + (f", flaky {fns['flaky']}" if fns["flaky"] else "") +
+          f"some differ {fns['differ']}" + (f", explained {fns['explained']}" if fns["explained"] else "")
+          + (f", flaky {fns['flaky']}" if fns["flaky"] else "") +
           f"); details in {os.path.relpath(os.path.join(test, 'diff.txt'), ROOT)}")
     report_changes(test, status, names)
 
@@ -450,10 +452,11 @@ def short(name):
     return name.rsplit("__", 1)[-1]
 
 
-def flaky_names(module):
-    """tests/flaky.txt: functions whose result varies between launches of one build."""
+def flaky_names(module, list_file="flaky.txt"):
+    """tests/flaky.txt: functions whose result varies between launches of one build.
+    tests/explained.txt: differences read and found not to be a fault in the C."""
     out = set()
-    with open(os.path.join(ROOT, "tests", "flaky.txt"), encoding="utf-8") as f:
+    with open(os.path.join(ROOT, "tests", list_file), encoding="utf-8") as f:
         for line in f:
             parts = line.split()
             if len(parts) >= 2 and not line.startswith("#") and parts[0] == module:
