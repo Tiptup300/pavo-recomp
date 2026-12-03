@@ -19,6 +19,7 @@ class PE:
             raise ValueError(f"{path}: not PE32")
         self.entry, = struct.unpack_from("<I", self.raw, opt + 16)
         self.image_base, = struct.unpack_from("<I", self.raw, opt + 28)
+        self.image_size, = struct.unpack_from("<I", self.raw, opt + 56)
         self.subsystem, = struct.unpack_from("<H", self.raw, opt + 68)
         ndirs, = struct.unpack_from("<I", self.raw, opt + 92)
         self.dirs = [struct.unpack_from("<II", self.raw, opt + 96 + 8 * i) for i in range(ndirs)]

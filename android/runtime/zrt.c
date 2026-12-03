@@ -1,0 +1,48 @@
+/* zrt: z_call over the module tables, and how the runtime reports a stop (zrt.h). */
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "zrt.h"
+
+const struct z_mod *z_module(uint32_t a) {
+    for (const struct z_mod *const *m = z_mods; *m; m++)
+        if (a >= (*m)->lo && a < (*m)->hi)
+            return *m;
+    return 0;
+}
+
+z_fn *z_call(uint32_t a) {
+    const struct z_mod *m = z_module(a);
+    if (!m)
+        z_stop("call to 0x%08x: outside every module", a);
+    uint32_t lo = 0, hi = m->n;
+    while (lo < hi) {
+        uint32_t mid = lo + (hi - lo) / 2;
+        if (m->tab[mid].a == a)
+            return m->tab[mid].f;
+        if (m->tab[mid].a < a)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    z_stop("call to %s+0x%x (0x%08x): no function starts there", m->name, a - m->lo, a);
+}
+
+void halt_baddata(void) {
+    z_stop("halt_baddata: the code ran into bytes that don't decode (WinCE's DebugBreak?)");
+}
+
+void z_stub(const char *name, int *seen) {
+    if (!__atomic_exchange_n(seen, 1, __ATOMIC_RELAXED))
+        fprintf(stderr, "zrt: stub %s\n", name);
+}
+
+void z_stop(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    fputs("zrt: stop: ", stderr);
+    vfprintf(stderr, fmt, ap);
+    fputc('\n', stderr);
+    va_end(ap);
+    abort();
+}

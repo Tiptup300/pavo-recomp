@@ -96,6 +96,39 @@ errors are the easy ones, because the compiler finds every site.
 - **The shim allocates from the region** whatever the firmware will see (strings,
   handles, buffers). A host pointer above 4 GB must never reach firmware code.
 
+## Linking the modules together (step 4d, `tools/zlink.py`)
+
+Written 2026-12-02, when the first slice first linked as one program.
+
+- **One call table per module, one `z_call` for all.** A function pointer made in one
+  module is often called in another (a callback gemstone hands to xuidll, a COM object
+  from xmllite), so `z_call` (`android/runtime/zrt.c`) first finds the module whose image
+  holds the address, then searches that module's table. Each table
+  (`decomp/<module>/link/ztab.c`) lists every function's original address and every
+  thunk's, mapped to the function the thunk stands for, with the image range and the
+  entry point. It is linked into the module's object; ztest's test programs use the same
+  entries.
+- **Only exports stay global.** Function names repeat across modules, so `zlink` makes
+  every symbol local except the module's exports and its table. 31 exports (8 in zd3d,
+  23 in xuidll) sit at an address Ghidra named differently: identical functions folded
+  into one (`XuiInitThreadGlobals`, `XuiSetThreadGlobals`, `XuiUninitThreadGlobals` and
+  `XuiSetMessageFilter` all start at the function named `XuiGetMouseHover`), or a thunk.
+  Each becomes an alias of the function there (`ld.lld -r --defsym`).
+- **Imports between the four modules link directly.** 235 such imports (xuidll from
+  zd3d; gemstone from xuidll, zd3d and xmllite), all by name. On arm64 a float and an
+  integer travel in different registers, so `zlink` checks each import's prototype
+  against the export's, parameter by parameter, and stops on a mismatch. All 235 agree.
+- **Every other import goes to the shim as `shim_<Name>`.** That's 308 imports for the
+  first slice, the same set as `docs/census.md`. `decomp/link/imports.txt` lists them
+  with their return class and importers. A generated stub logs the name once and returns
+  0 (a float or double return comes back as 0.0 in the float register) until
+  `android/shim/` defines `shim_<Name>`. The generated `z_mod_shim` gives each import a
+  made-up address (`0xf0000000 + 16 * i`, as in the tests), so the loader can fill the
+  import slots with addresses `z_call` knows. One import (`_purecall`) is used only
+  through its import slot, never called by name.
+- **The proof:** the four objects, the stubs and the runtime link into
+  `decomp/link/libzslice.so` with `--no-undefined`.
+
 ## Why not the other ways
 
 - **Offsets from a base pointer** (a 4 GB region anywhere, each slot holding an offset)

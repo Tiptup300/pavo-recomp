@@ -5,9 +5,9 @@ tools/emu_orig.sh); it writes decomp/<module>/test/: the image, the trials and o
 This tool does the rest:
 
   build    generates decomp/<module>/test/zt_<module>.c from the fixed header (a call thunk
-           per function, z_call over every function address, a stand-in per import), renames
-           the module object's imports to zimp_*, and links tools/zt_harness.c into an arm64
-           program
+           per function, z_call over the module's call table from tools/zlink.py, a stand-in
+           per import), renames the module object's imports to zimp_*, and links
+           tools/zt_harness.c into an arm64 program
   run      pushes it to the Android emulator (or a phone) with adb and runs it; the results
            come back as rebuilt.txt
   compare  compares rebuilt.txt with orig.txt: per trial, the end (return, fault, jump), the
@@ -26,6 +26,7 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import fixc  # noqa: E402
+import zlink  # noqa: E402
 
 HERE, ROOT = fixc.HERE, fixc.ROOT
 DEVICE = os.environ.get("ZT_DEVICE", "emulator-5584")
@@ -97,11 +98,11 @@ def generate(module, h):
             body += f" {ret.strip()} zt_v = {call}; ZR(zt_v);"
         lines.append(f"    case 0x{addr}u: {{ {body} return 1; }}")
     lines += ["    }", "    return 0;", "}", ""]
-    for name, addr in fixc.THUNK.findall(h):
-        table.setdefault(addr, name)
+    # The real call table's entries (tools/zlink.py), searched with zt_jump as the miss.
+    ents = zlink.entries(h)
     lines.append("static const struct { uint32_t a; z_fn *f; } zt_tab[] = {")
-    for addr in sorted(table, key=lambda a: int(a, 16)):
-        lines.append(f"    {{0x{addr}u, (z_fn *){table[addr]}}},")
+    for addr, name in ents:
+        lines.append(f"    {{0x{addr:08x}u, (z_fn *){name}}},")
     lines += ["};", "",
               "z_fn *z_call(uint32_t a) {",
               "    int lo = 0, hi = sizeof zt_tab / sizeof zt_tab[0] - 1;",
@@ -131,7 +132,7 @@ def generate(module, h):
         else:
             body.append("(void)zt_v;")
         lines.append(f"{ret} zimp_{name}({head}) {{ " + " ".join(body) + " }")
-    return "\n".join(lines) + "\n", [name for _, name, _ in imports], len(table)
+    return "\n".join(lines) + "\n", [name for _, name, _ in imports], len(ents)
 
 
 def run(cmd, **kw):
