@@ -10,3 +10,5 @@ xmllite.dll FUN_417df5ec  load order: clang inlined FUN_417e591c, whose read thr
 xuidll.dll FUN_4180c958  load order: param_1 is null and param_2 bad in the differing trial; the original reads *param_1 first, the C reads through param_2 first (the *param_1 value is only used later)
 xuidll.dll FUN_418426dc  load order: param_1 is null and param_2 bad in the differing trial; the original reads param_1[7] first, the C reads through param_2 first
 xuidll.dll CompareByName  load order: both *param_1 and *param_2 are bad in the differing trial; the original dereferences *param_2 first, the C *param_1
+xuidll.dll FUN_41850ab4  vcvt.s32.f32 of an out-of-range quotient: the C saturates to 0x7fffffff as ARM's VCVT does; Ghidra's emulator wraps it (see docs/testing.md, floats)
+gemstone.exe FUN_0003a184  load order: param_1 is bad and param_3 null in the differing trial; the original reads param_1+0x44 first, the C *param_3
