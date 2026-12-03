@@ -12,6 +12,13 @@ Per module, in decomp/<module>/link/:
                    - every symbol is made local except the exports and z_mod_<id>, so two
                      modules' functions of the same name can't meet.
 Then, in decomp/link/:
+  image.txt, image.bin
+                   the four images as the loader maps them (android/runtime/zload.c):
+                   "start size offset prot" per block (the PE headers, each section; w
+                   for writable sections), with every import slot filled as WinCE's loader
+                   would: an import from a slice module gets the export's address, any
+                   other its z_mod_shim address (COREDLL imports by ordinal are named
+                   through extracted/ordinals.tsv)
   imports.txt      the shim's import list: each import from outside the slice, its return
                    class, the modules that import it, and whether it has a shim yet
   shim_gen.c       a stub for each import that android/shim/ doesn't define as
@@ -20,8 +27,12 @@ Then, in decomp/link/:
                    the loader to put in the import slots
   zmods.c          the module tables z_call searches
   slice.o          the four modules joined
-  libzslice.so     slice.o + shim_gen + zmods + android/runtime, linked with --no-undefined:
-                   nothing is missing
+  libzslice.so     slice.o + shim_gen + zmods + android/shim + android/runtime, linked with
+                   --no-undefined: nothing is missing
+  zrun             the same, with android/runtime/zrun.c's main: the bring-up program
+                   (tools/zrun.py runs it)
+Each module's call table also maps its import thunks (the 12-byte stubs that jump through
+an import slot, from graph.json) to the import, since code takes their address too.
 Before linking it checks that each cross-module import's prototype agrees with the
 exporter's (return and each parameter: integer, pointer, float, double, 8-byte integer),
 because on arm64 a float and an integer travel in different registers.
@@ -29,7 +40,9 @@ because on arm64 a float and an integer travel in different registers.
 usage: python tools/zlink.py
 """
 import glob
+import json
 import os
+import struct
 import re
 import sys
 from collections import defaultdict
@@ -47,6 +60,10 @@ SHIM_BASE = 0xf0000000
 PROTO = re.compile(r"^(.*?)\b(\w+)\((.*)\); // @([0-9a-f]+)$", re.M)
 THUNK = re.compile(r"^#define (\w+) (\w+) // @([0-9a-f]+)$", re.M)
 IMPORT = re.compile(r"^(.*?)\b(\w+)\((.*)\);$")
+# How the header names the imports Ghidra demangles (census.graph_name's list, with the
+# header's spelling of the array forms).
+DEMANGLED = {"??2@YAPAXI@Z": "operator_new", "??3@YAXPAX@Z": "operator_delete",
+             "??_U@YAPAXI@Z": "operator_new__", "??_V@YAXPAX@Z": "operator_delete__"}
 
 
 def mod_id(module):
@@ -94,6 +111,77 @@ def imports(h):
         m = IMPORT.match(line)
         if m:
             out[m.group(2)] = (m.group(1).strip(), m.group(3))
+    return out
+
+
+def header_name(raw):
+    """The header's name for an import the PE names raw."""
+    if raw in DEMANGLED:
+        return DEMANGLED[raw]
+    m = re.match(r"^\?(\w+)@@", raw)
+    return m.group(1) if m else raw
+
+
+_ordinals = {}
+
+
+def ordinal_name(dll, n):
+    if not _ordinals:
+        with open(os.path.join(ROOT, "extracted", "ordinals.tsv"), encoding="utf-8") as f:
+            for line in f:
+                d, o, name = line.rstrip("\n").split("\t")
+                _ordinals[(d, int(o))] = name
+    return _ordinals.get((dll.lower(), n))
+
+
+def slots(pe):
+    """[(import slot address, DLL, header name)] for every import of the PE file."""
+    out = []
+    rva, size = pe.dirs[1] if len(pe.dirs) > 1 else (0, 0)
+    while size:
+        ilt, _, _, name, iat = struct.unpack("<5I", pe.read(rva, 20))
+        if not name:
+            break
+        dll, t, slot = pe.cstr(name), ilt or iat, pe.image_base + iat
+        while pe.u32(t):
+            v = pe.u32(t)
+            raw = ordinal_name(dll, v & 0xFFFF) if v & 0x80000000 else pe.cstr(v + 2)
+            out.append((slot, dll, header_name(raw) if raw else f"Ordinal_{v & 0xFFFF}"))
+            t, slot = t + 4, slot + 4
+        rva += 20
+    return out
+
+
+def import_thunks(module, slot_names):
+    """{address: header name} for the module's import thunks (graph.json: a thunk whose
+    call is external, and whose data reference is its import slot)."""
+    with open(os.path.join(ROOT, "decomp", module, "graph.json"), encoding="utf-8") as f:
+        g = json.load(f)
+    out = {}
+    for a, fn in g["functions"].items():
+        if fn["thunk"] and fn["calls"] and fn["calls"][0].startswith("ext:"):
+            names = {slot_names[int(d, 16)] for d in fn["data"] if int(d, 16) in slot_names}
+            if len(names) == 1:
+                out[int(a, 16)] = names.pop()
+    return out
+
+
+def image_blocks(pe, fill):
+    """[(address, bytes, prot)]: the PE headers and each section as loaded, with the import
+    slots in fill ({address: value}) written in."""
+    e = struct.unpack_from("<I", pe.raw, 0x3C)[0]
+    nhead = struct.unpack_from("<I", pe.raw, e + 24 + 60)[0]
+    out = [(pe.image_base, bytearray(pe.raw[:nhead]), "r")]
+    for s in pe.sections:
+        data = bytearray(pe.raw[s["rawptr"]:s["rawptr"] + min(s["vsize"] or s["rawsize"], s["rawsize"])])
+        out.append((pe.image_base + s["rva"], data, "w" if s["flags"] & 0x80000000 else "r"))
+    for slot, value in fill.items():
+        for a, data, _ in out:
+            if a <= slot and slot + 4 <= a + len(data):
+                struct.pack_into("<I", data, slot - a, value)
+                break
+        else:
+            raise SystemExit(f"zlink: import slot 0x{slot:08x} lies in no section")
     return out
 
 
@@ -158,9 +246,13 @@ def write(path, text):
         f.write(text)
 
 
-def table_c(module, h, pe):
-    """The module's call table as C (needs only zrt.h: the functions are declared bare)."""
-    ents = entries(h)
+def table_c(module, h, pe, thunks):
+    """The module's call table as C (needs only zrt.h: the functions are declared bare),
+    with the import thunks ({address: import name}) mapped to the import."""
+    ents = dict(entries(h))
+    for a, name in thunks.items():
+        ents.setdefault(a, name)
+    ents = sorted(ents.items())
     used = sorted({n for _, n in ents})
     lines = [f"// generated by tools/zlink.py from decomp/{module}/fixed/{module}.h",
              '#include "zrt.h"', ""]
@@ -171,7 +263,7 @@ def table_c(module, h, pe):
     entry = lo + pe.entry if pe.entry else 0
     lines += ["};", "",
               f'const struct z_mod z_mod_{mod_id(module)} = {{"{module}", 0x{lo:08x}u, 0x{lo + pe.image_size:08x}u, '
-              f"0x{entry:08x}u, tab, sizeof tab / sizeof tab[0]}};", ""]
+              f"0x{entry:08x}u, tab, sizeof tab / sizeof tab[0], {int(pe.is_dll)}}};", ""]
     return "\n".join(lines), len(ents)
 
 
@@ -180,7 +272,7 @@ def shim_defined():
     out = set()
     for path in glob.glob(os.path.join(SHIM, "**", "*.c"), recursive=True):
         with open(path, encoding="utf-8") as f:
-            out |= set(re.findall(r"^[\w\s\*]*?\bshim_(\w+)\s*\([^;]*$", f.read(), re.M))
+            out |= set(re.findall(r"\bshim_(\w+)\s*\([^;{}]*\)\s*\{", f.read()))
     return out
 
 
@@ -263,7 +355,7 @@ def main():
               "static const struct z_ent tab[] = {"]
     lines += [f"    {{0x{SHIM_BASE + 16 * i:08x}u, (z_fn *)shim_{n}}}," for i, n in enumerate(names)]
     lines += ["};", f'const struct z_mod z_mod_shim = {{"shim", 0x{SHIM_BASE:08x}u, '
-              f"0x{SHIM_BASE + 16 * len(names):08x}u, 0, tab, sizeof tab / sizeof tab[0]}};", ""]
+              f"0x{SHIM_BASE + 16 * len(names):08x}u, 0, tab, sizeof tab / sizeof tab[0], 0}};", ""]
     write(os.path.join(OUT, "shim_gen.c"), "\n".join(lines))
     write(os.path.join(OUT, "imports.txt"), "\n".join(listing) + "\n")
     ids = [mod_id(m) for m in mods] + ["shim"]
@@ -271,12 +363,33 @@ def main():
           + "".join(f"extern const struct z_mod z_mod_{i};\n" for i in ids)
           + "const struct z_mod *const z_mods[] = {" + ", ".join(f"&z_mod_{i}" for i in ids) + ", 0};\n")
 
+    # The images, with every import slot filled, and each module's import thunks.
+    shim_addr = {n: SHIM_BASE + 16 * i for i, n in enumerate(names)}
+    blocks, thunks, nslots = [], {}, 0
+    for m in mods:
+        imps, fill, slot_names = imports(heads[m]), {}, {}
+        for slot, dll, name in slots(pes[m]):
+            src = by_lower.get(dll.lower())
+            if name not in imps:
+                print(f"  {m}: import slot 0x{slot:08x} ({dll} {name}) names no import in the header")
+                sys.exit(1)
+            fill[slot] = pes[src].export_addrs()[name] if src else shim_addr[name]
+            slot_names[slot] = name
+        nslots += len(fill)
+        thunks[m] = import_thunks(m, slot_names)
+        blocks += image_blocks(pes[m], fill)
+    with open(os.path.join(OUT, "image.bin"), "wb") as bin_, \
+            open(os.path.join(OUT, "image.txt"), "w", encoding="utf-8", newline="\n") as txt:
+        for a, data, prot in blocks:
+            txt.write(f"{a:08x} {len(data):x} {bin_.tell():x} {prot}\n")
+            bin_.write(data)
+
     cc = [fixc.tool("clang"), fixc.TARGET, "-O2", "-w", "-I" + RUNTIME]
     objcopy, lld = fixc.tool("llvm-objcopy"), fixc.tool("ld.lld")
     objs = []
     for m in mods:
         d = os.path.join(ROOT, "decomp", m, "link")
-        text, n = table_c(m, heads[m], pes[m])
+        text, n = table_c(m, heads[m], pes[m], thunks[m])
         write(os.path.join(d, "ztab.c"), text)
         run(cc + ["-c", "-o", os.path.join(d, "ztab.o"), os.path.join(d, "ztab.c")], f"{m} table")
         joined = os.path.join(d, m + ".r.o")
@@ -290,22 +403,29 @@ def main():
              f"--keep-global-symbols={os.path.join(d, 'keep.txt')}", joined, out], f"{m} symbols")
         os.remove(joined)
         objs.append(out)
-        print(f"{m}: {n} addresses in z_mod_{mod_id(m)}, {len(keep) - 1} exports ({len(aliases[m])} aliases), "
-              f"{len(rename[m])} shim imports")
+        print(f"{m}: {n} addresses in z_mod_{mod_id(m)} ({len(thunks[m])} import thunks), {len(keep) - 1} exports "
+              f"({len(aliases[m])} aliases), {len(rename[m])} shim imports")
 
     slice_o = os.path.join(OUT, "slice.o")
     run([lld, "-r", "-o", slice_o] + objs, "slice join")
     gen = []
-    for c in (os.path.join(OUT, "shim_gen.c"), os.path.join(OUT, "zmods.c"), os.path.join(RUNTIME, "zrt.c")):
-        o = os.path.join(OUT, os.path.basename(c)[:-2] + ".o")
+    sources = [os.path.join(OUT, "shim_gen.c"), os.path.join(OUT, "zmods.c"), os.path.join(RUNTIME, "zrt.c"),
+               os.path.join(RUNTIME, "zload.c")]
+    sources += sorted(glob.glob(os.path.join(SHIM, "**", "*.c"), recursive=True))
+    for c in sources + [os.path.join(RUNTIME, "zrun.c")]:
+        o = os.path.join(OUT, "obj", os.path.relpath(c, ROOT).replace(os.sep, "_")[:-2] + ".o")
+        os.makedirs(os.path.dirname(o), exist_ok=True)
         run(cc + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen + ["-Wl,--no-undefined", "-lm"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm"],
         "libzslice.so")
+    exe = os.path.join(OUT, "zrun")
+    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl"], "zrun")
     print(f"slice: {ncross} cross-module imports agree with their exports; {len(names)} shim imports "
-          f"({len(names) - nstub} with a shim, {nstub} stubs); {os.path.relpath(so, ROOT)} "
-          f"({os.path.getsize(so)} bytes) links with nothing undefined")
+          f"({len(names) - nstub} with a shim, {nstub} stubs); {nslots} import slots filled in "
+          f"{os.path.relpath(os.path.join(OUT, 'image.bin'), ROOT)}; {os.path.relpath(so, ROOT)} "
+          f"({os.path.getsize(so)} bytes) links with nothing undefined; {os.path.relpath(exe, ROOT)} built")
 
 
 if __name__ == "__main__":

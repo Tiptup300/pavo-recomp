@@ -7,7 +7,7 @@ Default modules: the first slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe).
      in any module (at most 5 runs: modules feed each other through results_used files);
   2. tools/fixc.py MODULE --obj for every module, then tools/zlink.py when the whole
      slice was built (the slice linked as one program, step 4d);
-  3. only then the emulator (docs/testing.md's headless command), if it isn't running:
+  3. only then the emulator (tools/emu.py: docs/testing.md's headless command), if it isn't running:
      builds and the emulator never share the PC's memory (NEXT.md's memory rules); it's
      stopped again at the end if this started it;
   4. tools/emu_orig.sh MODULE (the original side, read-only);
@@ -19,7 +19,8 @@ import os
 import re
 import subprocess
 import sys
-import time
+
+import emu
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
@@ -28,11 +29,6 @@ BASH = r"C:\Program Files\Git\bin\bash.exe"
 # ZuneFixProtos summary counters that mean it changed the program this run.
 CHANGES = ("params", "returns", "passed", "unpassed", "globals", "pops", "tails")
 LOG = open(os.path.join(ROOT, "decomp", "round.log"), "w", encoding="utf-8")
-SDK = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
-ADB = os.path.join(SDK, "platform-tools", "adb.exe")
-DEVICE = "emulator-5584"
-EMULATOR = [os.path.join(SDK, "emulator", "emulator.exe"), "-avd", "headless36", "-no-window", "-no-audio",
-            "-no-boot-anim", "-read-only", "-no-snapshot-save", "-port", "5584"]
 
 
 def run(cmd):
@@ -96,7 +92,7 @@ def main():
     if set(SLICE) <= set(modules):
         out = run([sys.executable, os.path.join(HERE, "zlink.py")])
         say("zlink: " + (out.strip().splitlines() or ["no output"])[-1])
-    started = start_emulator()
+    started = emu.start(say)
     for m in modules:
         if "--no-orig" not in flags:
             out = run([BASH, os.path.join(HERE, "emu_orig.sh").replace("\\", "/"), m])
@@ -107,23 +103,7 @@ def main():
             if line.startswith("  ") or "Traceback" in line or "Error" in line:
                 say(line.replace(f"; details in decomp\\{m}\\test\\diff.txt", ""))
     if started:
-        run([ADB, "-s", DEVICE, "emu", "kill"])
-        say("emulator stopped")
-
-
-def start_emulator():
-    """Start the headless emulator unless it's running; True if this started it."""
-    if DEVICE in run([ADB, "devices"]):
-        return False
-    subprocess.Popen(EMULATOR, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    run([ADB, "-s", DEVICE, "wait-for-device"])
-    for _ in range(120):
-        if run([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"]).strip() == "1":
-            say("emulator started (headless)")
-            return True
-        time.sleep(5)
-    say("  the emulator didn't finish booting in 10 minutes")
-    return True
+        emu.stop(say)
 
 
 if __name__ == "__main__":

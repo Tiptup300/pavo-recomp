@@ -129,6 +129,39 @@ Written 2026-12-02, when the first slice first linked as one program.
 - **The proof:** the four objects, the stubs and the runtime link into
   `decomp/link/libzslice.so` with `--no-undefined`.
 
+## Loading and running (step 4c, `android/runtime/zload.c`, `tools/zrun.py`)
+
+Written 2026-12-02, after the first run of the whole slice on the Android emulator.
+
+- **The images are prepared on the PC.** `zlink` writes `decomp/link/image.txt` and
+  `image.bin`: each module's PE headers and sections at their image addresses, with all
+  657 import slots filled as WinCE's loader would have filled them. An import from
+  another slice module gets the export's address (which is in that module's call table).
+  Any other import gets its `z_mod_shim` address. COREDLL's imports by ordinal are named
+  through `extracted/ordinals.tsv`, and each name is checked against the header's
+  imports. The loader only maps and copies, so it needs no PE parsing.
+- **Import thunks are in the call tables.** Each module has 12-byte thunks that jump
+  through an import slot (72 in zd3d, 24 in xmllite, 164 in xuidll, 372 in gemstone).
+  Code can take their address like any function's, so each module's table maps them to
+  the import (`graph.json` gives each thunk's slot).
+- **The region.** Images at their own addresses (gemstone `0x00010000`, the DLLs
+  `0x417d0000`–`0x41941000`), thread stacks at `0x1e000000`–`0x20000000` (1 MB each, a
+  guard page at the bottom), the heap at `0x20000000`–`0x38000000` (`z_alloc`, 16-byte
+  aligned with a header that catches bad and double frees). The made-up import addresses
+  at `0xf0000000` are never memory. Read-only sections (code, constants, headers) are
+  protected, so a stray write faults instead of passing silently.
+- **Start-up order.** On a thread with a region stack, each DLL's entry is called as
+  `DllMain(module, DLL_PROCESS_ATTACH, 0)` in link order (zd3d, xmllite, xuidll). Then
+  gemstone's entry is called with (hInstance, 0, an empty command line in the heap,
+  `SW_SHOW`).
+- **Reports.** A stub logs its name the first time it's hit. A fault or stop prints the
+  address (with module and offset when it's in an image, or a note for a guard page or a
+  pointer above 4 GB) and the chain of return addresses. The chain comes from the frame
+  records on the region stack. `tools/zrun.py` symbolizes them with `llvm-symbolizer` and
+  the headers, as a function name, a module and an original address. Under the
+  emulator's ARM translation the translator sometimes sits where an image goes; zrun.py
+  then launches again, as ztest does.
+
 ## Why not the other ways
 
 - **Offsets from a base pointer** (a 4 GB region anywhere, each slot holding an offset)
