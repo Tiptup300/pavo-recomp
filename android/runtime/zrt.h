@@ -29,8 +29,9 @@ z_fn *z_call(uint32_t address);
 const struct z_mod *z_module(uint32_t address);
 _Noreturn void halt_baddata(void);
 
-/* The generated stubs: log an import's name the first time it's called. */
-void z_stub(const char *name, int *seen);
+/* The generated stubs: log an import's name and its first four integer arguments (as
+ * 32-bit values) the first time it's called. */
+void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 _Noreturn void z_stop(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 /* ---- the region (zload.c) ---- */

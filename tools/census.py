@@ -73,9 +73,13 @@ def graph_name(name):
     return m.group(1) if m else name
 
 
+# The C names tools/zlink.py gives the shims where the graph name isn't one.
+SHIM_NAME = {"operator_new[]": "operator_new__", "operator_delete[]": "operator_delete__", "purecall": "_purecall"}
+
+
 def state_of(name, group, done):
     base = graph_name(name)
-    if base in done:
+    if base in done or SHIM_NAME.get(base) in done:
         return "done"
     if name in TRAP:
         return "trap"

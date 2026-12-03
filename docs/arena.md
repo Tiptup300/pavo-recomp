@@ -162,6 +162,33 @@ Written 2026-12-02, after the first run of the whole slice on the Android emulat
   emulator's ARM translation the translator sometimes sits where an image goes; zrun.py
   then launches again, as ztest does.
 
+## The shims (step 5, `android/shim/`)
+
+Written 2026-12-02, with the first 119 of the slice's 308.
+
+- **Prototypes.** `shim_<Name>` keeps the fixed header's prototype in register classes:
+  pointers and 32-bit values as `uint32_t` (firmware addresses; `Z_MEM` gives the host
+  pointer), floats and doubles as themselves, 64-bit values at their width. Narrow
+  arguments (`wchar16`, `wint_t`) are cast down, because AAPCS64 leaves the upper bits
+  of a register undefined. Hand-written code compiles with `-Wall -Werror`.
+- **Wide strings are 16-bit.** Android's `wchar_t` is 32 bits, so no libc `wcs*`
+  function can be used; `wstr.c` writes them over 16-bit units.
+- **Handles are made up, and never memory.** Heaps start at `0xf1000000`. Kernel objects
+  start at `0xf2000000`, 4 apart: mutexes, events, semaphores, threads and message
+  queues. One lock and one condition variable cover all of them, and every change wakes
+  every waiter. Named objects are shared by name. Module handles are image addresses,
+  as on WinCE.
+- **WinCE's own conventions.** A critical section lives in the firmware's 20-byte struct.
+  The nesting count and the owner keep their WinCE fields, and the third word is a futex.
+  `__GetUserKData(8)` and `(0xc)` give the thread and process ids. `GetCurrentProcess()`
+  is the constant `0x42`. `EventModify` does `SetEvent`, `ResetEvent` and `PulseEvent`.
+  `TlsCall` hands out TLS slots from 4.
+- **Threads.** `CreateThread` runs the firmware function on a region stack. There are 32
+  stacks and they aren't reused yet.
+- **Stubs log their first four arguments**, which is usually enough to see what an
+  unshimmed call wanted (`CreateFileW(L"ZME0:", ...)` shows up as `0x1a410`; read it with
+  `python tools/peek.py 1a410`).
+
 ## Why not the other ways
 
 - **Offsets from a base pointer** (a 4 GB region anywhere, each slot holding an offset)

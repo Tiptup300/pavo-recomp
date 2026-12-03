@@ -32,9 +32,10 @@ void halt_baddata(void) {
     z_stop("halt_baddata: the code ran into bytes that don't decode (WinCE's DebugBreak?)");
 }
 
-void z_stub(const char *name, int *seen) {
+void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uint64_t d) {
     if (!__atomic_exchange_n(seen, 1, __ATOMIC_RELAXED))
-        fprintf(stderr, "zrt: stub %s\n", name);
+        fprintf(stderr, "zrt: stub %s(0x%x, 0x%x, 0x%x, 0x%x)\n", name, (uint32_t)a, (uint32_t)b, (uint32_t)c,
+                (uint32_t)d);
 }
 
 void z_stop(const char *fmt, ...) {

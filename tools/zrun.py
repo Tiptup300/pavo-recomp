@@ -81,7 +81,7 @@ def run_device(timeout):
 
 
 def summary(lines, launches):
-    stubs = [l.split()[-1] for l in lines if l.startswith("zrt: stub ")]
+    stubs = [l.split()[2].split("(")[0] for l in lines if l.startswith("zrt: stub ")]
     print(f"zrun: {launches} launch(es); {len(stubs)} stubs hit, in order: {' '.join(stubs) or '-'}")
     for l in lines:
         if l.startswith(("zrun: ", "zrt: stop")) and not l.startswith("zrun: loaded"):

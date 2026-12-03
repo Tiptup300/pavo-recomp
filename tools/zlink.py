@@ -349,8 +349,9 @@ def main():
             continue
         nstub += 1
         rt = STUB_RET.get(r, "uint64_t")
-        body = f'z_stub("{name}", &seen_{name});' + ("" if r == "v" else " return 0;")
-        lines.append(f"static int seen_{name}; {rt} shim_{name}(void) {{ {body} }}")
+        body = f'z_stub("{name}", &seen_{name}, a, b, c, d);' + ("" if r == "v" else " return 0;")
+        lines.append(f"static int seen_{name}; {rt} shim_{name}(uint64_t a, uint64_t b, uint64_t c, uint64_t d) "
+                     f"{{ {body} }}")
     lines += ["", *[f"void shim_{n}(void);" for n in names if n in have], "",
               "static const struct z_ent tab[] = {"]
     lines += [f"    {{0x{SHIM_BASE + 16 * i:08x}u, (z_fn *)shim_{n}}}," for i, n in enumerate(names)]
@@ -384,7 +385,7 @@ def main():
             txt.write(f"{a:08x} {len(data):x} {bin_.tell():x} {prot}\n")
             bin_.write(data)
 
-    cc = [fixc.tool("clang"), fixc.TARGET, "-O2", "-w", "-I" + RUNTIME]
+    cc = [fixc.tool("clang"), fixc.TARGET, "-O2", "-fPIC", "-w", "-I" + RUNTIME]
     objcopy, lld = fixc.tool("llvm-objcopy"), fixc.tool("ld.lld")
     objs = []
     for m in mods:
@@ -415,7 +416,10 @@ def main():
     for c in sources + [os.path.join(RUNTIME, "zrun.c")]:
         o = os.path.join(OUT, "obj", os.path.relpath(c, ROOT).replace(os.sep, "_")[:-2] + ".o")
         os.makedirs(os.path.dirname(o), exist_ok=True)
-        run(cc + ["-c", "-o", o, c], os.path.basename(c))
+        # hand-written code (android/) compiles without a warning; run's output shows any
+        mine = os.path.relpath(c, ROOT).startswith("android")
+        flags = [x for x in cc if x != "-w"] + ["-Wall", "-Werror", "-Wno-deprecated-non-prototype"] if mine else cc
+        run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
     run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm"],

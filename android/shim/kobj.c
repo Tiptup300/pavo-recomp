@@ -1,0 +1,448 @@
+/* Kernel objects: mutexes, events, semaphores, threads and message queues behind made-up
+ * handles (Z_OBJ_LO + 4 * slot), and the waits on them. One lock and one condition
+ * variable cover every object: any change wakes every waiter, which looks again. Simple,
+ * and enough for bring-up. Named objects are shared by name, as on WinCE. */
+#include <errno.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include "shim.h"
+
+enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE };
+
+struct msg { struct msg *next; uint32_t size, flags; uint8_t data[]; };
+
+struct obj {
+    int kind, refs;
+    uint16_t *name;                          /* a host copy; 0: unnamed */
+    uint32_t owner, count;                   /* mutex: owner and nesting; semaphore: count */
+    uint32_t max;                            /* semaphore: the most count can be */
+    int manual, signaled;                    /* event; a thread is signaled when it ends */
+    uint32_t pulses, waiters;                /* event: manual-reset pulses, threads waiting */
+    uint32_t fn, arg, tid, code;             /* thread */
+    struct msg *head, *tail;                 /* queue */
+    uint32_t nmsg, maxmsg, maxsize, flags, readers, writers;
+};
+
+#define SLOTS 4096u
+static struct slot { struct obj *o; int read; } slots[SLOTS];
+static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t cond;
+
+__attribute__((constructor)) static void init(void) {
+    pthread_condattr_t a;
+    pthread_condattr_init(&a);
+    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+    pthread_cond_init(&cond, &a);
+}
+
+void z_wake(void) {
+    pthread_mutex_lock(&lock);
+    pthread_cond_broadcast(&cond);
+    pthread_mutex_unlock(&lock);
+}
+
+/* ---- handles (the lock held) ---- */
+
+static uint32_t new_handle(struct obj *o, int read) {
+    for (uint32_t i = 1; i < SLOTS; i++)
+        if (!slots[i].o) {
+            slots[i].o = o;
+            slots[i].read = read;
+            if (o->kind == K_QUEUE)
+                read ? o->readers++ : o->writers++;
+            return Z_OBJ_LO + 4 * i;
+        }
+    z_stop("kernel objects: all %u handles in use", SLOTS);
+}
+
+static struct slot *get(uint32_t h, int kind) {
+    uint32_t i = (h - Z_OBJ_LO) / 4;
+    if (h < Z_OBJ_LO || (h & 3) || i >= SLOTS || !slots[i].o || (kind && slots[i].o->kind != kind)) {
+        z_set_error(ERROR_INVALID_HANDLE);
+        return 0;
+    }
+    return &slots[i];
+}
+
+static void unref(struct obj *o) {
+    if (--o->refs)
+        return;
+    for (struct msg *m = o->head, *next; m; m = next) {
+        next = m->next;
+        free(m);
+    }
+    free(o->name);
+    free(o);
+}
+
+static int same_name(const uint16_t *a, const uint16_t *b) {
+    while (*a && *a == *b)
+        a++, b++;
+    return *a == *b;
+}
+
+/* A new object, or another handle to the one already under that name. */
+static uint32_t create(struct obj *init, uint32_t name, int read) {
+    uint32_t h;
+    pthread_mutex_lock(&lock);
+    if (name)
+        for (uint32_t i = 1; i < SLOTS; i++) {
+            struct obj *o = slots[i].o;
+            if (!o || !o->name || !same_name(o->name, W16(name)))
+                continue;
+            if (o->kind != init->kind) {
+                pthread_mutex_unlock(&lock);
+                z_set_error(ERROR_INVALID_HANDLE);
+                return 0;
+            }
+            o->refs++;
+            h = new_handle(o, read);
+            pthread_mutex_unlock(&lock);
+            z_set_error(ERROR_ALREADY_EXISTS);
+            return h;
+        }
+    struct obj *o = malloc(sizeof *o);
+    *o = *init;
+    o->refs = 1;
+    if (name) {
+        uint32_t n = z_wlen(name) + 1;
+        o->name = malloc(2 * n);
+        memcpy(o->name, W16(name), 2 * n);
+    }
+    h = new_handle(o, read);
+    pthread_mutex_unlock(&lock);
+    z_set_error(ERROR_SUCCESS);
+    return h;
+}
+
+uint32_t shim_CloseHandle(uint32_t h) {
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, 0);
+    if (s) {
+        struct obj *o = s->o;
+        if (o->kind == K_QUEUE)
+            s->read ? o->readers-- : o->writers--;
+        s->o = 0;
+        unref(o);
+        pthread_cond_broadcast(&cond);
+    }
+    pthread_mutex_unlock(&lock);
+    return s != 0;
+}
+
+/* ---- waits ---- */
+
+static int ready(struct obj *o, int read, uint32_t me, uint32_t pulses) {
+    switch (o->kind) {
+    case K_MUTEX: return !o->owner || o->owner == me;
+    case K_EVENT: return o->signaled || o->pulses != pulses;
+    case K_SEMAPHORE: return o->count > 0;
+    case K_THREAD: return o->signaled;
+    case K_QUEUE: return read ? o->nmsg > 0 : !o->maxmsg || o->nmsg < o->maxmsg;
+    }
+    return 0;
+}
+
+static void take(struct obj *o, uint32_t me) {
+    if (o->kind == K_MUTEX) {
+        o->owner = me;
+        o->count++;
+    } else if (o->kind == K_EVENT && !o->manual)
+        o->signaled = 0;
+    else if (o->kind == K_SEMAPHORE)
+        o->count--;
+}
+
+static void deadline(struct timespec *t, uint32_t ms) {
+    clock_gettime(CLOCK_MONOTONIC, t);
+    t->tv_sec += ms / 1000;
+    t->tv_nsec += (long)(ms % 1000) * 1000000;
+    if (t->tv_nsec >= 1000000000) {
+        t->tv_sec++;
+        t->tv_nsec -= 1000000000;
+    }
+}
+
+uint32_t z_wait(uint32_t n, const uint32_t *h, uint32_t ms, int (*more)(void)) {
+    struct obj *o[64];
+    int read[64];
+    uint32_t pulses[64], me = z_thread_id(), r = WAIT_FAILED, i;
+    struct timespec until;
+    if (n > 64) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return WAIT_FAILED;
+    }
+    if (ms != INFINITE)
+        deadline(&until, ms);
+    pthread_mutex_lock(&lock);
+    for (i = 0; i < n; i++) {
+        struct slot *s = get(h[i], 0);
+        if (!s)
+            break;
+        o[i] = s->o;
+        read[i] = s->read;
+        pulses[i] = o[i]->pulses;
+        o[i]->refs++;
+        o[i]->waiters++;
+    }
+    if (i == n) {
+        for (;;) {
+            for (i = 0; i < n && !ready(o[i], read[i], me, pulses[i]); i++)
+                ;
+            if (i < n) {
+                take(o[i], me);
+                r = i;
+                break;
+            }
+            if (more && more()) {
+                r = n;
+                break;
+            }
+            if (ms == 0 || (ms != INFINITE ? pthread_cond_timedwait(&cond, &lock, &until)
+                                           : pthread_cond_wait(&cond, &lock)) == ETIMEDOUT) {
+                r = WAIT_TIMEOUT;
+                break;
+            }
+        }
+    } else
+        n = i;                               /* undo the ones counted before the bad handle */
+    for (i = 0; i < n; i++) {
+        o[i]->waiters--;
+        unref(o[i]);
+    }
+    pthread_mutex_unlock(&lock);
+    return r;
+}
+
+uint32_t shim_WaitForSingleObject(uint32_t h, uint32_t ms) { return z_wait(1, &h, ms, 0); }
+
+/* WinCE has no wait-all. */
+uint32_t shim_WaitForMultipleObjects(uint32_t n, uint32_t handles, uint32_t all, uint32_t ms) {
+    if (all) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return WAIT_FAILED;
+    }
+    return z_wait(n, U32(handles), ms, 0);
+}
+
+/* ---- mutexes, events, semaphores ---- */
+
+uint32_t shim_CreateMutexW(uint32_t sa, uint32_t owned, uint32_t name) {
+    struct obj o = {.kind = K_MUTEX, .owner = owned ? z_thread_id() : 0, .count = owned != 0};
+    return create(&o, name, 1);
+}
+
+uint32_t shim_ReleaseMutex(uint32_t h) {
+    int ok = 0;
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, K_MUTEX);
+    if (s && s->o->owner != z_thread_id())
+        z_set_error(ERROR_NOT_OWNER);
+    else if (s) {
+        if (!--s->o->count)
+            s->o->owner = 0;
+        pthread_cond_broadcast(&cond);
+        ok = 1;
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint32_t name) {
+    struct obj o = {.kind = K_EVENT, .manual = manual != 0, .signaled = initial != 0};
+    return create(&o, name, 1);
+}
+
+/* WinCE's SetEvent, ResetEvent and PulseEvent: EventModify with EVENT_PULSE 1,
+ * EVENT_RESET 2 or EVENT_SET 3. A pulse frees the threads waiting now: all of them for a
+ * manual-reset event, one for an auto-reset one. */
+uint32_t shim_EventModify(uint32_t h, uint32_t fn) {
+    int ok = 1;
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, K_EVENT);
+    if (!s || fn < 1 || fn > 3)
+        ok = 0;
+    else if (fn == 3)
+        s->o->signaled = 1;
+    else if (fn == 2)
+        s->o->signaled = 0;
+    else if (s->o->waiters)
+        s->o->manual ? (void)s->o->pulses++ : (void)(s->o->signaled = 1);
+    if (ok)
+        pthread_cond_broadcast(&cond);
+    else if (s)
+        z_set_error(ERROR_INVALID_PARAMETER);
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+uint32_t shim_CreateSemaphoreW(uint32_t sa, uint32_t initial, uint32_t max, uint32_t name) {
+    if ((int32_t)max <= 0 || (int32_t)initial < 0 || initial > max) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    struct obj o = {.kind = K_SEMAPHORE, .count = initial, .max = max};
+    return create(&o, name, 1);
+}
+
+/* ---- threads ---- */
+
+#define CREATE_SUSPENDED 0x4u
+
+static void *thread_main(void *p) {
+    struct obj *o = p;
+    pthread_mutex_lock(&lock);
+    o->tid = z_thread_id();
+    pthread_cond_broadcast(&cond);
+    pthread_mutex_unlock(&lock);
+    uint32_t code = z_call(o->fn)(o->arg);
+    pthread_mutex_lock(&lock);
+    o->code = code;
+    o->signaled = 1;
+    pthread_cond_broadcast(&cond);
+    unref(o);
+    pthread_mutex_unlock(&lock);
+    return 0;
+}
+
+uint32_t shim_CreateThread(uint32_t sa, uint32_t stack, uint32_t fn, uint32_t arg, uint32_t flags, uint32_t tid) {
+    uint64_t t;
+    if (flags & CREATE_SUSPENDED)
+        z_stop("CreateThread(0x%08x, flags 0x%x): suspended threads aren't shimmed", fn, flags);
+    struct obj *o = calloc(1, sizeof *o);
+    o->kind = K_THREAD;
+    o->refs = 2;                             /* the handle and the thread */
+    o->fn = fn;
+    o->arg = arg;
+    pthread_mutex_lock(&lock);
+    uint32_t h = new_handle(o, 1);
+    pthread_mutex_unlock(&lock);
+    int e = z_thread(thread_main, o, &t);
+    if (e)
+        z_stop("CreateThread(0x%08x): no thread (error %d)", fn, e);
+    pthread_detach((pthread_t)t);
+    pthread_mutex_lock(&lock);
+    while (!o->tid)
+        pthread_cond_wait(&cond, &lock);
+    if (tid)
+        U32(tid)[0] = o->tid;
+    pthread_mutex_unlock(&lock);
+    return h;
+}
+
+uint32_t shim_CeSetThreadPriority(uint32_t h, uint32_t priority) { return 1; }
+
+/* ---- message queues: MSGQUEUEOPTIONS is {dwSize, dwFlags, dwMaxMessages (0: no
+ * limit), cbMaxMessage, bReadAccess}; a queue has read handles and write handles ---- */
+
+#define MSGQUEUE_ALLOW_BROKEN 0x2u
+
+uint32_t shim_CreateMsgQueue(uint32_t name, uint32_t options) {
+    const uint32_t *q = U32(options);
+    if (!options || q[0] < 20 || !q[3]) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    struct obj o = {.kind = K_QUEUE, .flags = q[1], .maxmsg = q[2], .maxsize = q[3]};
+    return create(&o, name, q[4] != 0);
+}
+
+uint32_t shim_OpenMsgQueue(uint32_t process, uint32_t queue, uint32_t options) {
+    uint32_t h = 0;
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(queue, K_QUEUE);
+    if (s && options) {
+        s->o->refs++;
+        h = new_handle(s->o, U32(options)[4] != 0);
+    }
+    pthread_mutex_unlock(&lock);
+    return h;
+}
+
+uint32_t shim_CloseMsgQueue(uint32_t h) {
+    pthread_mutex_lock(&lock);
+    int ok = get(h, K_QUEUE) != 0;
+    pthread_mutex_unlock(&lock);
+    return ok && shim_CloseHandle(h);
+}
+
+/* Wait for the queue to be ready for this handle, or broken (the other side all closed,
+ * without MSGQUEUE_ALLOW_BROKEN). Returns the object, the lock held, or 0 with the error
+ * set and the lock released. */
+static struct obj *queue_wait(uint32_t h, int read, uint32_t ms) {
+    struct timespec until;
+    if (ms != INFINITE)
+        deadline(&until, ms);
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, K_QUEUE);
+    uint32_t e = !s ? ERROR_INVALID_HANDLE : s->read != read ? ERROR_INVALID_HANDLE : 0;
+    while (!e && !ready(s->o, read, 0, 0)) {
+        if (!(s->o->flags & MSGQUEUE_ALLOW_BROKEN) && !(read ? s->o->writers : s->o->readers))
+            e = ERROR_PIPE_NOT_CONNECTED;
+        else if (ms == 0 || (ms != INFINITE ? pthread_cond_timedwait(&cond, &lock, &until)
+                                            : pthread_cond_wait(&cond, &lock)) == ETIMEDOUT)
+            e = ERROR_TIMEOUT;
+        else
+            s = get(h, K_QUEUE);             /* closed while waiting? */
+        if (!s)
+            e = ERROR_INVALID_HANDLE;
+    }
+    if (e) {
+        pthread_mutex_unlock(&lock);
+        z_set_error(e);
+        return 0;
+    }
+    return s->o;
+}
+
+uint32_t shim_WriteMsgQueue(uint32_t h, uint32_t buf, uint32_t size, uint32_t ms, uint32_t flags) {
+    struct obj *o = queue_wait(h, 0, ms);
+    if (!o)
+        return 0;
+    if (size > o->maxsize) {
+        pthread_mutex_unlock(&lock);
+        z_set_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    struct msg *m = malloc(sizeof *m + size);
+    m->next = 0;
+    m->size = size;
+    m->flags = flags;
+    memcpy(m->data, Z_MEM(buf), size);
+    if (o->tail)
+        o->tail->next = m;
+    else
+        o->head = m;
+    o->tail = m;
+    o->nmsg++;
+    pthread_cond_broadcast(&cond);
+    pthread_mutex_unlock(&lock);
+    return 1;
+}
+
+uint32_t shim_ReadMsgQueue(uint32_t h, uint32_t buf, uint32_t size, uint32_t nread, uint32_t ms, uint32_t flags) {
+    struct obj *o = queue_wait(h, 1, ms);
+    if (!o)
+        return 0;
+    struct msg *m = o->head;
+    if (m->size > size) {
+        pthread_mutex_unlock(&lock);
+        z_set_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    if (!(o->head = m->next))
+        o->tail = 0;
+    o->nmsg--;
+    pthread_cond_broadcast(&cond);
+    pthread_mutex_unlock(&lock);
+    memcpy(Z_MEM(buf), m->data, m->size);
+    if (nread)
+        U32(nread)[0] = m->size;
+    if (flags)
+        U32(flags)[0] = m->flags;
+    free(m);
+    return 1;
+}

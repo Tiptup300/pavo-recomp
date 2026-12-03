@@ -5,6 +5,28 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-02, third run: kernel objects; gemstone stops at its window class
+
+With mutexes, events, semaphores, threads, message queues, the waits and the COM
+apartment calls shimmed (`android/shim/kobj.c`, `com.c`), `Runtime__Entry__Main` gets its
+single-instance mutex, starts the message-queue thread (`FUN_00070624`: an unnamed queue
+of 8-byte messages with `MSGQUEUE_ALLOW_BROKEN`, an event and a thread at 0x7051c), and
+goes on into the UI start-up. Stubs hit: `CreateFileW(L"ZME0:", GENERIC_READ|WRITE, 3)`
+(zmedia_serv's channel, not in the slice; the stub returns 0 where a failed CreateFile
+returns -1), `DeviceIoControl(0, 0x200, ...)`, `GetStockObject(4)` and `RegisterClassW`.
+The window class fails, so main cleans up and returns 0; the runtime's exit path calls
+`TerminateProcess(0x42, 0)`, which ends the run. No fault. Next: files and service
+channels (CreateFile on a device name fails cleanly), then windows and messages.
+
+## 2026-12-02, second run: the first shims; every DllMain succeeds
+
+Memory, the C runtime, wide strings, critical sections, TLS, time and the process calls
+shimmed (`android/shim/`). All three DllMains return 1 (xmllite's gets its process heap),
+and gemstone's runtime finds its module name and calls main. Main stops at its
+single-instance mutex: `CreateMutexW` was still a stub, so the mutex "fails" and main
+cleans up (`CloseMsgQueue`, `CreateFileW`, `DeviceIoControl`, `CoUninitialize`,
+`CloseHandle` stubs) and returns; the exit path's `TerminateProcess` ends the run.
+
 ## 2026-12-02, first run: no fault, every import a stub
 
 The loader mapped all four images, filled the 657 import slots, and called every entry
