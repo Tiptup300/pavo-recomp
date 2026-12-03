@@ -5,6 +5,18 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-02, fourth run: files; the service channels fail cleanly
+
+With the file shims (`android/shim/files.c`: paths under `$ZFS`, matched without case;
+file handles, finds and mappings in the kernel object table; the storage manager failing
+cleanly) and the date conversions (`time.c`), `CreateFileW` on a channel name fails with
+`INVALID_HANDLE_VALUE` and `ERROR_FILE_NOT_FOUND`. Main then opens `ZME0:`, `ZCO0:` and
+`ZAM0:` (zmedia_serv, zconfig_serv, zam_serv: none in the slice), takes the failures,
+and stops as before at `GetStockObject(4)` and `RegisterClassW` (stubs); it cleans up and
+ends through `TerminateProcess(0x42, 0)`. No fault. The Windows folder of the file system
+holds the firmware's 89 files (pushed once per emulator boot). Next: windows and
+messages.
+
 ## 2026-12-02, third run: kernel objects; gemstone stops at its window class
 
 With mutexes, events, semaphores, threads, message queues, the waits and the COM

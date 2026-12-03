@@ -10,8 +10,6 @@
 #include <time.h>
 #include "shim.h"
 
-enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE };
-
 struct msg { struct msg *next; uint32_t size, flags; uint8_t data[]; };
 
 struct obj {
@@ -24,6 +22,8 @@ struct obj {
     uint32_t fn, arg, tid, code;             /* thread */
     struct msg *head, *tail;                 /* queue */
     uint32_t nmsg, maxmsg, maxsize, flags, readers, writers;
+    void *data;                              /* another file's object (z_handle) */
+    void (*close)(void *);
 };
 
 #define SLOTS 4096u
@@ -74,6 +74,8 @@ static void unref(struct obj *o) {
         next = m->next;
         free(m);
     }
+    if (o->close)
+        o->close(o->data);
     free(o->name);
     free(o);
 }
@@ -131,6 +133,38 @@ uint32_t shim_CloseHandle(uint32_t h) {
     }
     pthread_mutex_unlock(&lock);
     return s != 0;
+}
+
+/* ---- objects other shim files keep (shim.h) ---- */
+
+uint32_t z_handle(int kind, void *data, void (*close)(void *)) {
+    struct obj *o = calloc(1, sizeof *o);
+    o->kind = kind;
+    o->refs = 1;
+    o->data = data;
+    o->close = close;
+    pthread_mutex_lock(&lock);
+    uint32_t h = new_handle(o, 1);
+    pthread_mutex_unlock(&lock);
+    return h;
+}
+
+struct obj *z_hold(uint32_t h, int kind) {
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, kind);
+    struct obj *o = s ? s->o : 0;
+    if (o)
+        o->refs++;
+    pthread_mutex_unlock(&lock);
+    return o;
+}
+
+void *z_data(struct obj *o) { return o->data; }
+
+void z_drop(struct obj *o) {
+    pthread_mutex_lock(&lock);
+    unref(o);
+    pthread_mutex_unlock(&lock);
 }
 
 /* ---- waits ---- */

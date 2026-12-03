@@ -25,20 +25,46 @@
 /* GetLastError codes */
 #define ERROR_SUCCESS             0u
 #define ERROR_FILE_NOT_FOUND      2u
+#define ERROR_PATH_NOT_FOUND      3u
+#define ERROR_ACCESS_DENIED       5u
 #define ERROR_INVALID_HANDLE      6u
 #define ERROR_NOT_ENOUGH_MEMORY   8u
 #define ERROR_OUTOFMEMORY         14u
+#define ERROR_NO_MORE_FILES       18u
+#define ERROR_GEN_FAILURE         31u
+#define ERROR_NOT_SUPPORTED       50u
+#define ERROR_FILE_EXISTS         80u
 #define ERROR_INVALID_PARAMETER   87u
+#define ERROR_DISK_FULL           112u
 #define ERROR_INSUFFICIENT_BUFFER 122u
+#define ERROR_INVALID_NAME        123u
 #define ERROR_MOD_NOT_FOUND       126u
+#define ERROR_NEGATIVE_SEEK       131u
+#define ERROR_DIR_NOT_EMPTY       145u
 #define ERROR_ALREADY_EXISTS      183u
+#define ERROR_FILENAME_EXCED_RANGE 206u
 #define ERROR_PIPE_NOT_CONNECTED  233u
 #define ERROR_NOT_OWNER           288u
+#define ERROR_FILE_INVALID        1006u
 #define ERROR_TIMEOUT             1460u
 
 #define WAIT_TIMEOUT 0x102u
 #define WAIT_FAILED  0xffffffffu
 #define INFINITE     0xffffffffu
+#define INVALID_HANDLE_VALUE 0xffffffffu
+
+/* kobj.c: the kinds of object behind a handle. Files, finds and mappings belong to
+ * files.c: z_handle gives a new handle to data, close(data) runs when the last handle or
+ * hold goes; z_hold finds the object behind h (0 with ERROR_INVALID_HANDLE if it isn't of
+ * that kind) and keeps it until z_drop, so a CloseHandle on another thread can't free it
+ * while it's in use. */
+enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING };
+struct obj;
+uint32_t z_handle(int kind, void *data, void (*close)(void *data));
+struct obj *z_hold(uint32_t h, int kind);
+void *z_data(struct obj *o);
+void z_drop(struct obj *o);
+uint32_t shim_CloseHandle(uint32_t h);
 
 /* kobj.c: wait for any of n kernel-object handles (WAIT_OBJECT_0 + i), or for more()
  * to return nonzero (n), up to ms milliseconds (WAIT_TIMEOUT). more() runs with the

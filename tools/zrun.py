@@ -6,7 +6,10 @@
   2. starts the headless emulator if it isn't running (tools/emu.py), after the build;
   3. pushes zrun, image.txt and image.bin to /data/local/tmp/zrun and runs it (again when
      the emulator's ARM translator sits where an image goes, as tools/ztest.py does),
-     stopping it after --timeout seconds (default 120);
+     stopping it after --timeout seconds (default 120). The firmware's file system root is
+     /data/local/tmp/zfs ($ZFS, android/shim/files.c): its Windows folder holds the firmware's
+     own files (extracted/NK/files and extracted/EXT/files), pushed once per emulator
+     boot; everything else there is emptied before each run, so each run starts alike;
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
@@ -26,6 +29,8 @@ import zlink  # noqa: E402
 ROOT = fixc.ROOT
 OUT = os.path.join(ROOT, "decomp", "link")
 DIR = "/data/local/tmp/zrun"
+FS = "/data/local/tmp/zfs"
+WINDOWS = [os.path.join(ROOT, "extracted", part, "files") for part in ("NK", "EXT")]
 FRAME = re.compile(r"^zrun: (pc|lr|at) zrun\+0x([0-9a-f]+) \[([^@\]]+)@([0-9a-f]+)\]$")
 
 
@@ -68,11 +73,26 @@ def symbolize(lines):
     return out
 
 
+def push_windows():
+    """The Windows folder on the device: the firmware's files, pushed when the count differs."""
+    files = sorted(n for d in WINDOWS for n in os.listdir(d))
+    mark = f"{len(files)} files"
+    if emu.adb("shell", f"cat {FS}/Windows/.pushed 2>/dev/null").strip() == mark:
+        return
+    emu.adb("shell", f"rm -rf {FS}/Windows && mkdir -p {FS}/Windows")
+    for d in WINDOWS:
+        emu.adb("push", d + "/.", f"{FS}/Windows/", timeout=600)
+    emu.adb("shell", f"echo '{mark}' > {FS}/Windows/.pushed")
+    print(f"zrun: pushed the Windows folder ({mark})")
+
+
 def run_device(timeout):
     emu.adb("shell", f"rm -rf {DIR} && mkdir -p {DIR}")
     for name in ("zrun", "image.txt", "image.bin"):
         emu.adb("push", os.path.join(OUT, name), f"{DIR}/{name}")
-    cmd = f"cd {DIR} && chmod 755 zrun && timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
+    push_windows()
+    emu.adb("shell", f"find {FS} -mindepth 1 -maxdepth 1 ! -name Windows -exec rm -rf {{}} +")
+    cmd = f"cd {DIR} && chmod 755 zrun && ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
     for attempt in range(10):
         text = emu.adb("shell", cmd, timeout=timeout + 60)
         if "address range taken" not in text:
@@ -84,7 +104,7 @@ def summary(lines, launches):
     stubs = [l.split()[2].split("(")[0] for l in lines if l.startswith("zrt: stub ")]
     print(f"zrun: {launches} launch(es); {len(stubs)} stubs hit, in order: {' '.join(stubs) or '-'}")
     for l in lines:
-        if l.startswith(("zrun: ", "zrt: stop")) and not l.startswith("zrun: loaded"):
+        if l.startswith(("zrun: ", "zrt: ")) and not l.startswith(("zrun: loaded", "zrt: stub ")):
             print("  " + l)
 
 
