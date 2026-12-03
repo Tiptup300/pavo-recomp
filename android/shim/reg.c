@@ -1,0 +1,366 @@
+/* The registry: a tree in memory, loaded at first use from the firmware's ROM hive,
+ * \Windows\default.fdf. Changes stay in memory for the run.
+ *
+ * default.fdf (as read from the Zune HD 4.5 image): a header {0x1d8374b2, file size},
+ * then records, each {u16 size of the rest, u16 kind}. A key (kind 1) is {u16 root,
+ * u16 name length in units with its 0, name}: the name is the whole path under the root
+ * (0 HKEY_CLASSES_ROOT, 1 HKEY_CURRENT_USER, 2 HKEY_LOCAL_MACHINE, going by what's under
+ * each). A value (kind 2) belongs to the key before it: {u16 type, u16 name length,
+ * u16 data size in bytes, name, data}; the types are REG_*, with WinCE's REG_MUI_SZ (21).
+ *
+ * Key handles are kernel-object handles (K_KEY); the four predefined roots are
+ * 0x80000000 + root. Names match without case (ASCII). A key is never freed, so a handle
+ * to a deleted key stays safe: it just finds nothing. */
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include "shim.h"
+
+#define ROOT_LO 0x80000000u
+#define ROOTS 4
+#define REG_CREATED_NEW_KEY 1u
+#define REG_OPENED_EXISTING_KEY 2u
+#define ERROR_MORE_DATA 234u
+#define ERROR_NO_MORE_ITEMS 259u
+#define ERROR_KEY_DELETED 1018u
+#define FDF_MAGIC 0x1d8374b2u
+
+struct val { struct val *next; uint16_t *name; uint32_t type, size; uint8_t *data; };
+struct key { struct key *parent, *child, *next; uint16_t *name; struct val *vals; int deleted; };
+
+static struct key roots[ROOTS];
+static pthread_mutex_t rlock = PTHREAD_MUTEX_INITIALIZER;
+static int loaded;
+
+static uint16_t *wdup(const uint16_t *s, size_t n) {
+    uint16_t *d = malloc(2 * (n + 1));
+    memcpy(d, s, 2 * n);
+    d[n] = 0;
+    return d;
+}
+
+static size_t wlen(const uint16_t *s) {
+    size_t n = 0;
+    while (s[n])
+        n++;
+    return n;
+}
+
+static uint16_t fold(uint16_t c) { return c >= 'A' && c <= 'Z' ? c | 0x20 : c; }
+
+/* name (n units, not 0-ended) against a stored name */
+static int same(const uint16_t *name, size_t n, const uint16_t *stored) {
+    for (size_t i = 0; i < n; i++)
+        if (!stored[i] || fold(name[i]) != fold(stored[i]))
+            return 0;
+    return !stored[n];
+}
+
+/* The child named name (n units), made when make is set and it isn't there. */
+static struct key *child(struct key *k, const uint16_t *name, size_t n, int make, int *made) {
+    struct key **p = &k->child;
+    for (; *p; p = &(*p)->next)
+        if (same(name, n, (*p)->name))
+            return *p;
+    if (!make)
+        return 0;
+    struct key *c = calloc(1, sizeof *c);
+    c->parent = k;
+    c->name = wdup(name, n);
+    *p = c;                                  /* at the end: the hive's order is kept */
+    if (made)
+        *made = 1;
+    return c;
+}
+
+/* Walk a backslash-separated path from k. */
+static struct key *walk(struct key *k, const uint16_t *path, int make, int *made) {
+    while (k && path && *path) {
+        while (*path == '\\')
+            path++;
+        size_t n = 0;
+        while (path[n] && path[n] != '\\')
+            n++;
+        if (n)
+            k = child(k, path, n, make, made);
+        path += n;
+    }
+    return k;
+}
+
+static struct val *find_val(struct key *k, const uint16_t *name) {
+    static const uint16_t empty[1];
+    if (!name)
+        name = empty;
+    for (struct val *v = k->vals; v; v = v->next)
+        if (same(name, wlen(name), v->name))
+            return v;
+    return 0;
+}
+
+static void set_val(struct key *k, const uint16_t *name, size_t n, uint32_t type, const void *data, uint32_t size) {
+    struct val **p = &k->vals;
+    for (; *p; p = &(*p)->next)
+        if (same(name, n, (*p)->name))
+            break;
+    struct val *v = *p;
+    if (!v) {
+        v = calloc(1, sizeof *v);
+        v->name = wdup(name, n);
+        *p = v;
+    }
+    free(v->data);
+    v->type = type;
+    v->size = size;
+    v->data = malloc(size ? size : 1);
+    memcpy(v->data, data, size);
+}
+
+/* ---- the ROM hive ---- */
+
+static void load(void) {
+    static const uint16_t path[] = {'\\', 'W', 'i', 'n', 'd', 'o', 'w', 's', '\\', 'd', 'e', 'f', 'a', 'u', 'l',
+                                    't', '.', 'f', 'd', 'f', 0};
+    char p[Z_PATH_MAX] = "";
+    struct stat st;
+    int fd = z_host_path(path, p) > 0 ? open(p, O_RDONLY | O_CLOEXEC) : -1;
+    uint8_t *d = 0;
+    if (fd >= 0 && !fstat(fd, &st) && st.st_size >= 8) {
+        d = malloc(st.st_size);
+        if (read(fd, d, st.st_size) != st.st_size) {
+            free(d);
+            d = 0;
+        }
+    }
+    if (fd >= 0)
+        close(fd);
+    uint32_t magic = 0, size = 0, keys = 0, vals = 0, i = 8;
+    if (d) {
+        memcpy(&magic, d, 4);
+        memcpy(&size, d + 4, 4);
+    }
+    if (!d || magic != FDF_MAGIC || size != st.st_size) {
+        fprintf(stderr, "zrt: registry: no ROM hive at %s (or not the format known): it starts empty\n", p);
+        free(d);
+        return;
+    }
+    struct key *k = 0;
+    while (i + 4 <= size) {
+        uint16_t h[5] = {0};
+        memcpy(h, d + i, i + 14 <= size ? 10 : 4);
+        uint32_t end = i + 4 + h[0];
+        if (end > size || (h[1] != 1 && h[1] != 2))
+            break;
+        if (h[1] == 1) {                     /* key: root, name length, name */
+            uint32_t n = h[3];
+            if (h[2] >= ROOTS || i + 8 + 2 * n > end)
+                break;
+            uint16_t *name = wdup((const uint16_t *)(d + i + 8), n);   /* aligned copy */
+            k = walk(&roots[h[2]], name, 1, 0);
+            free(name);
+            keys++;
+        } else if (k) {                      /* value: type, name length, size, name, data */
+            uint32_t n = h[3], off = i + 10 + 2 * n;
+            if (off + h[4] > end)
+                break;
+            uint16_t *name = wdup((const uint16_t *)(d + i + 10), n);
+            set_val(k, name, wlen(name), h[2], d + off, h[4]);
+            free(name);
+            vals++;
+        }
+        i = end;
+    }
+    if (i != size)
+        fprintf(stderr, "zrt: registry: the ROM hive stops making sense at byte 0x%x of 0x%x\n", i, size);
+    fprintf(stderr, "zrt: registry: %u keys and %u values from the ROM hive\n", keys, vals);
+    free(d);
+}
+
+/* ---- handles (rlock held) ---- */
+
+static struct key *key_of(uint32_t h, struct obj **o) {
+    *o = 0;
+    if (!loaded) {
+        loaded = 1;
+        load();
+    }
+    if (h >= ROOT_LO && h < ROOT_LO + ROOTS)
+        return &roots[h - ROOT_LO];
+    *o = z_hold(h, K_KEY);
+    return *o ? z_data(*o) : 0;
+}
+
+static void done(struct obj *o) {
+    if (o)
+        z_drop(o);
+}
+
+uint32_t shim_RegOpenKeyExW(uint32_t h, uint32_t sub, uint32_t options, uint32_t sam, uint32_t out) {
+    struct obj *o;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o), *s = k && !k->deleted ? walk(k, sub ? W16(sub) : 0, 0, 0) : 0;
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    if (!k)
+        return ERROR_INVALID_HANDLE;
+    if (!s || s->deleted)
+        return ERROR_FILE_NOT_FOUND;
+    U32(out)[0] = z_handle(K_KEY, s, 0);
+    return ERROR_SUCCESS;
+}
+
+uint32_t shim_RegCreateKeyExW(uint32_t h, uint32_t sub, uint32_t reserved, uint32_t cls, uint32_t options,
+                              uint32_t sam, uint32_t sa, uint32_t out, uint32_t disposition) {
+    struct obj *o;
+    int made = 0;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o), *s = k && !k->deleted ? walk(k, sub ? W16(sub) : 0, 1, &made) : 0;
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    if (!k)
+        return ERROR_INVALID_HANDLE;
+    if (!s)
+        return ERROR_KEY_DELETED;
+    U32(out)[0] = z_handle(K_KEY, s, 0);
+    if (disposition)
+        U32(disposition)[0] = made ? REG_CREATED_NEW_KEY : REG_OPENED_EXISTING_KEY;
+    return ERROR_SUCCESS;
+}
+
+uint32_t shim_RegCloseKey(uint32_t h) {
+    if (h >= ROOT_LO && h < ROOT_LO + ROOTS)
+        return ERROR_SUCCESS;
+    struct obj *o = z_hold(h, K_KEY);
+    if (!o)
+        return ERROR_INVALID_HANDLE;
+    z_drop(o);
+    shim_CloseHandle(h);
+    return ERROR_SUCCESS;
+}
+
+static void delete_tree(struct key *k) {
+    k->deleted = 1;
+    for (struct key *c = k->child; c; c = c->next)
+        delete_tree(c);
+}
+
+/* WinCE's RegDeleteKey takes the subkeys too. */
+uint32_t shim_RegDeleteKeyW(uint32_t h, uint32_t sub) {
+    struct obj *o;
+    uint32_t r = ERROR_SUCCESS;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o), *s = k ? walk(k, sub ? W16(sub) : 0, 0, 0) : 0;
+    if (!k)
+        r = ERROR_INVALID_HANDLE;
+    else if (!s || s->deleted || s == k)
+        r = s == k ? ERROR_INVALID_PARAMETER : ERROR_FILE_NOT_FOUND;
+    else {
+        struct key **p = &s->parent->child;
+        while (*p != s)
+            p = &(*p)->next;
+        *p = s->next;                        /* out of the tree; the memory stays */
+        delete_tree(s);
+    }
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    return r;
+}
+
+/* A name into a caller's buffer of *len units: *len becomes the units without the 0. */
+static uint32_t put_name(const uint16_t *name, uint32_t buf, uint32_t len) {
+    uint32_t n = wlen(name);
+    if (!len)
+        return ERROR_INVALID_PARAMETER;
+    if (!buf || U32(len)[0] <= n) {
+        U32(len)[0] = n + 1;
+        return ERROR_MORE_DATA;
+    }
+    memcpy(Z_MEM(buf), name, 2 * (n + 1));
+    U32(len)[0] = n;
+    return ERROR_SUCCESS;
+}
+
+/* Data into a caller's buffer of *size bytes; no buffer asks for the size. */
+static uint32_t put_data(const struct val *v, uint32_t type, uint32_t buf, uint32_t size) {
+    uint32_t r = ERROR_SUCCESS;
+    if (type)
+        U32(type)[0] = v->type;
+    if (buf && (!size || U32(size)[0] < v->size))
+        r = ERROR_MORE_DATA;
+    else if (buf)
+        memcpy(Z_MEM(buf), v->data, v->size);
+    if (size)
+        U32(size)[0] = v->size;
+    return r;
+}
+
+uint32_t shim_RegEnumKeyExW(uint32_t h, uint32_t index, uint32_t name, uint32_t len, uint32_t reserved, uint32_t cls,
+                            uint32_t cls_len, uint32_t written) {
+    struct obj *o;
+    uint32_t r;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o), *c = k && !k->deleted ? k->child : 0;
+    for (uint32_t i = 0; c && i < index; i++)
+        c = c->next;
+    r = !k ? ERROR_INVALID_HANDLE : !c ? ERROR_NO_MORE_ITEMS : put_name(c->name, name, len);
+    if (c && cls_len)
+        U32(cls_len)[0] = 0;
+    if (c && written)
+        memset(Z_MEM(written), 0, 8);
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    return r;
+}
+
+uint32_t shim_RegEnumValueW(uint32_t h, uint32_t index, uint32_t name, uint32_t len, uint32_t reserved, uint32_t type,
+                            uint32_t data, uint32_t size) {
+    struct obj *o;
+    uint32_t r;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o);
+    struct val *v = k && !k->deleted ? k->vals : 0;
+    for (uint32_t i = 0; v && i < index; i++)
+        v = v->next;
+    r = !k ? ERROR_INVALID_HANDLE : !v ? ERROR_NO_MORE_ITEMS : put_name(v->name, name, len);
+    if (r == ERROR_SUCCESS)
+        r = put_data(v, type, data, size);
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    return r;
+}
+
+uint32_t shim_RegQueryValueExW(uint32_t h, uint32_t name, uint32_t reserved, uint32_t type, uint32_t data,
+                               uint32_t size) {
+    struct obj *o;
+    uint32_t r;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o);
+    struct val *v = k && !k->deleted ? find_val(k, name ? W16(name) : 0) : 0;
+    r = !k ? ERROR_INVALID_HANDLE : !v ? ERROR_FILE_NOT_FOUND : put_data(v, type, data, size);
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    return r;
+}
+
+uint32_t shim_RegSetValueExW(uint32_t h, uint32_t name, uint32_t reserved, uint32_t type, uint32_t data,
+                             uint32_t size) {
+    static const uint16_t empty[1];
+    struct obj *o;
+    uint32_t r = ERROR_SUCCESS;
+    pthread_mutex_lock(&rlock);
+    struct key *k = key_of(h, &o);
+    const uint16_t *n = name ? W16(name) : empty;
+    if (!k)
+        r = ERROR_INVALID_HANDLE;
+    else if (k->deleted)
+        r = ERROR_KEY_DELETED;
+    else
+        set_val(k, n, wlen(n), type, data ? Z_MEM(data) : "", data ? size : 0);
+    pthread_mutex_unlock(&rlock);
+    done(o);
+    return r;
+}

@@ -5,6 +5,24 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-02, fifth run: windows, messages and the registry; main needs its services
+
+With `gwes.c` (window classes, windows, per-thread message queues, the 272 by 480 screen,
+stock objects) and `reg.c` (the ROM hive, `\Windows\default.fdf`), main's window class
+first came through with every field after `lpfnWndProc` four bytes late: the fixed
+header declared `typedef LRESULT (*WNDPROC)(...)` with a 64-bit pointer, so
+`RegisterClassW` read the brush as the class name and faulted (`z_wlen` at `0xf4000010`).
+fixc's pointer rule now covers function-pointer typedefs (`WNDPROC` and
+`PTHREAD_START_ROUTINE` in gemstone). With that, the class and the window
+(`L"Gemstone"`, `WS_POPUP`, 272 by 480, window proc `0x20400`) are created, and
+`FUN_000205dc` goes on: the automation hook `zuxhook.dll` isn't there (optional: two
+`LoadLibraryW` tries, `StringCchPrintfW` still a stub), then `FUN_00075204` and
+`FUN_000703cc` subscribe to zmedia_serv (`ZME0:`) and zconfig_serv (`ZCO0:`) through the
+shared IPC client (`FUN_0006fe2c`: request 0 in a 20-byte buffer, the service's HRESULT at
+offset 4, a message queue handle back). The channels have no driver, so the UI start
+fails and main cleans up (opening `ZCO0:` and `ZAM0:` again on the way out) and ends
+through `TerminateProcess(0x42, 0)`. No fault. Next: the services in-process.
+
 ## 2026-12-02, fourth run: files; the service channels fail cleanly
 
 With the file shims (`android/shim/files.c`: paths under `$ZFS`, matched without case;

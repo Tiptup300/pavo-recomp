@@ -33,7 +33,7 @@
 #define FILE_ATTRIBUTE_ARCHIVE   0x20u
 #define INVALID_FILE_ATTRIBUTES  0xffffffffu
 #define MAX_PATH 260u
-#define HOST_MAX 1024
+#define HOST_MAX Z_PATH_MAX
 
 static const char *root(void) {
     const char *r = getenv("ZFS");
@@ -156,6 +156,8 @@ static int host_path(const uint16_t *s, char *out) {
         missing = lstat(out, &st) != 0;
     }
 }
+
+int z_host_path(const uint16_t *s, char *out) { return host_path(s, out); }
 
 /* host_path for a firmware address, with its error set. */
 static int path(uint32_t name, char *out) {

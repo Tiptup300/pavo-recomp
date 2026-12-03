@@ -18,9 +18,12 @@
 #define CURRENT_PROCESS 0x42u
 
 /* Made-up handles: never memory, above the made-up import addresses (Z_SHIM_LO): heaps
- * from Z_HANDLE_LO (memory.c), kernel objects from Z_OBJ_LO (kobj.c). */
+ * from Z_HANDLE_LO (memory.c), kernel objects from Z_OBJ_LO (kobj.c), windows from
+ * Z_HWND_LO and GDI objects from Z_GDI_LO (gwes.c). */
 #define Z_HANDLE_LO 0xf1000000u
 #define Z_OBJ_LO    0xf2000000u
+#define Z_HWND_LO   0xf3000000u
+#define Z_GDI_LO    0xf4000000u
 
 /* GetLastError codes */
 #define ERROR_SUCCESS             0u
@@ -54,11 +57,11 @@
 #define INVALID_HANDLE_VALUE 0xffffffffu
 
 /* kobj.c: the kinds of object behind a handle. Files, finds and mappings belong to
- * files.c: z_handle gives a new handle to data, close(data) runs when the last handle or
+ * files.c, keys to reg.c: z_handle gives a new handle to data, close(data) runs when the last handle or
  * hold goes; z_hold finds the object behind h (0 with ERROR_INVALID_HANDLE if it isn't of
  * that kind) and keeps it until z_drop, so a CloseHandle on another thread can't free it
  * while it's in use. */
-enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING };
+enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY };
 struct obj;
 uint32_t z_handle(int kind, void *data, void (*close)(void *data));
 struct obj *z_hold(uint32_t h, int kind);
@@ -76,6 +79,14 @@ void z_wake(void);
 void z_set_error(uint32_t e);                /* SetLastError, for a shim that fails */
 uint32_t z_thread_id(void);                  /* GetCurrentThreadId */
 uint32_t z_process_id(void);                 /* GetCurrentProcessId */
+
+/* files.c: the host path for a firmware path (see there): 1; 0 when a folder on the way
+ * isn't there; -1 for a bad or too long name. */
+#define Z_PATH_MAX 1024
+int z_host_path(const uint16_t *path, char out[Z_PATH_MAX]);
+
+/* time.c */
+uint32_t shim_GetTickCount(void);
 
 /* wstr.c */
 uint32_t z_wlen(uint32_t s);                 /* wcslen of a firmware wide string */

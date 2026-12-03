@@ -164,7 +164,8 @@ Written 2026-12-02, after the first run of the whole slice on the Android emulat
 
 ## The shims (step 5, `android/shim/`)
 
-Written 2026-12-02, with the first 119 of the slice's 308.
+Written 2026-12-02. 177 of the slice's 308 imports have shims. 58 more map directly onto
+an Android API (all of them EGL and GLES) but aren't wired up yet.
 
 - **Prototypes.** `shim_<Name>` keeps the fixed header's prototype in register classes:
   pointers and 32-bit values as `uint32_t` (firmware addresses; `Z_MEM` gives the host
@@ -188,6 +189,24 @@ Written 2026-12-02, with the first 119 of the slice's 308.
 - **Stubs log their first four arguments**, which is usually enough to see what an
   unshimmed call wanted (`CreateFileW(L"ZME0:", ...)` shows up as `0x1a410`; read it with
   `python tools/peek.py 1a410`).
+- **Files** (`files.c`, 2026-12-02). Firmware paths live under `$ZFS`, which is
+  `/data/local/tmp/zfs` on the emulator. Each part of a path is matched without case
+  against what the folder holds. The Windows folder there holds the firmware's own files,
+  and `zrun.py` empties everything else before each run. File handles, finds and
+  mappings share the kernel object table through `z_handle`, `z_hold` and `z_drop`. A
+  mapping's view is the file `mmap`ed over a page-aligned block of the region heap, so a
+  write view writes through to the file. On unmap, anonymous memory goes back under the
+  block before it is freed. `CreateFileW` on a channel name (`ZME0:`) fails with
+  `INVALID_HANDLE_VALUE` until its owner is in the build. The storage manager has no
+  stores.
+- **Windows and messages** (`gwes.c`). A window is a record: its class, its window proc
+  (called through `z_call`) and its place. Windows start at `0xf3000000` and GDI stock
+  objects at `0xf4000000`. Each thread has a queue of posted messages, and
+  `MsgWaitForMultipleObjectsEx` waits through `z_wait`'s `more()`. The screen is 272 by
+  480.
+- **The registry** (`reg.c`) is loaded at first use from the firmware's ROM hive,
+  `\Windows\default.fdf`, whose record format is described at the top of `reg.c`.
+  Changes stay in memory for the run.
 
 ## Why not the other ways
 

@@ -180,6 +180,10 @@ def p32(text, types):
         code = STAR.sub(lambda m: star(m, code), code)
         if code.startswith("typedef"):   # typedef struct X X, *PX;
             code = re.sub(r",\s*(\*+)(?=\w)", lambda m: ", " + " ".join("* P32" for _ in m.group(1)) + " ", code)
+            # typedef R (*NAME)(...): a function pointer is a 4-byte slot too (WNDCLASSW's
+            # lpfnWndProc; a 64-bit one moved every field after it).
+            code, k = re.subn(r"^(typedef\b[^(]*\(\s*)\*(\s*\w+\s*\)\s*\()", r"\1* P32 \2", code)
+            n += k
         out.append(code + sep + comment)
     return "\n".join(out), n
 
