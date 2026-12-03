@@ -12,3 +12,17 @@ xuidll.dll FUN_418426dc  load order: param_1 is null and param_2 bad in the diff
 xuidll.dll CompareByName  load order: both *param_1 and *param_2 are bad in the differing trial; the original dereferences *param_2 first, the C *param_1
 xuidll.dll FUN_41850ab4  vcvt.s32.f32 of an out-of-range quotient: the C saturates to 0x7fffffff as ARM's VCVT does; Ghidra's emulator wraps it (see docs/testing.md, floats)
 gemstone.exe FUN_0003a184  load order: param_1 is bad and param_3 null in the differing trial; the original reads param_1+0x44 first, the C *param_3
+gemstone.exe FUN_00045ca8  load order: the original reads *param_2 first (param_2 = 4 in the differing trial), the C *param_1 (bad)
+gemstone.exe FUN_00056ce8  load order: the first store to *param_2 is overwritten, so clang drops it and its read of *param_2; the original reads *param_2 (null in the differing trial) first, the C faults on *param_1 (bad)
+gemstone.exe FUN_00061998  load order: clang inlined FUN_00061574, whose read of param_1+0xc (param_1 null) now comes before the original's read of param_2+0x10 (bad)
+gemstone.exe FUN_0006f64c  load order: the original reads param_1+0x210 first, the C *param_2; both are bad in the differing trial
+gemstone.exe FUN_000747b4  the original loads param_1[4] for FUN_00073f84's third argument, which the callee ignores; clang inlined it and dropped the load, so with param_1 null only the original faults there (the C goes on to fault on *param_8, bad)
+gemstone.exe FUN_0007a590  same as FUN_000747b4: param_1[4] is FUN_0007a19c's ignored third argument, a load clang dropped after inlining
+gemstone.exe FUN_00089af4  load order: clang inlined FUN_0008977c, whose read of param_1+0xa8 now comes before the original's read of param_2+4; both are bad in the differing trial
+gemstone.exe FUN_0008aa8c  load order: the original reads param_2+0x1c first (param_2 = 2), the C param_1+0x28 (bad)
+gemstone.exe FUN_0003d54c  the original loads *param_3 before comparing param_2 with the object's id; the C loads it only when they match, so with a bad param_3 and no match only the original faults
+gemstone.exe FUN_000401c8  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
+gemstone.exe FUN_00041484  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
+gemstone.exe FUN_000498d4  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
+gemstone.exe FUN_00063784  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
+gemstone.exe FUN_0001e360  xuidll's XuiRegisterResourceTransport spills r0-r3 to its home area (push {r0-r3}), so Ghidra gave it four parameters; at gemstone's later calls r2 and r3 are leftovers of the previous call (Ghidra's extraout_r2/r3), which the C sets to 0; only the recorded arguments differ

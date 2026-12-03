@@ -650,6 +650,61 @@ def add_casts(cfile, errs):
     return n
 
 
+WARN = re.compile(r"^(.*?):(\d+):(\d+):((?:\{\d+:\d+-\d+:\d+\})*):? warning: (.*)$")
+FLOAT_CONV = re.compile(r"turns floating-point number into integer: '(float|double)' to '([^']+)'")
+FLOAT_PROMO = re.compile(r"increases floating-point precision: 'float' to 'double'")
+
+
+def float_bits(cfile):
+    """Ghidra passes a float where a firmware prototype (locked to raw integers, arena.md)
+    or a slot takes an "undefined4" and prints no cast, since undefined fits any type; C
+    converts the value (gemstone's FUN_00087cb0 passed -1.8e-9 to FUN_000879cc as 0). Each
+    implicit float-to-integer conversion clang reports becomes the float's bits, and so
+    does a float passed through Z_CALL (an unprototyped call, where C would pass a double).
+    Returns (bit casts made, promotions left alone)."""
+    cmd = [tool("clang"), TARGET, SIGNED_CHAR, "-fsyntax-only", "-ferror-limit=0", "-fms-extensions",
+           "-Wno-everything", "-Wfloat-conversion", "-Wdouble-promotion",
+           "-fdiagnostics-print-source-range-info", "-fno-caret-diagnostics", "-I" + HERE,
+           "-I" + os.path.dirname(os.path.dirname(os.path.abspath(cfile))), cfile]
+    err = clang(cmd).stderr
+    with open(cfile, encoding="utf-8") as f:
+        text = f.read()
+    starts = [0]
+    for line in text.split("\n"):
+        starts.append(starts[-1] + len(line) + 1)
+    edits, skipped = [], 0
+    for line in err.splitlines():
+        m = WARN.match(line)
+        if not m or os.path.abspath(m.group(1)) != os.path.abspath(cfile):
+            continue
+        ranges = [tuple(map(int, r)) for r in re.findall(r"\{(\d+):(\d+)-(\d+):(\d+)\}", m.group(4))]
+        if not ranges:
+            continue
+        l1, c1, l2, c2 = ranges[0]   # the converted expression (then the operator, if any)
+        s, e = starts[l1 - 1] + c1 - 1, starts[l2 - 1] + c2 - 1
+        conv = FLOAT_CONV.search(m.group(5))
+        if conv:
+            bits = "uint64_t" if conv.group(1) == "double" else "uint32_t"
+            edits.append((s, e, f"({conv.group(2)})__builtin_bit_cast({bits}, (", "))"))
+        elif FLOAT_PROMO.search(m.group(5)):
+            stmt = text[text.rfind(";", 0, s) + 1:s]
+            if "Z_CALL(" in stmt and text[:s].rstrip()[-1:] in "(,":
+                edits.append((s, e, "__builtin_bit_cast(uint32_t, (", "))"))
+            else:
+                skipped += 1
+    n, last = 0, len(text) + 1
+    for s, e, pre, post in sorted(set(edits), reverse=True):
+        if e > last:   # overlaps an edit already made: next pass
+            continue
+        text = text[:s] + pre + text[s:e] + post + text[e:]
+        last = s
+        n += 1
+    if n:
+        with open(cfile, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text)
+    return n, skipped
+
+
 def kind_of(path, msg):
     for k, rx in KINDS:
         if rx.search(msg):
@@ -660,7 +715,7 @@ def kind_of(path, msg):
 def check(cfile, samples):
     # Piece by piece: clang -fsyntax-only on gemstone's whole file took over 6 GB.
     parts = pieces(cfile)
-    casts, errs = 0, []
+    casts, errs, fbits, fleft = 0, [], 0, 0
     for p in parts:
         for _ in range(6):
             perr = diagnose(p)
@@ -668,8 +723,18 @@ def check(cfile, samples):
             casts += n
             if not n:
                 break
+        made = 0
+        for _ in range(4):
+            n, fleft_p = float_bits(p)
+            made += n
+            if not n:
+                break
+        fbits += made
+        fleft += fleft_p
+        perr = diagnose(p) if made else perr
         errs += perr
     join(cfile, parts)
+    print(f"  floats passed as bits {fbits}" + (f" (float-to-double promotions left {fleft})" if fleft else ""))
     errs = list(dict.fromkeys((os.path.abspath(path), ln, col, tuple(r), msg) for path, ln, col, r, msg in errs))
     by_kind = collections.defaultdict(list)
     for path, ln, col, ranges, msg in errs:
@@ -709,12 +774,12 @@ def hazards(cfile, parts):
     with open(cfile, encoding="utf-8") as f:
         text = f.read()
     funcs = re.split(r"\n// [0-9a-f]{8} ", text)
-    parts = []
+    found = []
     for name, pat in HAZARDS:
         n = sum(1 for body in funcs
                 if any(pat.search(ln) and not DECL.match(ln) for ln in body.split("\n")))
         if n:
-            parts.append(f"{name} {n}")
+            found.append(f"{name} {n}")
     # A non-void function that falls off its end: Ghidra lost the return value, as with
     # a result set by conditional instructions (moveq r0, #0; ldrne r0, [sp]) in xmllite.
     n = 0
@@ -724,8 +789,8 @@ def hazards(cfile, parts):
         err = clang(cmd).stderr
         n += len(re.findall(r"warning: non-void function does not return a value", err))
     if n:
-        parts.append(f"return value lost {n}")
-    print("  silent hazards (functions): " + (", ".join(parts) if parts else "none"))
+        found.append(f"return value lost {n}")
+    print("  silent hazards (functions): " + (", ".join(found) if found else "none"))
 
 
 AS = "ptr addrspace(271) "

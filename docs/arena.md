@@ -69,6 +69,9 @@ errors are the easy ones, because the compiler finds every site.
   The decompiler then writes a CAST wherever a float is used, and `fixc` turns those
   into `__builtin_bit_cast` (`ZuneExportC` marks them; `docs/findings.md`). Imports keep
   their float types, because they call the shim's native functions directly.
+  Where Ghidra still hands a float to an `undefined4` (a locked parameter, a slot) it
+  prints no cast, so `fixc` turns each implicit float-to-integer conversion clang
+  reports into a bit cast (`float_bits`, 2026-12-02).
 - **The C is compiled with the Zune compiler's rules where C leaves a choice**, each found
   by testing against the original (`docs/testing.md`, 2026-12-01):
   - `char` is signed (`-fsigned-char`). MSVC made it signed and the ARM code loads it

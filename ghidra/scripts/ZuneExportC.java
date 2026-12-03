@@ -16,6 +16,7 @@ import ghidra.app.decompiler.ClangFuncNameToken;
 import ghidra.app.decompiler.ClangLabelToken;
 import ghidra.app.decompiler.ClangLine;
 import ghidra.app.decompiler.ClangNode;
+import ghidra.app.decompiler.ClangOpToken;
 import ghidra.app.decompiler.ClangToken;
 import ghidra.app.decompiler.ClangTypeToken;
 import ghidra.app.decompiler.ClangVariableToken;
@@ -402,6 +403,8 @@ public class ZuneExportC extends GhidraScript {
             floatReads.put(t, "(__bits " + (vn.getSize() == 8 ? "double" : "float") + ")");
             floatReadCasts++;
         }
+        Map<ClangToken, List<String[]>> wrapOpen = new HashMap<>(), wrapClose = new HashMap<>();
+        signCasts(toks, wrapOpen, wrapClose);
         // PrettyPrinter's text, with the marks and exact float constants
         IllegalCharCppTransformer tr = new IllegalCharCppTransformer();
         StringBuilder b = new StringBuilder();
@@ -420,8 +423,10 @@ public class ZuneExportC extends GhidraScript {
                         && !(pt instanceof ghidra.program.model.pcode.PartialUnion)
                         ? pt.getDisplayName() : "undefined" + m.group(2);
                     String x = tr.simplify(t.getText());
+                    b.append(wraps(wrapOpen, t, true));
                     b.append(m.group(2).equals("3") ? "ZPIECE3(" + x + ", " + m.group(1) + ")"
                         : "ZPIECE(" + type + ", " + x + ", " + m.group(1) + ")");
+                    b.append(wraps(wrapClose, lt.get(end), false));
                     i = end;
                     pieces++;
                     continue;
@@ -436,12 +441,234 @@ public class ZuneExportC extends GhidraScript {
                         && top.getOutput() != null && top.getOutput().getSize() == 8) {
                     text += "_8";   // VCVT.F64: a double's bits (ghidra.h)
                 }
+                b.append(wraps(wrapOpen, t, true));
                 if (floatReads.containsKey(t)) b.append(floatReads.get(t));
                 b.append(t instanceof ClangVariableToken ? stringAddress(t, floatConstant(t, text)) : text);
+                b.append(wraps(wrapClose, t, false));
             }
             b.append(StringUtilities.LINE_SEPARATOR);
         }
         return b.toString();
+    }
+
+    // ---- signedness ---------------------------------------------------------------------
+    // C picks a signed or an unsigned division, remainder, right shift or comparison from
+    // its operands' types. Ghidra picks the op from the p-code and prints a cast only where
+    // it sees an operand typed the other way, never for an "undefined" one (it fits either),
+    // and it types an expression by the op rather than by C's rules. ghidra.h makes
+    // undefined4 uint32_t, so gemstone's FUN_00024688 divided "param_1[1] - (int)piVar8", a
+    // negative difference, unsigned. An operand that isn't plainly of the op's signedness is
+    // printed with a cast to it ("(int32_t)(param_1[1] - (int)piVar8) / 0x21c").
+    private int signCasts, signUnsure;
+    private static final Set<Integer> SIGNED_OPS = Set.of(PcodeOp.INT_SDIV, PcodeOp.INT_SREM,
+        PcodeOp.INT_SRIGHT, PcodeOp.INT_SLESS, PcodeOp.INT_SLESSEQUAL);
+    private static final Set<Integer> UNSIGNED_OPS = Set.of(PcodeOp.INT_DIV, PcodeOp.INT_REM,
+        PcodeOp.INT_RIGHT, PcodeOp.INT_LESS, PcodeOp.INT_LESSEQUAL);
+    private static final Set<String> SIGN_TEXT = Set.of("/", "%", ">>", "<", "<=", ">", ">=");
+    private static final Set<String> ARITH_TEXT = Set.of("+", "-", "*", "(", ")");
+
+    /** The ops printed inside vn's expression: its defining op and on down, until a
+     *  varnode printed as a variable. */
+    private static void implied(Varnode vn, Set<PcodeOp> ops, int depth) {
+        PcodeOp d = vn.getDef();
+        if (d == null || depth > 40 || (vn.getHigh() != null && vn.getHigh().getSymbol() != null)) return;
+        if (ops.add(d)) for (Varnode in : d.getInputs()) implied(in, ops, depth + 1);
+    }
+
+    private static boolean isPointer(Varnode vn) {
+        DataType dt = vn.getHigh() != null ? vn.getHigh().getDataType() : null;
+        while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
+        return dt instanceof Pointer;
+    }
+
+    private static boolean isInput(PcodeOp op, Varnode vn) {
+        for (Varnode in : op.getInputs()) if (in.equals(vn)) return true;
+        return false;
+    }
+
+    /** The token range of the operand printed on one side (dir -1 left, +1 right) of the
+     *  operator token at k, or null when it isn't clear. The operand's tokens belong to
+     *  ops (the inputs' expressions), are op's own input variables or the casts Ghidra
+     *  added to them, or are parentheses; it ends where a token belongs elsewhere or a
+     *  parenthesis closes around it. */
+    private static String lastStop = "", lastTok = "";
+
+    private static int[] operand(List<ClangToken> toks, int k, int dir, PcodeOp op, Set<PcodeOp> ops) {
+        int depth = 0, near = -1, far = -1;
+        lastTok = "";
+        for (int i = k + dir; i >= 0 && i < toks.size(); i += dir) {
+            ClangToken t = toks.get(i);
+            String s = t.getText().trim();
+            if (s.isEmpty()) continue;   // spaces, breaks
+            PcodeOp o = t.getPcodeOp();
+            // parentheses and brackets group; inside a group of the operand everything
+            // without an op of its own (commas, brackets) is the operand's
+            boolean open = s.equals("(") || s.equals("["), paren = open || s.equals(")") || s.equals("]");
+            boolean mine = o == null ? paren || depth > 0 || t instanceof ClangTypeToken || s.equals("*")
+                // op's own tokens: an input variable with its fields ("local_18.s.LowPart") and
+                // casts, but not the operator, an assignment or the result variable
+                : ops.contains(o) || (o == op && (t instanceof ClangOpToken ? s.equals(".") || s.equals("->")
+                    : !(t instanceof ClangVariableToken && op.getOutput() != null
+                        && op.getOutput().equals(((ClangVariableToken) t).getVarnode()))));
+            if (!mine) {
+                lastTok = t.getClass().getSimpleName() + ":'" + t.getText() + "' op=" + (o == null ? "null"
+                    : o.getMnemonic() + "@" + o.getSeqnum() + " in=" + ops.contains(o) + " P=" + (o == op));
+                break;
+            }
+            if (paren) {
+                depth += (open ? 1 : -1) * dir;
+                if (depth < 0) { depth = 0; break; }
+            }
+            if (near < 0) near = i;
+            far = i;
+        }
+        lastStop = lastTok + " depth=" + depth + " near=" + near + " far=" + far + " k=" + k;
+        if (depth != 0 || near < 0) return null;
+        return dir < 0 ? new int[] {far, near} : new int[] {near, far};
+    }
+
+    /** 1 signed, 0 unsigned (ghidra.h's undefined types are unsigned; pointers compare
+     *  unsigned), -1 neither or unclear (char's signedness differs between Ghidra and the
+     *  build, enums are unsigned in clang without negative values). */
+    private static int signedness(DataType dt) {
+        while (dt instanceof TypeDef) dt = ((TypeDef) dt).getBaseDataType();
+        if (dt instanceof ghidra.program.model.data.CharDataType
+                || dt instanceof ghidra.program.model.data.WideCharDataType
+                || dt instanceof ghidra.program.model.data.WideChar16DataType
+                || dt instanceof ghidra.program.model.data.WideChar32DataType) return -1;
+        if (dt instanceof ghidra.program.model.data.AbstractIntegerDataType)
+            return ((ghidra.program.model.data.AbstractIntegerDataType) dt).isSigned() ? 1 : 0;
+        if (dt instanceof ghidra.program.model.data.Undefined || dt instanceof DefaultDataType
+                || dt instanceof Pointer) return 0;
+        return -1;
+    }
+
+    /** A constant's printed magnitude, or -1 if it isn't a plain number. */
+    private static long magnitude(String s) {
+        s = s.startsWith("-") ? s.substring(1) : s;
+        try {
+            return s.startsWith("0x") ? Long.parseUnsignedLong(s.substring(2), 16) : Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** Whether C already gives the operand in toks[r] the op's signedness: one variable of
+     *  that signedness or a constant; for a signed op also arithmetic on signed variables
+     *  and small constants only. */
+    private static final Pattern CAST_OF = Pattern.compile("\\(\\w+\\)\\w+(?:\\[\\w+\\]|->\\w+|\\.\\w+)*");
+    private static final Pattern LOAD_OF = Pattern.compile("\\*\\(\\w+\\*\\)(\\w+|\\(.*\\))");
+
+    private static boolean plain(List<ClangToken> toks, int[] r, boolean signed, int size) {
+        // "(int)uVar1" or "*(int *)(param_1 + 0x3c)": the cast's or the load's type
+        StringBuilder text = new StringBuilder();
+        DataType first = null;
+        for (int i = r[0]; i <= r[1]; i++) {
+            ClangToken t = toks.get(i);
+            text.append(t.getText().replaceAll("\\s+", ""));
+            if (first == null && t instanceof ClangTypeToken) first = ((ClangTypeToken) t).getDataType();
+        }
+        String s0 = text.toString();
+        if (first != null && (CAST_OF.matcher(s0).matches()
+                || (LOAD_OF.matcher(s0).matches() && wholeGroup(s0.substring(s0.indexOf(')') + 1))))) {
+            return signedness(first) == (signed ? 1 : 0) && first.getLength() <= size;
+        }
+        int n = 0;
+        boolean arith = true;
+        long limit = size >= 8 ? Long.MAX_VALUE : 0x7fffffffL;
+        for (int i = r[0]; i <= r[1]; i++) {
+            ClangToken t = toks.get(i);
+            String s = t.getText().trim();
+            if (s.isEmpty()) continue;
+            n++;
+            if (t instanceof ClangVariableToken) {
+                Varnode vn = ((ClangVariableToken) t).getVarnode();
+                if (vn != null && vn.isConstant()) {
+                    long m = magnitude(s);
+                    if (m < 0 || (signed && m > limit)) arith = false;
+                    continue;
+                }
+                DataType dt = vn != null && vn.getHigh() != null ? vn.getHigh().getDataType() : null;
+                int sg = dt == null ? -1 : signedness(dt);
+                if (sg != (signed ? 1 : 0) || (signed && dt.getLength() > size)) arith = false;
+            } else if (!(t instanceof ClangOpToken || t instanceof ghidra.app.decompiler.ClangSyntaxToken)
+                    || !ARITH_TEXT.contains(s)) {
+                arith = false;
+            }
+        }
+        return arith && (signed || n == 1);
+    }
+
+    /** a single name, or one parenthesized group from the first character to the last */
+    private static boolean wholeGroup(String s) {
+        if (!s.startsWith("(")) return s.matches("\\w+");
+        int depth = 0;
+        for (int i = 0; i < s.length(); i++) {
+            depth += s.charAt(i) == '(' ? 1 : s.charAt(i) == ')' ? -1 : 0;
+            if (depth == 0 && i < s.length() - 1) return false;
+        }
+        return depth == 0;
+    }
+
+    private static String intType(boolean signed, int size) {
+        String b = size >= 8 ? "64" : size >= 4 ? "32" : size >= 2 ? "16" : "8";
+        return "(" + (signed ? "" : "u") + "int" + b + "_t)(";
+    }
+
+    private void signCasts(List<ClangToken> toks, Map<ClangToken, List<String[]>> open,
+            Map<ClangToken, List<String[]>> close) {
+        for (int k = 0; k < toks.size(); k++) {
+            ClangToken t = toks.get(k);
+            PcodeOp op = t.getPcodeOp();
+            if (!(t instanceof ClangOpToken) || op == null || !SIGN_TEXT.contains(t.getText().trim())) continue;
+            int oc = op.getOpcode();
+            boolean signed = SIGNED_OPS.contains(oc);
+            if (!signed && !UNSIGNED_OPS.contains(oc)) continue;
+            int size = op.getInput(0).getSize();
+            boolean shift = oc == PcodeOp.INT_SRIGHT || oc == PcodeOp.INT_RIGHT;
+            // a pointer compares unsigned already, and C wouldn't take an integer on the
+            // other side of a comparison with one
+            if (!signed && (isPointer(op.getInput(0)) || isPointer(op.getInput(1)))) continue;
+            Set<PcodeOp> ops = new HashSet<>();
+            implied(op.getInput(0), ops, 0);
+            if (!shift) implied(op.getInput(1), ops, 0);
+            for (int dir : shift ? new int[] {-1} : new int[] {-1, 1}) {
+                int[] r = operand(toks, k, dir, op, ops);
+                if (r == null) {
+                    signUnsure++;
+                    List<String> side = new ArrayList<>();
+                    for (int i = k, n = 0; i >= 0 && i < toks.size() && n < 20; i += dir) {
+                        ClangToken c = toks.get(i);
+                        if (c.getText().trim().isEmpty()) continue;
+                        n++;
+                        PcodeOp o = c.getPcodeOp();
+                        String tag = o == null ? "" : o == op ? "=" : ops.contains(o) ? "+" : "!" + o.getMnemonic();
+                        side.add((i == k ? "[" : "") + c.getText().trim() + tag + (i == k ? "]" : ""));
+                    }
+                    if (dir < 0) java.util.Collections.reverse(side);
+                    String ctx = " " + String.join(" ", side);
+                    println("ZuneSign: unsure " + dir + " at " + op.getSeqnum().getTarget() + " " + lastStop + ":" + ctx);
+                    continue;
+                }
+                if (plain(toks, r, signed, size)) continue;
+                int len = r[1] - r[0];
+                open.computeIfAbsent(toks.get(r[0]), x -> new ArrayList<>())
+                    .add(new String[] {String.valueOf(len), intType(signed, size)});
+                close.computeIfAbsent(toks.get(r[1]), x -> new ArrayList<>())
+                    .add(new String[] {String.valueOf(len), ")"});
+                signCasts++;
+            }
+        }
+    }
+
+    /** The casts opening (outermost first) or closing (innermost first) at token t. */
+    private static String wraps(Map<ClangToken, List<String[]>> m, ClangToken t, boolean opening) {
+        List<String[]> l = m.get(t);
+        if (l == null) return "";
+        l.sort((a, b) -> Integer.compare(Integer.parseInt(b[0]), Integer.parseInt(a[0])) * (opening ? 1 : -1));
+        StringBuilder s = new StringBuilder();
+        for (String[] x : l) s.append(x[1]);
+        return s.toString();
     }
 
     // A piece of a variable, "x._4_4_" (offset 4, 4 bytes): the index of the "_4_4_" token
@@ -594,11 +821,16 @@ public class ZuneExportC extends GhidraScript {
         // current function's namespace, which would flatten to partial A__B names).
         DecompileOptions opts = new DecompileOptions();
         opts.setNamespaceStrategy(DecompileOptions.NamespaceStrategy.All);
+        // Keep NaN cases in float comparisons. ARM's LT after VCMP is true for an unordered
+        // pair, and Ghidra's default ("ignore with comparisons") prints it "a < b", which is
+        // false for a NaN: gemstone's FUN_0001e290 clamped a NaN frame time to 30 in the C.
+        opts.setNanIgnore(DecompileOptions.NanIgnoreEnum.None);
         ifc.setOptions(opts);
         ifc.openProgram(currentProgram);
         DecompInterface ifcNoPred = new DecompInterface();
         DecompileOptions optsNoPred = new DecompileOptions();
         optsNoPred.setNamespaceStrategy(DecompileOptions.NamespaceStrategy.All);
+        optsNoPred.setNanIgnore(DecompileOptions.NanIgnoreEnum.None);
         optsNoPred.setPredicate(false);
         ifcNoPred.setOptions(optsNoPred);
         ifcNoPred.openProgram(currentProgram);
@@ -661,7 +893,7 @@ public class ZuneExportC extends GhidraScript {
         }
         println("ZuneExportC: " + module + " functions ok=" + ok + " failed=" + failed
             + " bitcasts=" + bitCasts + " unmatched=" + bitCastsMissed + " floatreads=" + floatReadCasts
-            + " floats=" + floatConstants
+            + " floats=" + floatConstants + " signcasts=" + signCasts + " signunsure=" + signUnsure
             + " pieces=" + pieces + " strings=" + stringAddresses + " unpredicated=" + unpredicated);
     }
 }

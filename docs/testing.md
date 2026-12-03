@@ -61,7 +61,10 @@ Defined twice, in `ZuneEmuTrials.java` and `zt_harness.c`. Keep the two in step.
   into the window, or noise with the top bit set (which faults if used as a pointer). So a
   function can follow pointers a few levels deep before something ends it.
 - **The stack reads as zero and isn't compared**, because the C lays out its frames
-  differently. Import arguments that point into the stack are compared as `<stack>`.
+  differently. Import arguments that point into the stack are compared as `<stack>`, and
+  so is a written word that holds a stack address on both sides (gemstone's Main stores
+  a local's address in the object it allocates; a byte a side didn't record keeps the
+  window's initial value).
 - **Imports trap to stand-ins.** The memory and string functions, the division helpers,
   `Interlocked*` and the allocators really work, the same way on both sides. Every other
   import is logged with its arguments and returns 0. The log is part of the result, so a

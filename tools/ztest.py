@@ -246,7 +246,9 @@ def _tiny_floats(o, n, mseed):
             v = 0
             for i in range(4):
                 b = side["writes"].get(w + i)
-                v |= (int(b, 16) if b is not None else (init >> (8 * i)) & 0xff) << (8 * i)
+                if b == "st":
+                    return False
+                v |=(int(b, 16) if b is not None else (init >> (8 * i)) & 0xff) << (8 * i)
             vals.append(v)
         if any(v & 0x7f800000 for v in vals):
             return False
@@ -262,6 +264,31 @@ def mseeds(test):
             if len(p) > 2:
                 out[(p[0], int(p[1]))] = int(p[2], 16)
     return out
+
+
+def mask_stack_words(o, n, mseed):
+    """A word that holds an address in the trials' stack on both sides (a pointer to a
+    local, such as gemstone's Main storing one in the object it allocated) reads as "st"
+    bytes: the two sides' frames are laid out differently by design, as for import
+    arguments (STACK_ARG). A byte a side didn't record kept the window's initial value."""
+    if isinstance(o["writes"], tuple) or isinstance(n["writes"], tuple):
+        return
+    for w in {a & ~3 for a in set(o["writes"]) | set(n["writes"])}:
+        init = hash_word(w, mseed) if 0x20000000 <= w < 0x38000000 else None
+        vals = []
+        for side in (o, n):
+            v = 0
+            for i in range(4):
+                b = side["writes"].get(w + i)
+                if b is None and init is None:
+                    break
+                v |= (int(b, 16) if b is not None else (init >> (8 * i)) & 0xff) << (8 * i)
+            else:
+                vals.append(v)
+        if len(vals) == 2 and all(0x1e000000 <= v < 0x1f000000 for v in vals):
+            for side in (o, n):
+                for i in range(4):
+                    side["writes"][w + i] = "st"
 
 
 BIG = 1 << 20   # a trial writing more bytes than this is compared by a digest
@@ -360,6 +387,7 @@ def compare(module):
             # address is unknown. Most likely the same fault; not evidence either way.
             verdict["inconclusive (the original faulted; the C's fault wasn't passed on)"] += 1
             continue
+        mask_stack_words(o, n, seeds.get(key, 0))
         why = []
         if o["end"] != n["end"]:
             why.append(f"end {o['end']} vs {n['end']}")

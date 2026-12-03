@@ -3,6 +3,52 @@
 Measured or read facts that later steps depend on, newest first. Each says how it was
 found. "Not checked" means just that.
 
+## 2026-12-02: gemstone's last differences (signedness, NaN, load order)
+
+Read from `decomp/gemstone.exe/test/diff.txt` after the piece build.
+
+- **Ghidra never casts an "undefined" operand of a signed op.** In FUN_00024688 the loop
+  count is `(param_1[1] - (int)piVar8) / 0x21c` with `param_1` an `undefined4 *`.
+  Ghidra's p-code divides signed (INT_SDIV), but in C the difference is `uint32_t`
+  (ghidra.h's `undefined4`), so a negative difference became a huge unsigned count and
+  the C looped where the original returned. Ghidra decides casts by its own type of each
+  operand and treats undefined as fitting either signedness. `ZuneExportC` now prints
+  each operand of a signed or unsigned division, remainder, right shift or comparison
+  that isn't plainly of the op's signedness with a cast to it, such as `(int32_t)(...)`.
+  It finds the operand's tokens by their p-code ops. Plain operands get no cast: one
+  variable of the right type, a constant, `(int)x`, `*(int *)(...)`, and for a signed op
+  arithmetic on signed variables. Casts: zd3d 18, xmllite 385, xuidll 371, gemstone
+  529. An operand whose boundary isn't clear gets no cast and a `ZuneSign: unsure` line
+  in the Ghidra log (none are left: brackets and a variable's own field tokens were
+  the two causes).
+- **Ghidra drops the NaN case of a float comparison by default.** ARM's LT after VCMP is
+  true for an unordered pair, but Ghidra printed `fVar1 < 30.0f` (false for a NaN). In the
+  trial, FUN_0001e290 clamped a NaN frame time to 30 where the original kept the NaN.
+  FUN_00087cb0 is the same case. `ZuneExportC` sets the decompiler's NaN option to
+  "ignore none", so the NaN tests are printed (`NAN(x)` in ghidra.h).
+- **Ghidra passes a float into an "undefined4" with no cast, too.** FUN_00087cb0 calls
+  `FUN_000879cc(param_1, param_2, fVar2)`, whose third parameter `ZuneFixProtos` locked as
+  a raw `undefined4`. C converted -1.8e-9 by value to 0, where the Zune passed the bits.
+  Clang finds every such spot (`-Wfloat-conversion`): 55 in xuidll (stores of a float
+  into an `undefined4` slot, float arguments to zd3d's `D3DXMatrixTranslation`), 15 in
+  gemstone, none in zd3d or xmllite. fixc's `float_bits` turns each into
+  `(T)__builtin_bit_cast(uint32_t, (x))`. It does the same for a float passed through
+  `Z_CALL` (an unprototyped call, where C would pass a double): 2 in xuidll. An implicit
+  float-to-integer conversion can only come from such a type mismatch, because Ghidra
+  prints a real conversion (FLOAT2INT, TRUNC) as an explicit cast.
+- **The rest is load order, or loads clang leaves out.** Eight functions read through
+  two bad pointers in a different order: with inlining, an inlined callee's reads can
+  come first. Five list-provider callbacks (FUN_0003d54c and others) load `*param_3`
+  before comparing `param_2` with the object's id; the C loads it only after a match. Two
+  (FUN_000747b4, FUN_0007a590) load `param_1[4]` for an argument the inlined callee
+  ignores. All are in `tests/explained.txt`.
+- **A written stack address isn't a difference.** Main stores a local's address in the
+  object it allocates. ztest now compares such words as `<stack>`
+  (`docs/testing.md`).
+- Three functions still differ because they pass a 0x27c-byte struct by value
+  (FUN_00041d58, FUN_00041ea4 and FUN_000473c4, a sort's median-of-three): the by-value
+  struct work.
+
 ## 2026-12-01: void results read by callers, and structs passed by value
 
 - **A result read through `extraout_r0` didn't count as used.** Rule 2 of
