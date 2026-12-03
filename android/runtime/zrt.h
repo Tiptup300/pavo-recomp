@@ -25,6 +25,10 @@ struct z_mod {
 
 extern const struct z_mod *const z_mods[];   /* generated (decomp/link/zmods.c), 0-ended */
 
+/* Every module's PE exports by name (generated with z_mods, ended by a 0 module). */
+struct z_export { const char *module, *name; uint32_t a; };
+extern const struct z_export z_exports[];
+
 z_fn *z_call(uint32_t address);
 const struct z_mod *z_module(uint32_t address);
 _Noreturn void halt_baddata(void);

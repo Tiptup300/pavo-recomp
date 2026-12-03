@@ -1,0 +1,216 @@
+/* The device manager and services.exe, in-process (PLAN.md step 5).
+ *
+ * On the Zune, services.exe starts the services under HKLM\Services at boot, in the order
+ * of their Order values: it loads Dll and calls XXX_Init(Context), XXX being the Prefix
+ * value; a service whose Init returns 0 is unloaded. CreateFileW("XXXn:"), n being the
+ * Index value, then calls XXX_Open(what Init returned, access, share mode) and hands out a
+ * handle to what that returns; DeviceIoControl on the handle calls XXX_IOControl(open
+ * context, code, in, in size, out, out size, &returned) and returns its result, with the
+ * last error the service set; CloseHandle calls XXX_Close(open context). Caller and
+ * service share one process here, so buffers pass as they are.
+ *
+ * The services are the ones whose DLL is in the build (z_exports); a channel of any other
+ * stays "no driver" (files.c). zconfig_serv exports ZCO_Open and ZCO_Close at one address
+ * (both return 1). */
+#include <dirent.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <strings.h>
+#include "shim.h"
+
+#define MAX_SERVICES 32
+#define NO_ORDER 0xffffffffu
+#define ERROR_OPEN_FAILED 110u
+
+struct service {
+    char key[64], prefix[8], dll[64];
+    uint32_t index, order, context;
+    uint32_t init, open, ioctl, close;       /* export addresses (0: not exported) */
+    uint32_t hinit;                          /* what XXX_Init returned (0: not running) */
+    int failed_told;
+};
+
+static struct service services[MAX_SERVICES];
+static int nservices;
+
+struct device { struct service *s; uint32_t ctx; };
+
+static uint32_t export(const struct service *s, const char *fn) {
+    char name[32];
+    snprintf(name, sizeof name, "%s_%s", s->prefix, fn);
+    for (const struct z_export *e = z_exports; e->module; e++)
+        if (!strcasecmp(e->module, s->dll) && !strcmp(e->name, name))
+            return e->a;
+    return 0;
+}
+
+static int by_order(const void *a, const void *b) {
+    const struct service *x = a, *y = b;
+    return x->order < y->order ? -1 : x->order > y->order;
+}
+
+void z_start_services(void) {
+    char key[64], path[96], missing[512] = "";
+    for (unsigned i = 0; nservices < MAX_SERVICES && z_reg_subkey("Services", i, key, sizeof key); i++) {
+        struct service *s = &services[nservices];
+        memset(s, 0, sizeof *s);
+        snprintf(s->key, sizeof s->key, "%s", key);
+        snprintf(path, sizeof path, "Services\\%s", key);
+        if (!z_reg_string(path, "Prefix", s->prefix, sizeof s->prefix) || strlen(s->prefix) != 3
+            || !z_reg_string(path, "Dll", s->dll, sizeof s->dll))
+            continue;                        /* not a service with a channel */
+        if (!z_reg_dword(path, "Order", &s->order))
+            s->order = NO_ORDER;
+        z_reg_dword(path, "Index", &s->index);
+        z_reg_dword(path, "Context", &s->context);
+        s->init = export(s, "Init");
+        s->open = export(s, "Open");
+        s->ioctl = export(s, "IOControl");
+        s->close = export(s, "Close");
+        nservices++;
+    }
+    qsort(services, nservices, sizeof services[0], by_order);
+    for (int i = 0; i < nservices; i++) {
+        struct service *s = &services[i];
+        if (!s->init) {
+            size_t n = strlen(missing);
+            snprintf(missing + n, sizeof missing - n, "%s%s (%s)", n ? ", " : "", s->prefix, s->dll);
+            continue;
+        }
+        fprintf(stderr, "zrt: services: %s_Init(%u) in %s\n", s->prefix, s->context, s->dll);
+        s->hinit = z_call(s->init)(s->context, 0u);
+        fprintf(stderr, "zrt: services: %s_Init returned 0x%x%s\n", s->prefix, s->hinit,
+                s->hinit ? "" : ": not running (services.exe would unload it)");
+    }
+    if (*missing)
+        fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
+}
+
+static void device_close(void *p) {
+    struct device *d = p;
+    if (d->s->close)
+        z_call(d->s->close)(d->ctx);
+    free(d);
+}
+
+uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
+    struct service *s = 0;
+    for (int i = 0; i < nservices && !s; i++) {
+        struct service *t = &services[i];
+        int same = t->init && name[3] == '0' + t->index % 10;
+        for (int j = 0; same && j < 3; j++)
+            same = (name[j] | 0x20) == (t->prefix[j] | 0x20);
+        if (same)
+            s = t;
+    }
+    if (!s)
+        return 0;
+    if (!s->hinit) {
+        if (!s->failed_told++)
+            fprintf(stderr, "zrt: CreateFileW(\"%s%u:\"): the service didn't start (its Init returned 0)\n", s->prefix,
+                    s->index);
+        z_set_error(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
+    uint32_t ctx = s->open ? z_call(s->open)(s->hinit, access, share) : s->hinit;
+    if (!ctx) {
+        z_set_error(ERROR_OPEN_FAILED);
+        return INVALID_HANDLE_VALUE;
+    }
+    struct device *d = malloc(sizeof *d);
+    d->s = s;
+    d->ctx = ctx;
+    return z_handle(K_DEVICE, d, device_close);
+}
+
+uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
+                              uint32_t nret, uint32_t overlapped) {
+    struct obj *o = z_hold(h, K_DEVICE);
+    if (!o) {
+        if ((o = z_hold(h, K_FILE))) {       /* a file: no driver behind it */
+            z_drop(o);
+            z_set_error(ERROR_NOT_SUPPORTED);
+        }
+        if (nret)
+            U32(nret)[0] = 0;
+        return 0;
+    }
+    struct device *d = z_data(o);
+    uint32_t r = 0;
+    if (d->s->ioctl)
+        r = z_call(d->s->ioctl)(d->ctx, code, in, nin, out, nout, nret);
+    else
+        z_set_error(ERROR_NOT_SUPPORTED);
+    z_drop(o);
+    return r;
+}
+
+/* ---- the service's side: its caller's buffers and process ---- */
+
+/* WinCE 6 copies or maps a caller's buffer into the service's process; one process here,
+ * so the caller's pointer is the service's. HRESULTs. */
+#define E_INVALIDARG 0x80070057u
+
+uint32_t shim_CeOpenCallerBuffer(uint32_t dest, uint32_t src, uint32_t size, uint32_t descriptor, uint32_t duplicate) {
+    if (!dest)
+        return E_INVALIDARG;
+    U32(dest)[0] = src;
+    return 0;
+}
+
+uint32_t shim_CeCloseCallerBuffer(uint32_t dest, uint32_t src, uint32_t size, uint32_t descriptor) { return 0; }
+
+uint32_t shim_CeAllocAsynchronousBuffer(uint32_t dest, uint32_t src, uint32_t size, uint32_t descriptor) {
+    if (!dest)
+        return E_INVALIDARG;
+    U32(dest)[0] = src;
+    return 0;
+}
+
+uint32_t shim_CeFreeAsynchronousBuffer(uint32_t dest, uint32_t src, uint32_t size, uint32_t descriptor) { return 0; }
+
+uint32_t shim_GetCallerProcess(void) { return CURRENT_PROCESS; }
+uint32_t shim_GetCallerVMProcessId(void) { return z_process_id(); }
+
+/* ---- device notifications ---- */
+
+/* The "file system mounted" class, {8C77EDE8-47B9-45AE-8BC9-86E7B8D00EDD}: zconfig_serv's
+ * ZCO_Init waits up to 30 s for the volumes in HKLM\Software\Microsoft\Zune\Directories
+ * (\Flash and \Flash2) to be announced. Each folder at the root but Windows (the ROM) is a
+ * mounted volume here. A message is DEVDETAIL: {GUID, dwReserved, fAttached, cbName (bytes,
+ * with the 0), szName} with the name as zconfig_serv compares it, without a backslash. */
+static const uint32_t FSD_MOUNT[4] = {0x8c77ede8u, 0x45ae47b9u, 0xe786c98bu, 0xdd0ed0b8u};
+
+uint32_t shim_RequestDeviceNotifications(uint32_t guid, uint32_t queue, uint32_t all) {
+    static const uint16_t top[] = {'\\', 0};
+    char root[Z_PATH_MAX];
+    if (!guid || !queue) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    if (all && !memcmp(Z_MEM(guid), FSD_MOUNT, 16) && z_host_path(top, root) > 0) {
+        DIR *d = opendir(root);
+        struct dirent *e;
+        while (d && (e = readdir(d))) {
+            size_t n = strlen(e->d_name);
+            if (e->d_type != DT_DIR || e->d_name[0] == '.' || !strcasecmp(e->d_name, "Windows") || n > 255)
+                continue;
+            uint32_t m[7 + 128] = {0};
+            memcpy(m, FSD_MOUNT, 16);
+            m[5] = 1;                        /* attached */
+            m[6] = 2 * (n + 1);
+            uint16_t *w = (uint16_t *)&m[7];
+            for (size_t i = 0; i < n; i++)
+                w[i] = (uint8_t)e->d_name[i];
+            if (z_post(queue, m, 28 + 2 * (n + 1)))
+                fprintf(stderr, "zrt: device notifications: volume \"%s\" mounted\n", e->d_name);
+        }
+        if (d)
+            closedir(d);
+    }
+    return z_handle(K_NOTIFY, 0, 0);
+}
+
+uint32_t shim_StopDeviceNotifications(uint32_t h) { return shim_CloseHandle(h); }

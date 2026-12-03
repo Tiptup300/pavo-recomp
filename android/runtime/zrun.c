@@ -19,6 +19,8 @@
 #include <unistd.h>
 #include "zrt.h"
 
+void z_start_services(void);   /* android/shim/devices.c */
+
 /* The table entry whose C function starts closest below pc: the firmware function pc is
  * probably in (the tables don't cover the runtime and libc, so it's only a hint for
  * names that repeat across modules, such as entry). */
@@ -100,6 +102,7 @@ static void *start(void *arg) {
         uint32_t r = z_call((*m)->entry)((*m)->lo, 1u, 0u);
         fprintf(stderr, "zrun: %s: DllMain returned %u\n", (*m)->name, r);
     }
+    z_start_services();   /* services.exe's boot: before the shell starts */
     for (const struct z_mod *const *m = z_mods; *m; m++) {
         if ((*m)->dll || !(*m)->entry || (*m)->lo >= Z_SHIM_LO)
             continue;

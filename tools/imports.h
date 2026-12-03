@@ -54,6 +54,16 @@ void *OpenMsgQueue(void *sourceProcess, void *queue, void *options);
 int ReadMsgQueue(void *queue, void *buffer, uint size, uint *read, uint timeout, uint *flags);
 int WriteMsgQueue(void *queue, void *buffer, uint size, uint timeout, uint flags);
 int CloseMsgQueue(void *queue);
+int GetMsgQueueInfo(void *queue, void *info);
+/* A service's view of its caller (WinCE 6 kernel marshalling, HRESULTs) */
+int CeOpenCallerBuffer(void **dest, void *src, uint size, uint descriptor, int duplicate);
+int CeCloseCallerBuffer(void *dest, void *src, uint size, uint descriptor);
+int CeAllocAsynchronousBuffer(void **dest, void *src, uint size, uint descriptor);
+int CeFreeAsynchronousBuffer(void *dest, void *src, uint size, uint descriptor);
+void *GetCallerProcess(void);
+uint GetCallerVMProcessId(void);
+void *RequestDeviceNotifications(void *deviceClass, void *queue, int all);
+int StopDeviceNotifications(void *notifications);
 uint GetSystemPowerStatusEx2(void *status, uint length, int update);
 uint GetDevicePower(void *device, uint flags, int *state);
 void *SetPowerRequirement(void *device, int state, uint deviceFlags, void *systemState, uint stateFlags);
@@ -66,6 +76,10 @@ int MountPartition(void *partition);
 int DismountPartition(void *partition);
 void *FindFirstPartition(void *store, void *info);
 int FindNextPartition(void *search, void *info);
+int FindClosePartition(void *search);
+void *FindFirstStore(void *info);
+int FindNextStore(void *search, void *info);
+int FindCloseStore(void *search);
 uint FormatVolumeEx(void *volume, void *params);
 
 /* ---- URL cache (wininet) ---- */

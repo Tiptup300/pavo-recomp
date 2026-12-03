@@ -364,3 +364,76 @@ uint32_t shim_RegSetValueExW(uint32_t h, uint32_t name, uint32_t reserved, uint3
     done(o);
     return r;
 }
+
+/* ---- reads for the shim itself (devices.c): ASCII paths under HKEY_LOCAL_MACHINE ---- */
+
+static struct key *host_key(const char *path) {
+    uint16_t w[256];
+    size_t n = 0;
+    for (; path[n] && n < 255; n++)
+        w[n] = (uint8_t)path[n];
+    w[n] = 0;
+    if (!loaded) {
+        loaded = 1;
+        load();
+    }
+    struct key *k = walk(&roots[2], w, 0, 0);
+    return k && !k->deleted ? k : 0;
+}
+
+int z_reg_subkey(const char *path, unsigned i, char *name, size_t size) {
+    pthread_mutex_lock(&rlock);
+    struct key *k = host_key(path), *c = k ? k->child : 0;
+    for (; c && i; i--)
+        c = c->next;
+    if (c) {
+        size_t j = 0;
+        for (; c->name[j] && j + 1 < size; j++)
+            name[j] = c->name[j] < 0x80 ? (char)c->name[j] : '?';
+        name[j] = 0;
+    }
+    pthread_mutex_unlock(&rlock);
+    return c != 0;
+}
+
+/* A REG_DWORD (4 bytes) or a REG_SZ (as ASCII) value: 1 when it's there with that type. */
+int z_reg_dword(const char *path, const char *value, uint32_t *out) {
+    uint16_t w[64];
+    size_t n = 0;
+    for (; value[n] && n < 63; n++)
+        w[n] = (uint8_t)value[n];
+    w[n] = 0;
+    pthread_mutex_lock(&rlock);
+    struct key *k = host_key(path);
+    struct val *v = k ? find_val(k, w) : 0;
+    int ok = v && v->type == 4 && v->size == 4;
+    if (ok)
+        memcpy(out, v->data, 4);
+    pthread_mutex_unlock(&rlock);
+    return ok;
+}
+
+int z_reg_string(const char *path, const char *value, char *out, size_t size) {
+    uint16_t w[64];
+    size_t n = 0;
+    for (; value[n] && n < 63; n++)
+        w[n] = (uint8_t)value[n];
+    w[n] = 0;
+    pthread_mutex_lock(&rlock);
+    struct key *k = host_key(path);
+    struct val *v = k ? find_val(k, w) : 0;
+    int ok = v && (v->type == 1 || v->type == 2);
+    if (ok) {
+        size_t j = 0;
+        for (; 2 * j + 1 < v->size && j + 1 < size; j++) {
+            uint16_t c;
+            memcpy(&c, v->data + 2 * j, 2);
+            if (!c)
+                break;
+            out[j] = c < 0x80 ? (char)c : '?';
+        }
+        out[j] = 0;
+    }
+    pthread_mutex_unlock(&rlock);
+    return ok;
+}

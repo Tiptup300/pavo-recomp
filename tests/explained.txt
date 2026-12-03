@@ -26,3 +26,6 @@ gemstone.exe FUN_00041484  same as FUN_0003d54c: *param_3 is loaded before the i
 gemstone.exe FUN_000498d4  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
 gemstone.exe FUN_00063784  same as FUN_0003d54c: *param_3 is loaded before the id test in the original only
 gemstone.exe FUN_0001e360  xuidll's XuiRegisterResourceTransport spills r0-r3 to its home area (push {r0-r3}), so Ghidra gave it four parameters; at gemstone's later calls r2 and r3 are leftovers of the previous call (Ghidra's extraout_r2/r3), which the C sets to 0; only the recorded arguments differ
+zconfig_serv.dll FUN_418f5df8  the original loads *(param_1+4) first; the C tests the register arguments first (param_3 = 0xb fails the size test) and skips the load, so with param_1 = 0xf only the original faults
+zconfig_serv.dll FUN_418f5f78  same as FUN_418f5df8: the original loads *(param_1+4) before testing param_2's alignment; the C tests param_2 first, so with a bad param_1 only the original faults
+zconfig_serv.dll FUN_418f6dd4  load order: clang inlined FUN_418f56a8, which uses its first argument (*(param_1+0x24)) only when *param_2 holds 0x7272415a; the original loads it before the call, so with a bad param_1 only the original faults

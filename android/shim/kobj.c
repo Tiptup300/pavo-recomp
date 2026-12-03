@@ -67,9 +67,12 @@ static struct slot *get(uint32_t h, int kind) {
     return &slots[i];
 }
 
-static void unref(struct obj *o) {
-    if (--o->refs)
-        return;
+/* Drop a reference (lock held): 1 when it was the last, and the caller destroys the object
+ * after unlocking, since a close callback can run firmware code that takes the lock (a
+ * service's XXX_Close, devices.c). */
+static int unref(struct obj *o) { return !--o->refs; }
+
+static void destroy(struct obj *o) {
     for (struct msg *m = o->head, *next; m; m = next) {
         next = m->next;
         free(m);
@@ -121,6 +124,7 @@ static uint32_t create(struct obj *init, uint32_t name, int read) {
 }
 
 uint32_t shim_CloseHandle(uint32_t h) {
+    struct obj *dead = 0;
     pthread_mutex_lock(&lock);
     struct slot *s = get(h, 0);
     if (s) {
@@ -128,10 +132,13 @@ uint32_t shim_CloseHandle(uint32_t h) {
         if (o->kind == K_QUEUE)
             s->read ? o->readers-- : o->writers--;
         s->o = 0;
-        unref(o);
+        if (unref(o))
+            dead = o;
         pthread_cond_broadcast(&cond);
     }
     pthread_mutex_unlock(&lock);
+    if (dead)
+        destroy(dead);
     return s != 0;
 }
 
@@ -163,8 +170,10 @@ void *z_data(struct obj *o) { return o->data; }
 
 void z_drop(struct obj *o) {
     pthread_mutex_lock(&lock);
-    unref(o);
+    int dead = unref(o);
     pthread_mutex_unlock(&lock);
+    if (dead)
+        destroy(o);
 }
 
 /* ---- waits ---- */
@@ -243,11 +252,15 @@ uint32_t z_wait(uint32_t n, const uint32_t *h, uint32_t ms, int (*more)(void)) {
         }
     } else
         n = i;                               /* undo the ones counted before the bad handle */
+    int dead[n ? n : 1];
     for (i = 0; i < n; i++) {
         o[i]->waiters--;
-        unref(o[i]);
+        dead[i] = unref(o[i]);
     }
     pthread_mutex_unlock(&lock);
+    for (i = 0; i < n; i++)
+        if (dead[i])
+            destroy(o[i]);
     return r;
 }
 
@@ -337,8 +350,10 @@ static void *thread_main(void *p) {
     o->code = code;
     o->signaled = 1;
     pthread_cond_broadcast(&cond);
-    unref(o);
+    int dead = unref(o);
     pthread_mutex_unlock(&lock);
+    if (dead)
+        destroy(o);
     return 0;
 }
 
@@ -394,6 +409,48 @@ uint32_t shim_OpenMsgQueue(uint32_t process, uint32_t queue, uint32_t options) {
     }
     pthread_mutex_unlock(&lock);
     return h;
+}
+
+/* MSGQUEUEINFO: {dwSize (28), dwFlags, dwMaxMessages, cbMaxMessage, dwCurrentMessages,
+ * dwMaxQueueMessages, u16 wNumReaders, u16 wNumWriters}. zconfig_serv drops a
+ * subscriber's queue when its reader count reaches 0. */
+uint32_t shim_GetMsgQueueInfo(uint32_t h, uint32_t info) {
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, K_QUEUE);
+    int ok = s && info && U32(info)[0] >= 28;
+    if (ok) {
+        struct obj *o = s->o;
+        uint32_t *d = U32(info);
+        d[1] = o->flags;
+        d[2] = o->maxmsg;
+        d[3] = o->maxsize;
+        d[4] = o->nmsg;
+        d[5] = o->nmsg;                      /* the most it has held: not kept */
+        uint16_t rw[2] = {(uint16_t)o->readers, (uint16_t)o->writers};
+        memcpy(d + 6, rw, 4);
+    } else if (s)
+        z_set_error(ERROR_INVALID_PARAMETER);
+    pthread_mutex_unlock(&lock);
+    return ok;
+}
+
+/* One process, so any process handle is this one: another handle to the same object, with
+ * the same access (a queue's read or write end). */
+uint32_t shim_DuplicateHandle(uint32_t from, uint32_t h, uint32_t to, uint32_t out, uint32_t access, uint32_t inherit,
+                              uint32_t options) {
+    uint32_t d = 0;
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, 0);
+    if (s) {
+        s->o->refs++;
+        d = new_handle(s->o, s->read);
+    }
+    pthread_mutex_unlock(&lock);
+    if (d && out)
+        U32(out)[0] = d;
+    if (d && (options & 1))                  /* DUPLICATE_CLOSE_SOURCE */
+        shim_CloseHandle(h);
+    return d != 0;
 }
 
 uint32_t shim_CloseMsgQueue(uint32_t h) {
@@ -479,4 +536,29 @@ uint32_t shim_ReadMsgQueue(uint32_t h, uint32_t buf, uint32_t size, uint32_t nre
         U32(flags)[0] = m->flags;
     free(m);
     return 1;
+}
+
+/* For the shim itself (devices.c's notifications): put a message on a queue through any
+ * handle to it, without waiting; 0 when it's full or the message too long. */
+int z_post(uint32_t h, const void *data, uint32_t size) {
+    pthread_mutex_lock(&lock);
+    struct slot *s = get(h, K_QUEUE);
+    struct obj *o = s ? s->o : 0;
+    int ok = o && size <= o->maxsize && (!o->maxmsg || o->nmsg < o->maxmsg);
+    if (ok) {
+        struct msg *m = malloc(sizeof *m + size);
+        m->next = 0;
+        m->size = size;
+        m->flags = 0;
+        memcpy(m->data, data, size);
+        if (o->tail)
+            o->tail->next = m;
+        else
+            o->head = m;
+        o->tail = m;
+        o->nmsg++;
+        pthread_cond_broadcast(&cond);
+    }
+    pthread_mutex_unlock(&lock);
+    return ok;
 }

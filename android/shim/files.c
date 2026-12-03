@@ -1,6 +1,6 @@
 /* Files: firmware paths over a folder on the device, file handles, finds and mappings, and
- * CreateFile's service channels (docs/census.md), which fail until their owner is in the
- * build.
+ * CreateFile's service channels ("ZCO0:"), which go to devices.c, or fail when their
+ * service isn't in the build.
  *
  * The root is $ZFS (tools/zrun.py sets it; \Windows there holds the firmware's own files
  * from extracted/, pushed once). WinCE has no drive letters and no current directory:
@@ -250,6 +250,9 @@ uint32_t shim_CreateFileW(uint32_t name, uint32_t access, uint32_t share, uint32
     char p[HOST_MAX];
     struct stat st;
     if (name && channel(W16(name))) {
+        uint32_t h = z_open_device(W16(name), access, share);
+        if (h)
+            return h;
         no_driver(W16(name));
         z_set_error(ERROR_FILE_NOT_FOUND);
         return INVALID_HANDLE_VALUE;
@@ -394,19 +397,6 @@ uint32_t shim_GetFileTime(uint32_t h, uint32_t created, uint32_t accessed, uint3
     put_filetime(accessed, st.st_atim);
     put_filetime(written, st.st_mtim);
     return 1;
-}
-
-/* No channel has a driver yet, so there is no handle DeviceIoControl can drive. */
-uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
-                              uint32_t nret, uint32_t overlapped) {
-    struct obj *o = z_hold(h, K_FILE);
-    if (nret)
-        U32(nret)[0] = 0;
-    if (o) {
-        z_drop(o);
-        z_set_error(ERROR_NOT_SUPPORTED);
-    }
-    return 0;
 }
 
 /* ---- names in folders ---- */

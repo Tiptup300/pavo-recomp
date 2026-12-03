@@ -26,7 +26,11 @@
 //     from the function's own entry) get a call-site override taking registers, so the C passes
 //     what the machine passed: as many of r0-r3 as the function itself takes (at least r0),
 //     so registers it never received don't show up as in_r1 and widen prototypes on a rerun;
-//     a callee that takes fewer ignores the rest.
+//     a callee that takes fewer ignores the rest. Also up to the highest of r1-r3 that the
+//     instructions just before the call set (in its basic block, after any earlier call;
+//     not the call's own target register): zconfig_serv's FUN_418f51d8 does
+//     "movs r1, r3" and calls a virtual free(this, r1) from a one-parameter function. Calls
+//     already overridden or decompiled with fewer arguments than that are widened too.
 //  P. Registers passed through: a function that checks its first argument and calls a
 //     virtual method with r1-r3 untouched (XuiBrushGetDims(brush, &w, &h)) shows only one
 //     parameter. When every call to it in the module sets r1 up to rN just before, and it
@@ -121,6 +125,7 @@ import ghidra.program.model.pcode.Varnode;
 import ghidra.program.model.symbol.ExternalLocation;
 import ghidra.program.model.symbol.ExternalLocationIterator;
 import ghidra.program.model.symbol.SourceType;
+import ghidra.program.model.symbol.Reference;
 import ghidra.program.model.symbol.Symbol;
 
 public class ZuneFixProtos extends GhidraScript {
@@ -354,13 +359,42 @@ public class ZuneFixProtos extends GhidraScript {
         return sig;
     }
 
-    /** CALLIND sites in hf that pass nothing: (address, size of the result or 0). */
+    /** CALLIND sites in hf that pass nothing, or fewer registers than are set just before
+     *  them: (address, size of the result or 0). */
     private void bareIndirectCalls(HighFunction hf, Map<Address, Integer> out) {
         for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
             PcodeOpAST op = it.next();
-            if (op.getOpcode() != PcodeOp.CALLIND || op.getNumInputs() > 1) continue;
+            if (op.getOpcode() != PcodeOp.CALLIND) continue;
+            if (op.getNumInputs() > 1 && op.getNumInputs() - 1 > setBefore(op.getSeqnum().getTarget())) continue;
             out.put(op.getSeqnum().getTarget(), op.getOutput() == null ? 0 : op.getOutput().getSize());
         }
+    }
+
+    /** The highest k of r1-r3 that an instruction just before the call at a writes: back
+     *  through its basic block, stopping at an earlier call (r1-r3 don't survive one); the
+     *  call's own target register doesn't count. 0 if none. */
+    private int setBefore(Address a) {
+        Instruction call = currentProgram.getListing().getInstructionAt(a);
+        if (call == null) return 0;
+        Set<Object> target = new HashSet<>(java.util.Arrays.asList(call.getInputObjects()));
+        int high = 0;
+        Instruction cur = call;
+        for (int i = 0; i < 16; i++) {
+            boolean joined = false;
+            for (Reference r : currentProgram.getReferenceManager().getReferencesTo(cur.getAddress()))
+                if (r.getReferenceType().isFlow() && !r.getReferenceType().isFallthrough()) joined = true;
+            if (joined) break;                   // another path comes in here
+            Instruction p = cur.getPrevious();
+            if (p == null || p.getFlowType().isCall() || p.getFallThrough() == null
+                || !p.getFallThrough().equals(cur.getAddress())) break;
+            for (Object o : p.getResultObjects()) {
+                if (!(o instanceof Register) || target.contains(o)) continue;
+                String n = ((Register) o).getName();
+                for (int k = 1; k <= 3; k++) if (n.equals("r" + k)) high = Math.max(high, k);
+            }
+            cur = p;
+        }
+        return high;
     }
 
     // ---- P. registers passed through to an indirect call --------------------------------
@@ -872,6 +906,21 @@ public class ZuneFixProtos extends GhidraScript {
                 }
             }
         }
+        // Rule 2 for the WinCE stream interface: a driver or service DLL's XXX_Init, XXX_Open,
+        // XXX_Close, XXX_IOControl (and the rest) are called by the device manager or
+        // services.exe, which aren't in the project, and each returns a value they read
+        // (zconfig_serv's ZCO_IOControl returns its error == 0 after SetLastError).
+        Pattern stream = Pattern.compile("[A-Z]{3}_(Init|Deinit|Open|Close|PreClose|PreDeinit|IOControl|Read|Write|Seek)");
+        for (Function g : currentProgram.getFunctionManager().getFunctions(true)) {
+            if (!voidFns.contains(g) || !currentProgram.getSymbolTable().isExternalEntryPoint(g.getEntryPoint())) continue;
+            for (Symbol s : currentProgram.getSymbolTable().getSymbols(g.getEntryPoint())) {
+                if (!stream.matcher(s.getName()).matches()) continue;
+                resultUsed.merge(g, 1, Integer::sum);
+                println("ZuneFixProtos: " + g.getName() + " @" + g.getEntryPoint()
+                    + " typed void, but the device manager reads its result (stream interface " + s.getName() + ")");
+                break;
+            }
+        }
 
         int indirect = 0;
         for (Map.Entry<Function, Map<Address, Integer>> e : bareCalls.entrySet()) {
@@ -880,8 +929,8 @@ public class ZuneFixProtos extends GhidraScript {
                     // as many registers as the function itself was passed (1-4): those hold
                     // known values if they pass straight through; others would be garbage
                     // (or, rule P, the registers it passes through)
-                    int n = Math.max(1, Math.min(4, Math.max(e.getKey().getParameterCount(),
-                        passK.getOrDefault(e.getKey(), 0) + 1)));
+                    int n = Math.max(1, Math.min(4, Math.max(Math.max(e.getKey().getParameterCount(),
+                        passK.getOrDefault(e.getKey(), 0) + 1), setBefore(c.getKey()) + 1)));
                     HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
                     indirect++;
                 } catch (Exception ex) {

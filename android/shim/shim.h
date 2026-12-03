@@ -7,6 +7,7 @@
  * pointer), floats and doubles as themselves, 64-bit values at their width. */
 #ifndef SHIM_H
 #define SHIM_H
+#include <stddef.h>
 #include <stdint.h>
 #include "zrt.h"
 
@@ -57,11 +58,11 @@
 #define INVALID_HANDLE_VALUE 0xffffffffu
 
 /* kobj.c: the kinds of object behind a handle. Files, finds and mappings belong to
- * files.c, keys to reg.c: z_handle gives a new handle to data, close(data) runs when the last handle or
+ * files.c, keys to reg.c, devices to devices.c: z_handle gives a new handle to data, close(data) runs when the last handle or
  * hold goes; z_hold finds the object behind h (0 with ERROR_INVALID_HANDLE if it isn't of
  * that kind) and keeps it until z_drop, so a CloseHandle on another thread can't free it
  * while it's in use. */
-enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY };
+enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY, K_DEVICE, K_NOTIFY };
 struct obj;
 uint32_t z_handle(int kind, void *data, void (*close)(void *data));
 struct obj *z_hold(uint32_t h, int kind);
@@ -74,6 +75,9 @@ uint32_t shim_CloseHandle(uint32_t h);
  * objects' lock held; whatever it watches calls z_wake() when it changes. */
 uint32_t z_wait(uint32_t n, const uint32_t *handles, uint32_t ms, int (*more)(void));
 void z_wake(void);
+/* kobj.c: put a message on a queue through any handle to it, without waiting (1, or 0 when
+ * it's full or the message too long). */
+int z_post(uint32_t queue, const void *data, uint32_t size);
 
 /* sync.c */
 void z_set_error(uint32_t e);                /* SetLastError, for a shim that fails */
@@ -84,6 +88,18 @@ uint32_t z_process_id(void);                 /* GetCurrentProcessId */
  * isn't there; -1 for a bad or too long name. */
 #define Z_PATH_MAX 1024
 int z_host_path(const uint16_t *path, char out[Z_PATH_MAX]);
+
+/* reg.c: reads for the shim itself, ASCII paths under HKEY_LOCAL_MACHINE: the i-th subkey
+ * of path, a REG_DWORD and a string value (as ASCII); 1 when there. */
+int z_reg_subkey(const char *path, unsigned i, char *name, size_t size);
+int z_reg_dword(const char *path, const char *value, uint32_t *out);
+int z_reg_string(const char *path, const char *value, char *out, size_t size);
+
+/* devices.c: start the services in the build (zrun.c, before the program's entry), and
+ * open a channel such as "ZCO0:" for CreateFileW: a handle, or 0 when no service in the
+ * build answers to that name. */
+void z_start_services(void);
+uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share);
 
 /* time.c */
 uint32_t shim_GetTickCount(void);

@@ -2,7 +2,7 @@
 
     python tools/round.py [MODULE ...] [--no-rename] [--no-orig]
 
-Default modules: the first slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe).
+Default modules: the slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe zconfig_serv.dll).
   1. tools/rename.ps1 -Fix over all of them, again until ZuneFixProtos changes nothing
      in any module (at most 5 runs: modules feed each other through results_used files);
   2. tools/fixc.py MODULE --obj for every module, then tools/zlink.py when the whole
@@ -24,7 +24,7 @@ import emu
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
-SLICE = ["zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe"]
+SLICE = ["zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll"]
 BASH = r"C:\Program Files\Git\bin\bash.exe"
 # ZuneFixProtos summary counters that mean it changed the program this run.
 CHANGES = ("params", "returns", "passed", "unpassed", "globals", "pops", "tails")
@@ -86,7 +86,7 @@ def main():
     for m in modules:
         out = run([sys.executable, os.path.join(HERE, "fixc.py"), m, "--obj"])
         errs = re.search(r"(\d+) errors left", out)
-        obj = re.search(r"object: .*?\((\d+ bytes, \d+ functions)\)", out)
+        obj = re.search(r"object: .*?\((\d+ bytes, \d+ functions)", out)
         say(f"{m}: fixc {errs.group(0) if errs else 'gave no error count'}"
             + (f", object {obj.group(1)}" if obj else ", no object"))
     if set(SLICE) <= set(modules):
