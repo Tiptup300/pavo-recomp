@@ -12,38 +12,38 @@ keep set, with the functions that call it directly and its shim state:
 - **stub**: everything else; the generated stub logs its name once and returns 0.
 
 "Callers" counts functions with a direct call (thunks followed), each once per group;
-"named" is how many of them have names. The first slice is `gemstone.exe`, `xuidll.dll`, `zd3d.dll`, `xmllite.dll`.
+"named" is how many of them have names. The slice (the build) is `zd3d.dll`, `xmllite.dll`, `xuidll.dll`, `gemstone.exe`, `zconfig_serv.dll`.
 
 ## Summary
 
 | | Imports | stub | trap | host | done |
 |---|---|---|---|---|---|
-| All | 388 | 148 | 0 | 61 | 179 |
-| First slice | 308 | 73 | 0 | 58 | 177 |
+| All | 388 | 130 | 0 | 61 | 197 |
+| The slice | 323 | 70 | 0 | 58 | 195 |
 
 | Group | Imports | host | stub | Callers | Named callers |
 |---|---|---|---|---|---|
-| strings, locale and text | 58 | 0 | 23 | 547 | 49 (9%) |
+| strings, locale and text | 58 | 0 | 21 | 547 | 49 (9%) |
 | graphics: OpenGL ES 2.0 | 51 | 50 | 1 | 37 | 0 (0%) |
-| windows and messages (GWES) | 31 | 0 | 20 | 69 | 8 (12%) |
+| windows and messages (GWES) | 31 | 0 | 18 | 69 | 8 (12%) |
 | math and C runtime | 31 | 0 | 2 | 199 | 78 (39%) |
 | threads and sync | 28 | 0 | 3 | 628 | 84 (13%) |
-| files and storage | 25 | 0 | 4 | 110 | 6 (5%) |
+| files and storage | 25 | 0 | 3 | 110 | 6 (5%) |
 | memory | 19 | 0 | 0 | 1412 | 488 (35%) |
 | 2D GDI | 16 | 0 | 15 | 11 | 5 (45%) |
 | time | 13 | 0 | 4 | 94 | 13 (14%) |
 | graphics: EGL | 13 | 11 | 2 | 10 | 0 (0%) |
-| modules and processes | 12 | 0 | 7 | 61 | 30 (49%) |
+| modules and processes | 12 | 0 | 5 | 61 | 30 (49%) |
 | audio | 11 | 0 | 11 | 8 | 0 (0%) |
-| storage partitions | 11 | 0 | 5 | 7 | 0 (0%) |
-| caller buffers (IPC marshalling) | 9 | 0 | 7 | 174 | 19 (11%) |
+| storage partitions | 11 | 0 | 1 | 7 | 0 (0%) |
+| caller buffers (IPC marshalling) | 9 | 0 | 2 | 174 | 19 (11%) |
 | crypto and hashing | 9 | 0 | 9 | 8 | 0 (0%) |
 | registry | 8 | 0 | 0 | 36 | 5 (14%) |
 | DRM | 8 | 0 | 8 | 7 | 0 (0%) |
-| message queues (IPC) | 6 | 0 | 1 | 37 | 2 (5%) |
+| message queues (IPC) | 6 | 0 | 0 | 37 | 2 (5%) |
 | COM | 6 | 0 | 4 | 19 | 5 (26%) |
 | graphics: compositor windows | 6 | 0 | 6 | 5 | 0 (0%) |
-| power and battery | 5 | 0 | 5 | 21 | 1 (5%) |
+| power and battery | 5 | 0 | 4 | 21 | 1 (5%) |
 | device and service I/O | 5 | 0 | 4 | 56 | 0 (0%) |
 | accessories | 4 | 0 | 4 | 3 | 0 (0%) |
 | debug and logging | 1 | 0 | 1 | 4 | 0 (0%) |
@@ -101,7 +101,7 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | wcscat_s | coredll.dll | done | 6 (1) | xuidll 6 | wchar_t is 16-bit here, 32-bit on Android |
 | GetLocaleInfoW | coredll.dll | stub | 5 (0) | gemstone 3, xuidll 1, zhud_serv 1 |  |
 | StringCchCopyExW | coredll.dll | done | 5 (0) | gemstone 4, zhud_serv 1 |  |
-| GetUserDefaultLCID | coredll.dll | stub | 4 (0) | gemstone 1, zam_serv 1, zconfig_serv 1, zhud_serv 1 |  |
+| GetUserDefaultLCID | coredll.dll | done | 4 (0) | gemstone 1, zam_serv 1, zconfig_serv 1, zhud_serv 1 |  |
 | _itow_s | coredll.dll | done | 4 (1) | gemstone 1, xuidll 3 | wchar_t is 16-bit here, 32-bit on Android |
 | towlower | coredll.dll | done | 4 (0) | xuidll 2, zhud_serv 1, zmedia_serv 1 | wchar_t is 16-bit here, 32-bit on Android |
 | CharUpperBuffW | coredll.dll | done | 3 (0) | xuidll 1, zhud_serv 1, zmedia_serv 1 |  |
@@ -114,7 +114,7 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | CharUpperW | coredll.dll | done | 2 (0) | zhud_serv 2 |  |
 | GetCPInfo | coredll.dll | stub | 2 (0) | xmllite 2 |  |
 | GetStringTypeW | coredll.dll | stub | 2 (0) | xuidll 2 |  |
-| SetUserDefaultLCID | coredll.dll | stub | 2 (0) | gemstone 1, zam_serv 1 |  |
+| SetUserDefaultLCID | coredll.dll | done | 2 (0) | gemstone 1, zam_serv 1 |  |
 | _vsnwprintf_s | coredll.dll | stub | 2 (0) | xuidll 2 | wchar_t is 16-bit here, 32-bit on Android |
 | swscanf_s | coredll.dll | stub | 2 (1) | gemstone 1, xuidll 1 | wchar_t is 16-bit here, 32-bit on Android |
 | towupper | coredll.dll | done | 2 (0) | zhud_serv 2 | wchar_t is 16-bit here, 32-bit on Android |
@@ -212,8 +212,8 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | GetDC | coredll.dll | stub | 3 (1) | xuidll 2, zsplash 1 |  |
 | PostMessageW | coredll.dll | stub | 3 (0) | zam_serv 2, zmedia_serv 1 |  |
 | ReleaseDC | coredll.dll | stub | 3 (1) | xuidll 2, zsplash 1 |  |
-| RequestDeviceNotifications | coredll.dll | stub | 3 (0) | zconfig_serv 1, zcontent_serv 2 |  |
-| StopDeviceNotifications | coredll.dll | stub | 3 (0) | zconfig_serv 1, zcontent_serv 2 |  |
+| RequestDeviceNotifications | coredll.dll | done | 3 (0) | zconfig_serv 1, zcontent_serv 2 |  |
+| StopDeviceNotifications | coredll.dll | done | 3 (0) | zconfig_serv 1, zcontent_serv 2 |  |
 | TranslateMessage | coredll.dll | stub | 3 (1) | zam_serv 1, zmedia_serv 2 |  |
 | RequestPowerNotifications | coredll.dll | stub | 2 (2) | zam_serv 1, zmedia_serv 1 |  |
 | SetWindowPos | coredll.dll | done | 2 (0) | gemstone 1, zhud_serv 1 |  |
@@ -317,7 +317,7 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | FindNextFileW | coredll.dll | done | 4 (0) | gemstone 1, zam_serv 3 |  |
 | GetFileAttributesW | coredll.dll | done | 4 (0) | gemstone 2, zam_serv 1, zhud_serv 1 |  |
 | RemoveDirectoryW | coredll.dll | done | 4 (0) | gemstone 1, zam_serv 3 |  |
-| MoveFileW | coredll.dll | stub | 3 (0) | zam_serv 1, zconfig_serv 1, zmedia_serv 1 |  |
+| MoveFileW | coredll.dll | done | 3 (0) | zam_serv 1, zconfig_serv 1, zmedia_serv 1 |  |
 | SetFileAttributesW | coredll.dll | done | 3 (0) | gemstone 1, zam_serv 2 |  |
 | CopyFileW | coredll.dll | done | 2 (0) | gemstone 2 |  |
 | FormatVolumeEx | fatutil.dll | done | 2 (0) | gemstone 1, zhud_serv 1 |  |
@@ -416,13 +416,13 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 |---|---|---|---|---|---|
 | GetModuleHandleW | coredll.dll | done | 16 (3) | gemstone 2, zam_serv 2, zhud_serv 2, zmedia_serv 9, zsplash 1 |  |
 | TerminateProcess | coredll.dll | done | 13 (12) | gemstone 2, xmllite 1, xuidll 1, zam_serv 2, zconfig_serv 1, zcontent_serv 1, zd3d 1, zhud_serv 1, zmedia_serv 1, zsplash 2 |  |
-| GetCallerProcess | coredll.dll | stub | 9 (6) | zam_serv 3, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 3 |  |
+| GetCallerProcess | coredll.dll | done | 9 (6) | zam_serv 3, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 3 |  |
 | DisableThreadLibraryCalls | coredll.dll | done | 7 (7) | xuidll 1, zam_serv 1, zconfig_serv 1, zcontent_serv 1, zd3d 1, zhud_serv 1, zmedia_serv 1 |  |
 | FreeLibrary | coredll.dll | stub | 5 (1) | gemstone 1, xuidll 1, zhud_serv 2, zmedia_serv 1 |  |
 | GetProcAddressW | coredll.dll | stub | 4 (0) | gemstone 1, xuidll 1, zhud_serv 2 |  |
 | LoadLibraryW | coredll.dll | stub | 4 (0) | gemstone 1, xuidll 1, zhud_serv 2 |  |
 | CreateProcessW | coredll.dll | stub | 2 (0) | zam_serv 2 |  |
-| GetCallerVMProcessId | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| GetCallerVMProcessId | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
 | GetModuleFileNameW | coredll.dll | done | 1 (1) | gemstone 1 |  |
 | GetProcessHeap | coredll.dll | done | 1 (0) | xmllite 1 |  |
 | IsProcessorFeaturePresent | coredll.dll | stub | 1 (0) | xmllite 1 |  |
@@ -451,10 +451,10 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | FindFirstPartition | coredll.dll | done | 4 (0) | gemstone 1, zconfig_serv 1, zhud_serv 1, zmedia_serv 1 |  |
 | FindNextPartition | coredll.dll | done | 4 (0) | gemstone 1, zconfig_serv 1, zhud_serv 1, zmedia_serv 1 |  |
 | DismountPartition | coredll.dll | done | 2 (0) | gemstone 1, zhud_serv 1 |  |
-| FindClosePartition | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
-| FindCloseStore | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
-| FindFirstStore | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
-| FindNextStore | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| FindClosePartition | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| FindCloseStore | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| FindFirstStore | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| FindNextStore | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
 | MountPartition | coredll.dll | done | 2 (0) | gemstone 1, zhud_serv 1 |  |
 | OpenPartition | coredll.dll | done | 2 (0) | gemstone 1, zhud_serv 1 |  |
 | DismountStore | coredll.dll | stub | 1 (0) | zcontent_serv 1 |  |
@@ -465,11 +465,11 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 |---|---|---|---|---|---|
 | CloseHandle | coredll.dll | done | 145 (5) | gemstone 39, xuidll 5, zam_serv 29, zconfig_serv 6, zcontent_serv 10, zhud_serv 21, zmedia_serv 31, zsplash 4 |  |
 | __GetUserKData | coredll.dll | done | 13 (3) | gemstone 2, zam_serv 1, zcontent_serv 1, zhud_serv 4, zmedia_serv 5 |  |
-| CeAllocAsynchronousBuffer | coredll.dll | stub | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
-| CeCloseCallerBuffer | coredll.dll | stub | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
-| CeFreeAsynchronousBuffer | coredll.dll | stub | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
-| CeOpenCallerBuffer | coredll.dll | stub | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
-| DuplicateHandle | coredll.dll | stub | 5 (0) | zam_serv 2, zconfig_serv 1, zhud_serv 1, zmedia_serv 1 |  |
+| CeAllocAsynchronousBuffer | coredll.dll | done | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
+| CeCloseCallerBuffer | coredll.dll | done | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
+| CeFreeAsynchronousBuffer | coredll.dll | done | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
+| CeOpenCallerBuffer | coredll.dll | done | 5 (5) | zam_serv 1, zconfig_serv 1, zcontent_serv 1, zhud_serv 1, zmedia_serv 1 |  |
+| DuplicateHandle | coredll.dll | done | 5 (0) | zam_serv 2, zconfig_serv 1, zhud_serv 1, zmedia_serv 1 |  |
 | KernelIoControl | coredll.dll | stub | 3 (0) | gemstone 1, zam_serv 1, zhud_serv 1 |  |
 | SignalStarted | coredll.dll | stub | 1 (1) | zsplash 1 |  |
 
@@ -522,7 +522,7 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 | WriteMsgQueue | coredll.dll | done | 11 (0) | gemstone 1, zam_serv 3, zconfig_serv 1, zmedia_serv 5, zsplash 1 |  |
 | CreateMsgQueue | coredll.dll | done | 10 (2) | gemstone 1, zam_serv 2, zconfig_serv 2, zcontent_serv 2, zmedia_serv 3 |  |
 | OpenMsgQueue | coredll.dll | done | 7 (0) | gemstone 1, zam_serv 1, zconfig_serv 1, zmedia_serv 3, zsplash 1 |  |
-| GetMsgQueueInfo | coredll.dll | stub | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
+| GetMsgQueueInfo | coredll.dll | done | 2 (0) | zconfig_serv 1, zmedia_serv 1 |  |
 
 ## COM
 
@@ -550,7 +550,7 @@ in-process to its `XXX_IOControl`; any other channel gets a stub.
 
 | Import | From | State | Callers (named) | By module | Note |
 |---|---|---|---|---|---|
-| SetSystemPowerState | coredll.dll | stub | 8 (1) | gemstone 2, zam_serv 4, zconfig_serv 1, zhud_serv 1 |  |
+| SetSystemPowerState | coredll.dll | done | 8 (1) | gemstone 2, zam_serv 4, zconfig_serv 1, zhud_serv 1 |  |
 | GetSystemPowerStatusEx2 | coredll.dll | stub | 5 (0) | gemstone 2, zam_serv 1, zhud_serv 2 |  |
 | ReleasePowerRequirement | coredll.dll | stub | 4 (0) | gemstone 1, zam_serv 1, zmedia_serv 1, zsplash 1 |  |
 | SetPowerRequirement | coredll.dll | stub | 4 (0) | gemstone 1, zam_serv 1, zmedia_serv 1, zsplash 1 |  |

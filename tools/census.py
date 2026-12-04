@@ -13,7 +13,7 @@ States:
   stub  everything else: the generated stub logs its name once and returns 0
 
 usage: python tools/census.py [--group TEXT] [--state S] [--slice]
-  --group / --state / --slice (first slice only) filter the printed list; the file
+  --group / --state / --slice (the build only) filter the printed list; the file
   always gets everything.
 """
 import argparse
@@ -28,8 +28,8 @@ ROOT = os.path.normpath(os.path.join(HERE, ".."))
 OUT = os.path.join(ROOT, "docs", "census.md")
 SHIM = os.path.join(ROOT, "android", "shim")
 
-# PLAN.md "Next, in order", item 4: the shell and the modules it loads.
-FIRST_SLICE = ("gemstone.exe", "xuidll.dll", "zd3d.dll", "xmllite.dll")
+# The modules in the build (tools/zlink.py): the shell, the modules it loads, the services.
+FIRST_SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll")  # zlink.SLICE
 
 # Same function on Android. Keyed by import name; the value is the family.
 HOST = {}
@@ -185,11 +185,11 @@ def write(rows, channels):
          "- **stub**: everything else; the generated stub logs its name once and returns 0.",
          "",
          "\"Callers\" counts functions with a direct call (thunks followed), each once per group;",
-         "\"named\" is how many of them have names. The first slice is " + ", ".join(f"`{m}`" for m in FIRST_SLICE) + ".",
+         "\"named\" is how many of them have names. The slice (the build) is " + ", ".join(f"`{m}`" for m in FIRST_SLICE) + ".",
          "", "## Summary", "",
          "| | Imports | " + " | ".join(states) + " |", "|---|---|" + "---|" * len(states),
          f"| All | {len(rows)} | " + " | ".join(str(total[s]) for s in states) + " |",
-         f"| First slice | {len(sl)} | " + " | ".join(str(sl_total[s]) for s in states) + " |",
+         f"| The slice | {len(sl)} | " + " | ".join(str(sl_total[s]) for s in states) + " |",
          "", "| Group | Imports | host | stub | Callers | Named callers |",
          "|---|---|---|---|---|---|"]
     groups = collections.OrderedDict()
@@ -232,7 +232,7 @@ def main():
     rows, channels = build()
     total, sl_total, n_sl = write(rows, channels)
     print(f"{len(rows)} imports: " + ", ".join(f"{s} {total[s]}" for s in ("stub", "trap", "host", "done")))
-    print(f"first slice {n_sl}: " + ", ".join(f"{s} {sl_total[s]}" for s in ("stub", "trap", "host", "done")))
+    print(f"slice {n_sl}: " + ", ".join(f"{s} {sl_total[s]}" for s in ("stub", "trap", "host", "done")))
     print(f"channels: {sum(c[3] == 'in-process' for c in channels)} in-process, "
           f"{sum(c[3] == 'stub' for c in channels)} stub")
     print(f"wrote {os.path.relpath(OUT, ROOT)}")

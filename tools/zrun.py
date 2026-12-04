@@ -9,7 +9,8 @@
      stopping it after --timeout seconds (default 120). The firmware's file system root is
      /data/local/tmp/zfs ($ZFS, android/shim/files.c): its Windows folder holds the firmware's
      own files (extracted/NK/files and extracted/EXT/files), pushed once per emulator
-     boot; everything else there is emptied before each run, so each run starts alike;
+     boot; everything else there is emptied before each run, so each run starts alike,
+     with the empty flash volumes Flash and Flash2;
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
@@ -30,6 +31,10 @@ ROOT = fixc.ROOT
 OUT = os.path.join(ROOT, "decomp", "link")
 DIR = "/data/local/tmp/zrun"
 FS = "/data/local/tmp/zfs"
+# The flash volumes, empty at the start of each run (a factory-fresh device):
+# HKLM\Software\Microsoft\Zune\Directories names Flash (OsPartition) and Flash2
+# (DataPartition), and zconfig_serv waits for both to be mounted.
+VOLUMES = ("Flash", "Flash2")
 WINDOWS = [os.path.join(ROOT, "extracted", part, "files") for part in ("NK", "EXT")]
 FRAME = re.compile(r"^zrun: (pc|lr|at) zrun\+0x([0-9a-f]+) \[([^@\]]+)@([0-9a-f]+)\]$")
 
@@ -91,7 +96,8 @@ def run_device(timeout):
     for name in ("zrun", "image.txt", "image.bin"):
         emu.adb("push", os.path.join(OUT, name), f"{DIR}/{name}")
     push_windows()
-    emu.adb("shell", f"find {FS} -mindepth 1 -maxdepth 1 ! -name Windows -exec rm -rf {{}} +")
+    emu.adb("shell", f"find {FS} -mindepth 1 -maxdepth 1 ! -name Windows -exec rm -rf {{}} +"
+            f" && mkdir -p {' '.join(FS + '/' + v for v in VOLUMES)}")
     cmd = f"cd {DIR} && chmod 755 zrun && ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
     for attempt in range(10):
         text = emu.adb("shell", cmd, timeout=timeout + 60)

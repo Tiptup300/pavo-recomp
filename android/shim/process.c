@@ -65,3 +65,16 @@ uint32_t shim_TerminateProcess(uint32_t process, uint32_t code) {
     fflush(NULL);
     _exit((int)code);
 }
+
+/* WinCE's SetSystemPowerState(state name, flags, options): a named state such as
+ * "ColdReboot" (zconfig_serv asks for one when its start-up fails) or a reset flag
+ * restarts the device, which ends the run here. Ghidra's prototype has two parameters. */
+uint32_t shim_SetSystemPowerState(uint32_t state, uint32_t flags) {
+    char name[64] = "";
+    if (state) {
+        const uint16_t *w = W16(state);
+        for (int i = 0; w[i] && i < 63; i++)
+            name[i] = w[i] < 0x80 ? (char)w[i] : '?';
+    }
+    z_stop("SetSystemPowerState(\"%s\", 0x%x): the device would restart", name, flags);
+}

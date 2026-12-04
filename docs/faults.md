@@ -5,6 +5,19 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-03, sixth run: zconfig_serv in-process
+
+zconfig_serv joined the build (171 of 174 functions same, 3 explained) and `devices.c`
+started it as services.exe would: `HKLM\Services` from the ROM hive in `Order`, so
+`ZCO_Init(0)` runs after the DllMains and before the shell. Its Init waits up to 30 s for
+the volumes named under `Software\Microsoft\Zune\Directories` (`\Flash`, `\Flash2`) to
+be announced through device notifications (the "file system mounted" class): the shim
+announces each root folder but Windows, zrun.py creates both empty, and Init returns 1.
+gemstone's `CreateFileW("ZCO0:")` now opens through `ZCO_Open`; zmedia_serv (`ZME0:`) and
+zam_serv (`ZAM0:`) still have no driver, so the UI start fails as before and main ends
+through `TerminateProcess(0x42, 0)`. No fault. Stubs hit: `StringCchPrintfW` and
+`LoadLibraryW` (the optional automation hook). Next: zam_serv and zmedia_serv.
+
 ## 2026-12-02, fifth run: windows, messages and the registry; main needs its services
 
 With `gwes.c` (window classes, windows, per-thread message queues, the 272 by 480 screen,

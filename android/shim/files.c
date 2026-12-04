@@ -467,6 +467,21 @@ uint32_t shim_RemoveDirectoryW(uint32_t name) {
     return rmdir(p) ? fail(errno) : 1;
 }
 
+/* A file or a folder; never over an existing name (MoveFile fails then). */
+uint32_t shim_MoveFileW(uint32_t from, uint32_t to) {
+    char a[HOST_MAX], b[HOST_MAX];
+    struct stat st;
+    if (!path(from, a) || !path(to, b))
+        return 0;
+    if (lstat(a, &st))
+        return fail(errno);
+    if (!lstat(b, &st)) {
+        z_set_error(ERROR_ALREADY_EXISTS);
+        return 0;
+    }
+    return rename(a, b) ? fail(errno) : 1;
+}
+
 /* The copy keeps the source's last write time, as CopyFile does. */
 uint32_t shim_CopyFileW(uint32_t from, uint32_t to, uint32_t fail_if_exists) {
     char a[HOST_MAX], b[HOST_MAX], buf[65536];
@@ -845,3 +860,24 @@ uint32_t shim_DismountPartition(uint32_t partition) {
 
 /* Returns an error code, not a BOOL. */
 uint32_t shim_FormatVolumeEx(uint32_t volume, uint32_t params) { return ERROR_INVALID_HANDLE; }
+
+/* No stores either: the volumes are folders (devices.c announces them as mounted). */
+uint32_t shim_FindFirstStore(uint32_t info) {
+    z_set_error(ERROR_NO_MORE_FILES);
+    return INVALID_HANDLE_VALUE;
+}
+
+uint32_t shim_FindNextStore(uint32_t search, uint32_t info) {
+    z_set_error(ERROR_INVALID_HANDLE);
+    return 0;
+}
+
+uint32_t shim_FindCloseStore(uint32_t search) {
+    z_set_error(ERROR_INVALID_HANDLE);
+    return 0;
+}
+
+uint32_t shim_FindClosePartition(uint32_t search) {
+    z_set_error(ERROR_INVALID_HANDLE);
+    return 0;
+}

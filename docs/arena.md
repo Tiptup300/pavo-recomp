@@ -164,7 +164,7 @@ Written 2026-12-02, after the first run of the whole slice on the Android emulat
 
 ## The shims (step 5, `android/shim/`)
 
-Written 2026-12-02. 177 of the slice's 308 imports have shims. 58 more map directly onto
+Written 2026-12-02, updated 2026-12-03. 195 of the slice's 323 imports have shims. 58 more map directly onto
 an Android API (all of them EGL and GLES) but aren't wired up yet.
 
 - **Prototypes.** `shim_<Name>` keeps the fixed header's prototype in register classes:
@@ -207,6 +207,18 @@ an Android API (all of them EGL and GLES) but aren't wired up yet.
 - **The registry** (`reg.c`) is loaded at first use from the firmware's ROM hive,
   `\Windows\default.fdf`, whose record format is described at the top of `reg.c`.
   Changes stay in memory for the run.
+- **Services in-process** (`devices.c`, 2026-12-03). On the Zune, services.exe hosts the
+  `Z*_serv.dll` services in another process, and the shell reaches them through
+  `CreateFileW("ZCO0:")` and `DeviceIoControl`. Here they are modules of the same program:
+  before the shell's entry, `z_start_services` reads `HKLM\Services` from the ROM hive
+  and calls each built service's `XXX_Init` in `Order`. A channel name then opens through
+  `XXX_Open`; `DeviceIoControl` and `CloseHandle` call `XXX_IOControl` and `XXX_Close`
+  (found through zlink's `z_exports`). The kernel's caller-buffer marshalling passes
+  pointers through, and `DuplicateHandle` into the "caller's process" is another handle
+  to the same object. Device notifications announce each folder at the root but Windows
+  as a mounted volume (`Flash` and `Flash2`, which zrun.py creates empty for each run).
+  A handle's close callback runs outside the kernel-object lock, since `XXX_Close` is
+  firmware code.
 
 ## Why not the other ways
 
