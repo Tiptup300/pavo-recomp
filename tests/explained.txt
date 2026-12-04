@@ -29,3 +29,4 @@ gemstone.exe FUN_0001e360  xuidll's XuiRegisterResourceTransport spills r0-r3 to
 zconfig_serv.dll FUN_418f5df8  the original loads *(param_1+4) first; the C tests the register arguments first (param_3 = 0xb fails the size test) and skips the load, so with param_1 = 0xf only the original faults
 zconfig_serv.dll FUN_418f5f78  same as FUN_418f5df8: the original loads *(param_1+4) before testing param_2's alignment; the C tests param_2 first, so with a bad param_1 only the original faults
 zconfig_serv.dll FUN_418f6dd4  load order: clang inlined FUN_418f56a8, which uses its first argument (*(param_1+0x24)) only when *param_2 holds 0x7272415a; the original loads it before the call, so with a bad param_1 only the original faults
+zam_serv.dll FUN_418a1110  load order: param_1 is bad (0xe7069acb) and param_7 = 0xb in the differing trial; the original reads param_1[4] first for FUN_418a0d74's third argument, the C (FUN_418a0d74 inlined) goes through param_7 first

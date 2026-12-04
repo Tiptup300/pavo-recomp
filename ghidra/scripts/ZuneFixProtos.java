@@ -31,6 +31,14 @@
 //     not the call's own target register): zconfig_serv's FUN_418f51d8 does
 //     "movs r1, r3" and calls a virtual free(this, r1) from a one-parameter function. Calls
 //     already overridden or decompiled with fewer arguments than that are widened too.
+//  F. Formats: a call to a printf-family import (StringCchPrintfW, _snwprintf_s, ...) whose
+//     format is a literal gets a call-site override with the arguments that format takes
+//     on the Zune: a 32-bit word per conversion (and per * width or precision), an 8-byte
+//     integer for doubles and %I64 (an aligned register pair or stack slot, as the Zune's
+//     compiler passed them). The decompiler counts variadic arguments by the registers it
+//     sees set, and missed some: gemstone's L"Scene%03d" got no number, xuidll's
+//     L"%.6g, %.6g, %.6g" no doubles. Every such argument is then an integer in the C, so
+//     the shim reads each from a 64-bit vararg slot (android/shim/printf.c).
 //  P. Registers passed through: a function that checks its first argument and calls a
 //     virtual method with r1-r3 untouched (XuiBrushGetDims(brush, &w, &h)) shows only one
 //     parameter. When every call to it in the module sets r1 up to rN just before, and it
@@ -395,6 +403,92 @@ public class ZuneFixProtos extends GhidraScript {
             cur = p;
         }
         return high;
+    }
+
+    // ---- F. printf-family calls with a literal format -------------------------------------
+
+    // import -> {index of the format parameter, bytes per character}
+    private static final Map<String, int[]> FORMATS = Map.ofEntries(
+        Map.entry("StringCchPrintfW", new int[] { 2, 2 }), Map.entry("StringCbPrintfW", new int[] { 2, 2 }),
+        Map.entry("StringCchPrintfA", new int[] { 2, 1 }), Map.entry("_snwprintf_s", new int[] { 3, 2 }),
+        Map.entry("_snwprintf", new int[] { 2, 2 }), Map.entry("swprintf", new int[] { 1, 2 }),
+        Map.entry("swprintf_s", new int[] { 2, 2 }), Map.entry("wsprintfW", new int[] { 1, 2 }),
+        Map.entry("sprintf", new int[] { 1, 1 }), Map.entry("_snprintf", new int[] { 2, 1 }),
+        Map.entry("sprintf_s", new int[] { 2, 1 }), Map.entry("NKDbgPrintfW", new int[] { 0, 2 }),
+        Map.entry("wprintf", new int[] { 0, 2 }), Map.entry("printf", new int[] { 0, 1 }));
+    private static final Pattern CONVERSION =
+        Pattern.compile("%([-+ #0]*)(\\*|\\d+)?(?:\\.(\\*|\\d*))?(hh|h|ll|l|L|I64|I32|I|w|z)?(.)?");
+
+    /** The argument sizes a format takes on the Zune (4, or 8 for doubles and 64-bit
+     *  integers); null for a conversion this doesn't know. */
+    private List<Integer> formatWords(String fmt) {
+        List<Integer> out = new ArrayList<>();
+        Matcher m = CONVERSION.matcher(fmt);
+        int at = 0;
+        while (at < fmt.length() && m.find(at)) {
+            at = m.end();
+            String conv = m.group(5);
+            if (conv == null) return null;
+            if (conv.equals("%")) continue;
+            if ("*".equals(m.group(2))) out.add(4);
+            if ("*".equals(m.group(3))) out.add(4);
+            if ("eEfgGaA".contains(conv) || "I64".equals(m.group(4)) || "ll".equals(m.group(4))) out.add(8);
+            else if ("diouxXcCsSpnZ".contains(conv)) out.add(4);
+            else return null;
+        }
+        return out;
+    }
+
+    private String readString(Address a, int width) {
+        StringBuilder sb = new StringBuilder();
+        try {
+            for (int i = 0; i < 1024; i++) {
+                int c = width == 2 ? currentProgram.getMemory().getShort(a.add(2L * i)) & 0xffff
+                    : currentProgram.getMemory().getByte(a.add(i)) & 0xff;
+                if (c == 0) return sb.toString();
+                sb.append((char) c);
+            }
+        } catch (Exception ex) {
+            // not readable: no override
+        }
+        return null;
+    }
+
+    /** CALLs in hf to a printf-family import with a literal format: (call address ->
+     *  the signature that format asks for). */
+    private void formatCalls(HighFunction hf, Map<Address, FunctionDefinitionDataType> out) {
+        for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
+            PcodeOpAST op = it.next();
+            if (op.getOpcode() != PcodeOp.CALL) continue;
+            Function callee = getFunctionAt(op.getInput(0).getAddress());
+            if (callee != null && callee.isThunk()) callee = callee.getThunkedFunction(true);
+            if (callee == null) continue;
+            int[] spec = FORMATS.get(callee.getName());
+            if (spec == null || callee.getParameterCount() != spec[0] + 1 || op.getNumInputs() < spec[0] + 2) continue;
+            Varnode v = op.getInput(spec[0] + 1);
+            if (!v.isConstant()) continue;
+            String fmt = readString(toAddr(v.getOffset()), spec[1]);
+            List<Integer> words = fmt == null ? null : formatWords(fmt);
+            if (words == null) {
+                println("ZuneFixProtos: " + callee.getName() + " at " + op.getSeqnum().getTarget()
+                    + ": format at 0x" + Long.toHexString(v.getOffset()) + " not read");
+                continue;
+            }
+            StringBuilder name = new StringBuilder("z_fmt_" + callee.getName() + "_");
+            Parameter[] fixed = callee.getParameters();
+            ParameterDefinition[] ps = new ParameterDefinition[spec[0] + 1 + words.size()];
+            for (int i = 0; i <= spec[0]; i++)
+                ps[i] = new ParameterDefinitionImpl(fixed[i].getName(), fixed[i].getDataType(), null);
+            for (int i = 0; i < words.size(); i++) {
+                name.append(words.get(i));
+                ps[spec[0] + 1 + i] = new ParameterDefinitionImpl("a" + i,
+                    words.get(i) == 8 ? Undefined8DataType.dataType : Undefined4DataType.dataType, null);
+            }
+            FunctionDefinitionDataType sig = new FunctionDefinitionDataType(name.toString());
+            sig.setArguments(ps);
+            sig.setReturnType(callee.getReturnType());
+            out.put(op.getSeqnum().getTarget(), sig);
+        }
     }
 
     // ---- P. registers passed through to an indirect call --------------------------------
@@ -808,6 +902,7 @@ public class ZuneFixProtos extends GhidraScript {
 
         List<Function> voidFns = new ArrayList<>(), allFns = new ArrayList<>();
         Map<Function, Map<Address, Integer>> bareCalls = new LinkedHashMap<>();
+        Map<Function, Map<Address, FunctionDefinitionDataType>> fmtCalls = new LinkedHashMap<>();
         Map<Function, int[]> inputs = new LinkedHashMap<>();
         Map<Function, Integer> resultUsed = new HashMap<>();
         Map<Function, Integer> passK = new HashMap<>();
@@ -823,6 +918,9 @@ public class ZuneFixProtos extends GhidraScript {
             if (hf == null) continue;
             Map<Address, Integer> bare = new LinkedHashMap<>();
             bareIndirectCalls(hf, bare);
+            Map<Address, FunctionDefinitionDataType> fmts = new LinkedHashMap<>();
+            formatCalls(hf, fmts);
+            if (!fmts.isEmpty()) fmtCalls.put(f, fmts);
             int[] in = inputsBeyondParams(hf);
             if (in[0] >= 0 || in[1] >= 0) inputs.put(f, in);
             Address[] callAt = new Address[1];
@@ -939,6 +1037,18 @@ public class ZuneFixProtos extends GhidraScript {
             }
         }
 
+        int formats = 0;
+        for (Map.Entry<Function, Map<Address, FunctionDefinitionDataType>> e : fmtCalls.entrySet()) {
+            for (Map.Entry<Address, FunctionDefinitionDataType> c : e.getValue().entrySet()) {
+                try {
+                    HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), c.getValue());
+                    formats++;
+                } catch (Exception ex) {
+                    println("ZuneFixProtos: can't override the call at " + c.getKey() + ": " + ex.getMessage());
+                }
+            }
+        }
+
         int extended = 0;
         for (Map.Entry<Function, int[]> e : inputs.entrySet()) {
             try {
@@ -1048,6 +1158,6 @@ public class ZuneFixProtos extends GhidraScript {
         println("ZuneFixProtos: " + currentProgram.getName() + " params=" + extended + " returns=" + returns
             + " passed=" + passed + " unpassed=" + unpassed
             + " globals=" + globals + " skipped=" + skipped + " locked=" + locked + " (floats " + floats + ")"
-            + " pops=" + rets + " tails=" + tails + " frames=" + frames + " indirect=" + indirect + imports);
+            + " pops=" + rets + " tails=" + tails + " frames=" + frames + " indirect=" + indirect + " formats=" + formats + imports);
     }
 }
