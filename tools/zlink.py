@@ -54,7 +54,8 @@ import fixc  # noqa: E402
 from pe import PE  # noqa: E402
 
 HERE, ROOT = fixc.HERE, fixc.ROOT
-SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll")
+SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll", "zam_serv.dll",
+         "zmedia_serv.dll")
 RUNTIME = os.path.join(ROOT, "android", "runtime")
 SHIM = os.path.join(ROOT, "android", "shim")
 OUT = os.path.join(ROOT, "decomp", "link")
@@ -326,6 +327,16 @@ def main():
                 shim[name]["ret"].add(cls(ret))
                 shim[name]["by"].add(m)
                 rename[m].append(name)
+    # Imports the code never calls, only points at (zmedia_serv's vtables hold _purecall):
+    # no prototype in the header, but the slot still needs a shim address.
+    for m in mods:
+        imps = imports(heads[m])
+        for _, dll, name in slots(pes[m]):
+            if name not in imps and not by_lower.get(dll.lower()):
+                shim[name]["ret"].add("i")
+                shim[name]["by"].add(m)
+                if name not in rename[m]:
+                    rename[m].append(name)
     if disagree:
         print("  cross-module imports that disagree with the export (fix by rule first):")
         for d in disagree:
@@ -376,7 +387,7 @@ def main():
         imps, fill, slot_names = imports(heads[m]), {}, {}
         for slot, dll, name in slots(pes[m]):
             src = by_lower.get(dll.lower())
-            if name not in imps:
+            if name not in imps and (src or name not in shim):
                 print(f"  {m}: import slot 0x{slot:08x} ({dll} {name}) names no import in the header")
                 sys.exit(1)
             fill[slot] = pes[src].export_addrs()[name] if src else shim_addr[name]

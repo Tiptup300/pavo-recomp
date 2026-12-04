@@ -1,8 +1,10 @@
 /* Modules and processes: module handles are image addresses (as on WinCE), a module's
  * file is \Windows\<name>, and TerminateProcess on the current process ends the run. */
 #include <ctype.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <strings.h>
 #include <unistd.h>
 #include "shim.h"
@@ -77,4 +79,102 @@ uint32_t shim_SetSystemPowerState(uint32_t state, uint32_t flags) {
             name[i] = w[i] < 0x80 ? (char)w[i] : '?';
     }
     z_stop("SetSystemPowerState(\"%s\", 0x%x): the device would restart", name, flags);
+}
+
+/* ---- processes: one program here, so a "process" is an exe of the build whose entry
+ * runs on a thread of its own. zam_serv (the application manager) starts the shell this
+ * way: HKLM\Services\ZAM's DefaultApp is gemstone.exe. ---- */
+
+#define MAX_LAUNCHED 8
+
+uint32_t shim_DuplicateHandle(uint32_t from, uint32_t h, uint32_t to, uint32_t out, uint32_t access, uint32_t inherit,
+                              uint32_t options);
+
+static uint32_t launched[MAX_LAUNCHED];
+static int nlaunched;
+static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
+
+/* The build's exe named by a path or command line (its last path part, up to a space when
+ * it's a command line), or 0. */
+static const struct z_mod *exe_named(uint32_t s, int command, uint32_t *rest) {
+    char name[64];
+    const uint16_t *w = W16(s);
+    uint32_t i = 0, start = 0, n = 0;
+    if (command && w[0] == '"')
+        i = start = 1;
+    for (; w[i] && !(command && (w[i] == ' ' || w[i] == '"')); i++)
+        if (w[i] == '\\' || w[i] == '/')
+            start = i + 1;
+    if (rest) {
+        uint32_t r = i + (w[i] == '"');
+        while (w[r] == ' ')
+            r++;
+        *rest = s + 2 * r;
+    }
+    for (uint32_t k = start; k < i && n < sizeof name - 1; k++)
+        name[n++] = w[k] < 0x80 ? (char)w[k] : '?';
+    name[n] = 0;
+    for (const struct z_mod *const *m = z_mods; *m; m++)
+        if (!(*m)->dll && (*m)->entry && (*m)->lo < Z_SHIM_LO && !strcasecmp((*m)->name, name))
+            return *m;
+    char with_exe[72];
+    snprintf(with_exe, sizeof with_exe, "%s.exe", name);
+    for (const struct z_mod *const *m = z_mods; *m; m++)
+        if (!(*m)->dll && (*m)->entry && (*m)->lo < Z_SHIM_LO && !strcasecmp((*m)->name, with_exe))
+            return *m;
+    fprintf(stderr, "zrt: CreateProcessW(\"%s\"): not in the build\n", name);
+    return 0;
+}
+
+/* PROCESS_INFORMATION: {hProcess, hThread, dwProcessId, dwThreadId}. The entry gets
+ * WinMain's (hInstance, 0, command line, SW_SHOW). */
+uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t tsa, uint32_t inherit, uint32_t flags,
+                             uint32_t env, uint32_t cwd, uint32_t si, uint32_t pi) {
+    uint32_t args = 0;
+    const struct z_mod *m = app ? exe_named(app, 0, 0) : cmd ? exe_named(cmd, 1, &args) : 0;
+    if (!m) {
+        z_set_error(ERROR_FILE_NOT_FOUND);
+        return 0;
+    }
+    if (app)
+        args = cmd;
+    uint32_t n = args ? z_wlen(args) : 0, line = z_calloc(2 * (n + 1));
+    if (n)
+        memcpy(Z_MEM(line), Z_MEM(args), 2 * n);
+    uint32_t a[4] = {m->lo, 0, line, 5}, tid, thread;
+    fprintf(stderr, "zrt: CreateProcessW: %s starts\n", m->name);
+    uint32_t h = z_spawn(m->entry, a, &tid, &thread), box = z_alloc(4);
+    shim_DuplicateHandle(CURRENT_PROCESS, h, CURRENT_PROCESS, box, 0, 0, 2);   /* zrun's own */
+    pthread_mutex_lock(&plock);
+    if (nlaunched < MAX_LAUNCHED)
+        launched[nlaunched++] = U32(box)[0];
+    else
+        shim_CloseHandle(U32(box)[0]);
+    pthread_mutex_unlock(&plock);
+    z_free(box);
+    if (pi) {
+        uint32_t v[4] = {h, thread, 0x1000 + tid, tid};
+        memcpy(Z_MEM(pi), v, sizeof v);
+    } else {
+        shim_CloseHandle(h);
+        shim_CloseHandle(thread);
+    }
+    return 1;
+}
+
+int z_launched(void) {
+    pthread_mutex_lock(&plock);
+    int n = nlaunched;
+    pthread_mutex_unlock(&plock);
+    return n;
+}
+
+/* Until every started process has returned from its entry. */
+void z_wait_launched(void) {
+    for (int i = 0; i < z_launched(); i++) {
+        pthread_mutex_lock(&plock);
+        uint32_t h = launched[i];
+        pthread_mutex_unlock(&plock);
+        z_wait(1, &h, INFINITE, 0);
+    }
 }

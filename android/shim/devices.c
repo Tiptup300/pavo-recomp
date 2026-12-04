@@ -9,9 +9,15 @@
  * last error the service set; CloseHandle calls XXX_Close(open context). Caller and
  * service share one process here, so buffers pass as they are.
  *
- * The services are the ones whose DLL is in the build (z_exports); a channel of any other
- * stays "no driver" (files.c). zconfig_serv exports ZCO_Open and ZCO_Close at one address
- * (both return 1). */
+ * The services are the ones whose DLL is in the build (z_exports). A service listed under
+ * HKLM\Services but not built (znet_serv: network, omitted by design; the ones not yet
+ * converted) gets a stand-in channel: it opens, and each request succeeds as a device call
+ * with E_NOTIMPL as the service's answer, where the shell's protocol keeps it (offset 4
+ * of the request buffer). gemstone's start-up needs ZNE0: to open and answer (request 6,
+ * FUN_0007a04c, which reads only the device call's result). Driver channels outside
+ * HKLM\Services (touch, display, battery: "ZTP1:", "DSP1:", "BAT1:") stay "no driver"
+ * (files.c) until each gets a stand-in of its own. zconfig_serv exports ZCO_Open and
+ * ZCO_Close at one address (both return 1). */
 #include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -23,6 +29,7 @@
 #define MAX_SERVICES 32
 #define NO_ORDER 0xffffffffu
 #define ERROR_OPEN_FAILED 110u
+#define E_NOTIMPL 0x80004001u
 
 struct service {
     char key[64], prefix[8], dll[64];
@@ -90,7 +97,7 @@ void z_start_services(void) {
 
 static void device_close(void *p) {
     struct device *d = p;
-    if (d->s->close)
+    if (d->s->init && d->s->close)
         z_call(d->s->close)(d->ctx);
     free(d);
 }
@@ -99,7 +106,7 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
     struct service *s = 0;
     for (int i = 0; i < nservices && !s; i++) {
         struct service *t = &services[i];
-        int same = t->init && name[3] == '0' + t->index % 10;
+        int same = name[3] == '0' + t->index % 10;
         for (int j = 0; same && j < 3; j++)
             same = (name[j] | 0x20) == (t->prefix[j] | 0x20);
         if (same)
@@ -107,6 +114,14 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
     }
     if (!s)
         return 0;
+    if (!s->init) {                          /* not in the build: a stand-in */
+        if (!s->failed_told++)
+            fprintf(stderr, "zrt: CreateFileW(\"%s%u:\"): a stand-in (%s isn't in the build)\n", s->prefix, s->index,
+                    s->dll);
+        struct device *d = calloc(1, sizeof *d);
+        d->s = s;
+        return z_handle(K_DEVICE, d, device_close);
+    }
     if (!s->hinit) {
         if (!s->failed_told++)
             fprintf(stderr, "zrt: CreateFileW(\"%s%u:\"): the service didn't start (its Init returned 0)\n", s->prefix,
@@ -125,6 +140,20 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
     return z_handle(K_DEVICE, d, device_close);
 }
 
+/* The first requests, for bring-up: the shell's IPC buffers start with a 16-bit request
+ * number, and the service puts its HRESULT at offset 4 (gemstone's FUN_0006fdac). */
+static void trace(const struct service *s, uint32_t code, uint32_t buf, uint32_t n, uint32_t ok) {
+    static int count;
+    if (__atomic_fetch_add(&count, 1, __ATOMIC_RELAXED) >= 400)
+        return;
+    uint32_t req = buf && n >= 2 ? ((uint16_t *)Z_MEM(buf))[0] : 0xffff;
+    uint32_t hr = buf && n >= 8 ? U32(buf)[1] : 0;
+    fprintf(stderr, "zrt: ioctl %s 0x%x request %u (%u bytes): %s, hr 0x%08x\n", s->prefix, code, req, n,
+            ok ? "ok" : "failed", hr);
+    if ((!ok || (int32_t)hr < 0) && z_on_stop)
+        z_on_stop();                         /* who asked: zrun.c prints the frames */
+}
+
 uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
                               uint32_t nret, uint32_t overlapped) {
     struct obj *o = z_hold(h, K_DEVICE);
@@ -139,10 +168,18 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
     }
     struct device *d = z_data(o);
     uint32_t r = 0;
-    if (d->s->ioctl)
+    if (!d->s->init) {                       /* a stand-in: "not implemented" */
+        uint32_t buf = in ? in : out, n = in ? nin : nout;
+        if (buf && n >= 8)
+            U32(buf)[1] = E_NOTIMPL;
+        if (nret)
+            U32(nret)[0] = 0;
+        r = 1;
+    } else if (d->s->ioctl)
         r = z_call(d->s->ioctl)(d->ctx, code, in, nin, out, nout, nret);
     else
         z_set_error(ERROR_NOT_SUPPORTED);
+    trace(d->s, code, in ? in : out, in ? nin : nout, r);
     z_drop(o);
     return r;
 }

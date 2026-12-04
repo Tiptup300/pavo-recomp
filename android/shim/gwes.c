@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include "shim.h"
 
 #define SCREEN_W 272
@@ -20,6 +21,8 @@
 #define WM_CLOSE   0x0010u
 #define CW_USEDEFAULT 0x80000000u
 #define PM_REMOVE 1u
+#define WM_QUIT  0x0012u
+#define WM_TIMER 0x0113u
 #define SWP_NOSIZE 0x1u
 #define SWP_NOMOVE 0x2u
 #define GWL_WNDPROC  (-4)
@@ -320,18 +323,114 @@ uint32_t shim_PostThreadMessageW(uint32_t tid, uint32_t msg, uint32_t wp, uint32
     return 1;
 }
 
+uint32_t shim_PostMessageW(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp) {
+    pthread_mutex_lock(&glock);
+    struct win *w = win(hwnd);
+    uint32_t tid = w ? w->tid : 0;
+    pthread_mutex_unlock(&glock);
+    if (!tid)
+        return 0;
+    post(tid, hwnd, msg, wp, lp);
+    return 1;
+}
+
+/* Sent messages run on the caller's thread: WinCE would switch to the window's thread
+ * and wait, which this doesn't do yet. */
+uint32_t shim_SendMessageW(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp) { return send(hwnd, msg, wp, lp); }
+
+uint32_t shim_SendMessageTimeout(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp, uint32_t flags, uint32_t ms,
+                                 uint32_t result) {
+    uint32_t r = send(hwnd, msg, wp, lp);
+    if (result)
+        U32(result)[0] = r;
+    return 1;
+}
+
+/* No keyboard: nothing to translate into WM_CHAR. */
+uint32_t shim_TranslateMessage(uint32_t msg) { return 0; }
+
+/* ---- timers: WM_TIMER is made when the owner's queue has nothing else, as on Windows ---- */
+
+#define TIMERS 64
+
+static struct timer { int used; uint32_t hwnd, id, ms, proc, tid; uint32_t due; } timers[TIMERS];
+
+uint32_t shim_SetTimer(uint32_t hwnd, uint32_t id, uint32_t ms, uint32_t proc) {
+    static uint32_t next_id = 0x7f00;
+    pthread_mutex_lock(&glock);
+    uint32_t tid = z_thread_id();
+    if (hwnd) {
+        struct win *w = win(hwnd);
+        if (!w) {
+            pthread_mutex_unlock(&glock);
+            return 0;
+        }
+        tid = w->tid;
+    } else
+        id = next_id++;
+    struct timer *t = 0;
+    for (int i = 0; i < TIMERS && !t; i++)
+        if (timers[i].used && timers[i].hwnd == hwnd && timers[i].id == id && hwnd)
+            t = &timers[i];
+    for (int i = 0; i < TIMERS && !t; i++)
+        if (!timers[i].used)
+            t = &timers[i];
+    if (t)
+        *t = (struct timer){1, hwnd, id, ms ? ms : 1, proc, tid, shim_GetTickCount() + (ms ? ms : 1)};
+    pthread_mutex_unlock(&glock);
+    if (!t)
+        z_stop("SetTimer: all %d timers in use", TIMERS);
+    z_wake();
+    return id ? id : 1;
+}
+
+uint32_t shim_KillTimer(uint32_t hwnd, uint32_t id) {
+    int found = 0;
+    pthread_mutex_lock(&glock);
+    for (int i = 0; i < TIMERS; i++)
+        if (timers[i].used && timers[i].hwnd == hwnd && timers[i].id == id) {
+            timers[i].used = 0;
+            found = 1;
+        }
+    pthread_mutex_unlock(&glock);
+    return found;
+}
+
+/* The thread's first due timer (glock held), or 0; *wait gets the milliseconds until its
+ * next one (INFINITE when it has none). */
+static struct timer *due_timer(uint32_t tid, uint32_t *wait) {
+    uint32_t now = shim_GetTickCount();
+    struct timer *t = 0;
+    if (wait)
+        *wait = INFINITE;
+    for (int i = 0; i < TIMERS; i++) {
+        struct timer *x = &timers[i];
+        if (!x->used || x->tid != tid)
+            continue;
+        int32_t left = (int32_t)(x->due - now);
+        if (left <= 0 && !t)
+            t = x;
+        if (wait && (uint32_t)(left > 0 ? left : 0) < *wait)
+            *wait = left > 0 ? (uint32_t)left : 0;
+    }
+    return t;
+}
+
 /* hwnd 0: any message; -1: thread messages only. min and max both 0: any message. */
 uint32_t shim_PeekMessageW(uint32_t out, uint32_t hwnd, uint32_t min, uint32_t max, uint32_t remove) {
     struct qmsg *m = 0, **p;
+    int any = !min && !max;
     pthread_mutex_lock(&glock);
-    struct queue *q = queue_of(z_thread_id());
+    uint32_t tid = z_thread_id();
+    struct queue *q = queue_of(tid);
     for (p = &q->head; *p; p = &(*p)->next) {
         struct qmsg *x = *p;
-        if ((!hwnd || x->hwnd == (hwnd == 0xffffffffu ? 0 : hwnd)) && ((!min && !max) || (x->msg >= min && x->msg <= max))) {
+        if ((!hwnd || x->hwnd == (hwnd == 0xffffffffu ? 0 : hwnd)) && (any || (x->msg >= min && x->msg <= max))) {
             m = x;
             break;
         }
     }
+    int got = m != 0;
     if (m) {
         uint32_t v[7] = {m->hwnd, m->msg, m->wp, m->lp, m->time, 0, 0};
         memcpy(Z_MEM(out), v, sizeof v);
@@ -344,30 +443,76 @@ uint32_t shim_PeekMessageW(uint32_t out, uint32_t hwnd, uint32_t min, uint32_t m
             }
             free(m);
         }
+    } else if (any || (WM_TIMER >= min && WM_TIMER <= max)) {
+        struct timer *t = due_timer(tid, 0);
+        if (t && (!hwnd || hwnd == t->hwnd || (hwnd == 0xffffffffu && !t->hwnd))) {
+            uint32_t now = shim_GetTickCount();
+            uint32_t v[7] = {t->hwnd, WM_TIMER, t->id, t->proc, now, 0, 0};
+            memcpy(Z_MEM(out), v, sizeof v);
+            if (remove & PM_REMOVE)
+                t->due = now + t->ms;
+            got = 1;
+        }
     }
     pthread_mutex_unlock(&glock);
-    return m != 0;
+    return got;
 }
 
+/* WM_TIMER with a TIMERPROC (in lParam) calls it; anything else goes to its window. */
 uint32_t shim_DispatchMessageW(uint32_t msg) {
     const uint32_t *m = U32(msg);
+    if (m[1] == WM_TIMER && m[3])
+        return z_call(m[3])(m[0], WM_TIMER, m[2], m[4]);
     return m[0] ? send(m[0], m[1], m[2], m[3]) : 0;
 }
 
-/* z_wait's more(): this thread has a message waiting. */
+/* z_wait's more(): this thread has a message waiting, or a timer due. */
 static int input(void) {
     pthread_mutex_lock(&glock);
-    int r = my_queue && my_queue->head;
+    int r = my_queue && (my_queue->head || due_timer(my_queue->tid, 0));
     pthread_mutex_unlock(&glock);
     return r;
 }
 
+/* Wait for input or the handles, waking for the thread's next timer too. */
+static uint32_t wait_input(uint32_t n, const uint32_t *handles, uint32_t ms) {
+    uint32_t start = shim_GetTickCount();
+    for (;;) {
+        uint32_t next;
+        pthread_mutex_lock(&glock);
+        my_queue = queue_of(z_thread_id());
+        due_timer(my_queue->tid, &next);
+        pthread_mutex_unlock(&glock);
+        uint32_t left = ms;
+        if (ms != INFINITE) {
+            uint32_t gone = shim_GetTickCount() - start;
+            left = gone >= ms ? 0 : ms - gone;
+        }
+        uint32_t r = z_wait(n, handles, next < left ? next : left, input);
+        if (r != WAIT_TIMEOUT || next >= left)
+            return r;
+    }
+}
+
 /* Every posted message counts as input, whatever the wake mask and flags say. */
 uint32_t shim_MsgWaitForMultipleObjectsEx(uint32_t n, uint32_t handles, uint32_t ms, uint32_t mask, uint32_t flags) {
-    pthread_mutex_lock(&glock);
-    my_queue = queue_of(z_thread_id());
-    pthread_mutex_unlock(&glock);
-    return z_wait(n, n ? U32(handles) : 0, ms, input);
+    return wait_input(n, n ? U32(handles) : 0, ms);
+}
+
+/* 0 for WM_QUIT, else 1. */
+uint32_t shim_GetMessageW(uint32_t out, uint32_t hwnd, uint32_t min, uint32_t max) {
+    while (!shim_PeekMessageW(out, hwnd, min, max, PM_REMOVE)) {
+        if (input())                         /* waiting, but not for this filter */
+            usleep(1000);
+        else
+            wait_input(0, 0, INFINITE);
+    }
+    return U32(out)[1] != WM_QUIT;
+}
+
+uint32_t shim_PostQuitMessage(uint32_t code) {
+    post(z_thread_id(), 0, WM_QUIT, code, 0);
+    return 0;
 }
 
 /* ---- the screen ---- */

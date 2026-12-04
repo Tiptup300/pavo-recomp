@@ -8,6 +8,7 @@
  * stop prints its address and the chain of return addresses, which tools/zrun.py turns
  * into function names. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <dlfcn.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -15,11 +16,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <ucontext.h>
 #include <unistd.h>
 #include "zrt.h"
 
 void z_start_services(void);   /* android/shim/devices.c */
+int z_launched(void);          /* android/shim/process.c */
+void z_wait_launched(void);
 
 /* The table entry whose C function starts closest below pc: the firmware function pc is
  * probably in (the tables don't cover the runtime and libc, so it's only a hint for
@@ -51,6 +55,21 @@ static void frame(const char *what, uintptr_t pc) {
     }
 }
 
+/* pc, lr and the frame records: [fp] = the caller's fp, [fp + 8] = the return address,
+ * followed while they stay on a region stack and go up. */
+static void frames(ucontext_t *uc) {
+    uintptr_t pc = uc->uc_mcontext.pc, fp = uc->uc_mcontext.regs[29];
+    frame("pc", pc);
+    frame("lr", uc->uc_mcontext.regs[30]);
+    for (int i = 0; i < 64 && fp >= Z_STACKS_LO && fp + 16 <= Z_STACKS_HI && !(fp & 7); i++) {
+        uintptr_t next = *(uint64_t *)fp, ret = *(uint64_t *)(fp + 8);
+        frame("at", ret);
+        if (next <= fp)
+            break;
+        fp = next;
+    }
+}
+
 static void on_fault(int sig, siginfo_t *si, void *ucv) {
     ucontext_t *uc = ucv;
     uintptr_t a = (uintptr_t)si->si_addr;
@@ -64,11 +83,14 @@ static void on_fault(int sig, siginfo_t *si, void *ucv) {
     else
         fprintf(stderr, "zrun: fault: signal %d at 0x%" PRIxPTR "%s\n", sig, a,
                 a >= 0x100000000ull ? " (above 4 GB: a host pointer reached firmware code)" : "");
-    uintptr_t pc = uc->uc_mcontext.pc, fp = uc->uc_mcontext.regs[29];
-    frame("pc", pc);
-    frame("lr", uc->uc_mcontext.regs[30]);
-    /* The frame records: [fp] = the caller's fp, [fp + 8] = the return address. Only
-     * followed while they stay on a region stack and go up. */
+    frames(uc);
+    fflush(stderr);
+    _exit(3);
+}
+
+/* z_stop's frames, from its caller up. */
+static void stop_frames(void) {
+    uintptr_t fp = (uintptr_t)__builtin_frame_address(0);
     for (int i = 0; i < 64 && fp >= Z_STACKS_LO && fp + 16 <= Z_STACKS_HI && !(fp & 7); i++) {
         uintptr_t next = *(uint64_t *)fp, ret = *(uint64_t *)(fp + 8);
         frame("at", ret);
@@ -77,7 +99,38 @@ static void on_fault(int sig, siginfo_t *si, void *ucv) {
         fp = next;
     }
     fflush(stderr);
-    _exit(3);
+}
+
+/* A hang: tools/zrun.py's `timeout` sends SIGTERM, and every thread prints where it is
+ * ("zrun: thread N waits:" and its frames), then the run ends with 124 as timeout's own
+ * would. */
+static volatile int dumping;
+
+static void on_dump(int sig, siginfo_t *si, void *ucv) {
+    (void)sig;
+    (void)si;
+    fprintf(stderr, "zrun: thread %ld waits:\n", (long)syscall(SYS_gettid));
+    frames(ucv);
+    fflush(stderr);
+    dumping = 0;
+}
+
+static void on_term(int sig) {
+    (void)sig;
+    fprintf(stderr, "zrun: timed out; each thread's frames:\n");
+    DIR *d = opendir("/proc/self/task");
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        long tid = atol(e->d_name);
+        if (tid <= 0)
+            continue;
+        dumping = 1;
+        syscall(SYS_tgkill, getpid(), tid, SIGUSR1);
+        for (int i = 0; i < 100 && dumping; i++)
+            usleep(10000);
+    }
+    fflush(stderr);
+    _exit(124);
 }
 
 static void catch_faults(void) {
@@ -90,6 +143,12 @@ static void catch_faults(void) {
     int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP};
     for (unsigned i = 0; i < sizeof sigs / sizeof sigs[0]; i++)
         sigaction(sigs[i], &sa, NULL);
+    struct sigaction du = {0};
+    du.sa_sigaction = on_dump;
+    du.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&du.sa_mask);
+    sigaction(SIGUSR1, &du, NULL);
+    signal(SIGTERM, on_term);
 }
 
 static void *start(void *arg) {
@@ -103,6 +162,15 @@ static void *start(void *arg) {
         fprintf(stderr, "zrun: %s: DllMain returned %u\n", (*m)->name, r);
     }
     z_start_services();   /* services.exe's boot: before the shell starts */
+    /* The application manager (zam_serv) starts the shell itself, from a thread of its
+     * own; without it in the build, zrun starts each exe. */
+    for (int i = 0; i < 100 && !z_launched(); i++)
+        usleep(100000);
+    if (z_launched()) {
+        z_wait_launched();
+        fprintf(stderr, "zrun: every started process returned\n");
+        return NULL;
+    }
     for (const struct z_mod *const *m = z_mods; *m; m++) {
         if ((*m)->dll || !(*m)->entry || (*m)->lo >= Z_SHIM_LO)
             continue;
@@ -124,6 +192,7 @@ int main(int argc, char **argv) {
      * (crash_dump), which takes minutes under the emulator's ARM translation. */
     prctl(PR_SET_DUMPABLE, 0);
     catch_faults();
+    z_on_stop = stop_frames;
     if (z_load(argv[1]))
         return 5;
     uint64_t t;

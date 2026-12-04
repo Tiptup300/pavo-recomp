@@ -38,6 +38,7 @@ usage: python tools/fixc.py MODULE [MODULE ...] [--check] [--obj] [--samples N]
 import argparse
 import collections
 import glob
+import json
 import os
 import re
 import struct
@@ -460,6 +461,24 @@ def calls(text):
             i = j + 2
 
 
+def import_thunks(module):
+    """{import name: address of the module's import thunk} from graph.json. Code that
+    takes an import's address (zmedia_serv's wc.lpfnWndProc = DefWindowProcW) loads its
+    thunk's: the 12-byte stub that jumps through the import slot, which zlink maps to the
+    shim. In C the bare name would be the host function, a 64-bit pointer."""
+    path = os.path.join(ROOT, "decomp", module, "graph.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        g = json.load(f)
+    out = {}
+    for a, fn in g["functions"].items():
+        ext = [c for c in fn.get("calls", []) if c.startswith("ext:")]
+        if fn.get("thunk") and len(ext) == 1:
+            out.setdefault(ext[0].split("::")[-1], f"{int(a, 16):08x}")
+    return out
+
+
 def fn_values(text, addr):
     """A function name not being called becomes its original address."""
     n = 0
@@ -580,6 +599,8 @@ def fix(module):
     h, moved = order_structs(h)
     addr = {n: a for n, a in PROTO.findall(h)}
     addr.update({n: a for n, a in THUNK.findall(h)})
+    for n, a in import_thunks(module).items():
+        addr.setdefault(n, a)
     c, lit_ok, lit_missing = literals(c, image(module))
     c, n_calls = calls(c)
     c, n_fn = fn_values(c, addr)

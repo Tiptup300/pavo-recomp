@@ -2,7 +2,8 @@
 
     python tools/round.py [MODULE ...] [--no-rename] [--no-orig]
 
-Default modules: the slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe zconfig_serv.dll).
+Default modules: the slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe and the services
+zconfig_serv.dll zam_serv.dll zmedia_serv.dll).
   1. tools/rename.ps1 -Fix over all of them, again until ZuneFixProtos changes nothing
      in any module (at most 5 runs: modules feed each other through results_used files);
   2. tools/fixc.py MODULE --obj for every module, then tools/zlink.py when the whole
@@ -24,7 +25,8 @@ import emu
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.normpath(os.path.join(HERE, ".."))
-SLICE = ["zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll"]
+SLICE = ["zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll", "zam_serv.dll",
+         "zmedia_serv.dll"]
 BASH = r"C:\Program Files\Git\bin\bash.exe"
 # ZuneFixProtos summary counters that mean it changed the program this run.
 CHANGES = ("params", "returns", "passed", "unpassed", "globals", "pops", "tails")

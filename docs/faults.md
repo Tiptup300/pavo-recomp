@@ -5,6 +5,29 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-03, seventh run: all three services; gemstone reaches graphics
+
+zam_serv (518 of 520 same) and zmedia_serv (1,392 of 1,411 same, 19 to read) joined the
+build. Run by run: zmedia's `ZME_Init` waited forever for its power thread, which ended
+at once because `RequestPowerNotifications` was a stub (power.c now); then the thread
+needed `GetMessageW` (gwes.c: GetMessageW, PostMessageW, SendMessageW, timers as
+`WM_TIMER`); then `CreateWindowExW` called a garbage window proc: the C stored the import
+`DefWindowProcW` itself, a host address cut to 32 bits, where the original loads its
+import thunk's address (fixc: an import used as a value becomes its thunk's address,
+from graph.json; 2 in zmedia). All three services then start. zam_serv, the application
+manager, starts the shell itself with `CreateProcessW` (DefaultApp gemstone.exe):
+process.c now runs a built exe's entry on its own thread, and zrun.c waits for it
+instead of starting gemstone. gemstone's first request (ZME 0x200, request 32: the media
+library's root) failed with E_INVALIDARG until `WideCharToMultiByte` (locale.c: UTF-8
+and Windows-1252) let zmedia create the library's first entry on the empty Flash2. Its
+start-up then failed opening `ZNE0:` (znet_serv, omitted by design): services listed in
+the registry but not built now get stand-in channels that answer E_NOTIMPL. gemstone
+then goes through its service requests (ZME, ZCO, ZAM, ZNE) to `XuiRenderInitExclusive`,
+where zd3d calls `eglGetDisplay` (a stub returning 0) and stops at a debug break
+(`halt_baddata`). Tools: zrun prints every thread's frames on a timeout, z_stop prints
+its caller's frames, and devices.c traces requests (with frames for a failing one).
+Next: EGL and GLES.
+
 ## 2026-12-03, sixth run: zconfig_serv in-process
 
 zconfig_serv joined the build (171 of 174 functions same, 3 explained) and `devices.c`

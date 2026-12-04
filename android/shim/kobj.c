@@ -20,6 +20,7 @@ struct obj {
     int manual, signaled;                    /* event; a thread is signaled when it ends */
     uint32_t pulses, waiters;                /* event: manual-reset pulses, threads waiting */
     uint32_t fn, arg, tid, code;             /* thread */
+    uint32_t args[4]; int nargs;             /* a process's entry: 4 arguments */
     struct msg *head, *tail;                 /* queue */
     uint32_t nmsg, maxmsg, maxsize, flags, readers, writers;
     void *data;                              /* another file's object (z_handle) */
@@ -345,7 +346,8 @@ static void *thread_main(void *p) {
     o->tid = z_thread_id();
     pthread_cond_broadcast(&cond);
     pthread_mutex_unlock(&lock);
-    uint32_t code = z_call(o->fn)(o->arg);
+    uint32_t code = o->nargs == 4 ? z_call(o->fn)(o->args[0], o->args[1], o->args[2], o->args[3])
+                                  : z_call(o->fn)(o->arg);
     pthread_mutex_lock(&lock);
     o->code = code;
     o->signaled = 1;
@@ -357,21 +359,44 @@ static void *thread_main(void *p) {
     return 0;
 }
 
+static uint32_t spawn(struct obj *o, uint32_t tid);
+
 uint32_t shim_CreateThread(uint32_t sa, uint32_t stack, uint32_t fn, uint32_t arg, uint32_t flags, uint32_t tid) {
-    uint64_t t;
     if (flags & CREATE_SUSPENDED)
         z_stop("CreateThread(0x%08x, flags 0x%x): suspended threads aren't shimmed", fn, flags);
     struct obj *o = calloc(1, sizeof *o);
-    o->kind = K_THREAD;
-    o->refs = 2;                             /* the handle and the thread */
     o->fn = fn;
     o->arg = arg;
+    return spawn(o, tid);
+}
+
+/* For CreateProcessW (process.c): fn(a[0], a[1], a[2], a[3]) on a new thread; the handle
+ * is signaled when it returns. *second gets another handle to it (the process handle and
+ * the thread handle of PROCESS_INFORMATION). */
+uint32_t z_spawn(uint32_t fn, const uint32_t a[4], uint32_t *tid, uint32_t *second) {
+    struct obj *o = calloc(1, sizeof *o);
+    o->fn = fn;
+    memcpy(o->args, a, sizeof o->args);
+    o->nargs = 4;
+    uint32_t h = spawn(o, 0);
+    pthread_mutex_lock(&lock);
+    *tid = o->tid;
+    o->refs++;
+    *second = new_handle(o, 1);
+    pthread_mutex_unlock(&lock);
+    return h;
+}
+
+static uint32_t spawn(struct obj *o, uint32_t tid) {
+    uint64_t t;
+    o->kind = K_THREAD;
+    o->refs = 2;                             /* the handle and the thread */
     pthread_mutex_lock(&lock);
     uint32_t h = new_handle(o, 1);
     pthread_mutex_unlock(&lock);
     int e = z_thread(thread_main, o, &t);
     if (e)
-        z_stop("CreateThread(0x%08x): no thread (error %d)", fn, e);
+        z_stop("CreateThread(0x%08x): no thread (error %d)", o->fn, e);
     pthread_detach((pthread_t)t);
     pthread_mutex_lock(&lock);
     while (!o->tid)

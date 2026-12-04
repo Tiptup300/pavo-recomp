@@ -37,6 +37,7 @@ _Noreturn void halt_baddata(void);
  * 32-bit values) the first time it's called. */
 void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 _Noreturn void z_stop(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+extern void (*z_on_stop)(void);              /* zrun.c: print the frames before the abort */
 
 /* ---- the region (zload.c) ---- */
 #define Z_PAGE      0x1000u

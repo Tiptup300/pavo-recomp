@@ -29,7 +29,8 @@ OUT = os.path.join(ROOT, "docs", "census.md")
 SHIM = os.path.join(ROOT, "android", "shim")
 
 # The modules in the build (tools/zlink.py): the shell, the modules it loads, the services.
-FIRST_SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll")  # zlink.SLICE
+FIRST_SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll", "zam_serv.dll",
+               "zmedia_serv.dll")  # zlink.SLICE
 
 # Same function on Android. Keyed by import name; the value is the family.
 HOST = {}

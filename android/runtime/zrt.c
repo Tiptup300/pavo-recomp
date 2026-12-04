@@ -38,6 +38,8 @@ void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uin
                 (uint32_t)d);
 }
 
+void (*z_on_stop)(void);
+
 void z_stop(const char *fmt, ...) {
     va_list ap;
     va_start(ap, fmt);
@@ -45,5 +47,7 @@ void z_stop(const char *fmt, ...) {
     vfprintf(stderr, fmt, ap);
     fputc('\n', stderr);
     va_end(ap);
+    if (z_on_stop)
+        z_on_stop();
     abort();
 }

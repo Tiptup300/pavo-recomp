@@ -69,6 +69,12 @@ struct obj *z_hold(uint32_t h, int kind);
 void *z_data(struct obj *o);
 void z_drop(struct obj *o);
 uint32_t shim_CloseHandle(uint32_t h);
+/* kobj.c: fn(a[0..3]) on a new thread (a process's entry); its handle is signaled when fn
+ * returns; *second is another handle to it. */
+uint32_t z_spawn(uint32_t fn, const uint32_t a[4], uint32_t *tid, uint32_t *second);
+/* process.c: the processes CreateProcessW started (zrun.c waits for them). */
+int z_launched(void);
+void z_wait_launched(void);
 
 /* kobj.c: wait for any of n kernel-object handles (WAIT_OBJECT_0 + i), or for more()
  * to return nonzero (n), up to ms milliseconds (WAIT_TIMEOUT). more() runs with the
