@@ -14,9 +14,9 @@
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
-  5. fetches the frames the EGL shim saved (android/shim/egl.c: sS-NNNN.ppm and
-     sS-last.ppm per window surface, in the run's folder) into decomp/link/frames/ as PNG
-     pictures;
+  5. fetches the frames the EGL shim saved (android/shim/egl.c: P-sS-NNNN.ppm and
+     P-sS-last.ppm per process and window surface, in the run's folder) into
+     decomp/link/frames/ as PNG pictures;
   6. stops the emulator again if it started it, unless --keep.
 """
 import collections

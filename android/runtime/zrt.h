@@ -38,6 +38,7 @@ _Noreturn void halt_baddata(void);
 void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uint64_t d);
 _Noreturn void z_stop(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 extern void (*z_on_stop)(void);              /* zrun.c: print the frames before the abort */
+extern void (*z_on_start)(void);             /* zrun.c: attach this process's DLLs (once) */
 
 /* ---- the region (zload.c) ---- */
 #define Z_PAGE      0x1000u
@@ -62,4 +63,30 @@ uint32_t z_calloc(uint32_t n);
 void z_free(uint32_t p);
 uint32_t z_realloc(uint32_t p, uint32_t n);
 uint32_t z_size(uint32_t p);                 /* what was asked for */
+
+/* ---- processes (zload.c): each WinCE process an OS process, forked by zrun ---- */
+
+/* Memory every process sees at the same address (zeroed; stops when it's full), and locks
+ * that work across processes, for state the shim shares: get them before zrun forks (in
+ * a constructor). */
+#include <pthread.h>
+#include <stddef.h>
+void *z_shalloc(size_t n);
+void z_shfree(void *p);
+void z_shared_mutex(pthread_mutex_t *m);
+void z_shared_cond(pthread_cond_t *c);       /* waits time out on CLOCK_MONOTONIC */
+/* This process: 0 is services.exe (zrun's own), then one per exe in the build. */
+extern int z_proc;
+int z_proc_add(const char *name);            /* before forking: its index */
+void z_proc_enter(int p);                    /* in the forked process: become p */
+int z_proc_of(const char *name);             /* -1 if there's none */
+const char *z_proc_name(int p);
+int z_proc_pid(int p);
+/* Run fn(arg) in process p on a thread of its own (here, directly, if p is this one) and
+ * return what it returns; arg must be shared memory. */
+uint32_t z_call_in(int p, uint32_t (*fn)(void *), void *arg);
+
+/* Which module imports which, in the build (generated with z_mods, ended by 0). */
+struct z_dep { const char *module, *uses; };
+extern const struct z_dep z_deps[];
 #endif

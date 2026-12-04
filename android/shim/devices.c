@@ -17,7 +17,12 @@
  * FUN_0007a04c, which reads only the device call's result). Driver channels outside
  * HKLM\Services (touch, display, battery: "ZTP1:", "DSP1:", "BAT1:") stay "no driver"
  * (files.c) until each gets a stand-in of its own. zconfig_serv exports ZCO_Open and
- * ZCO_Close at one address (both return 1). */
+ * ZCO_Close at one address (both return 1).
+ *
+ * The services run in services.exe (process 0, zrun.c). A channel opened, used or closed
+ * from another process runs there, on a thread of its own, with the caller's buffers as
+ * they are (the heap, the stacks and the exes' images are shared memory) and the last
+ * error the service set passed back. */
 #include <dirent.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -39,10 +44,29 @@ struct service {
     int failed_told;
 };
 
-static struct service services[MAX_SERVICES];
-static int nservices;
+static struct service *services;             /* shared: MAX_SERVICES of them */
+static int *nservices;
+
+__attribute__((constructor)) static void init(void) {
+    services = z_shalloc(MAX_SERVICES * sizeof *services);
+    nservices = z_shalloc(sizeof *nservices);
+}
 
 struct device { struct service *s; uint32_t ctx; };
+
+/* A call into services.exe: its arguments, its result and the last error it left. */
+struct dcall { uint32_t a[8], error; struct device *d; };
+
+static uint32_t in_services(uint32_t (*fn)(void *), struct dcall *c) {
+    if (z_proc == 0)
+        return fn(c);
+    struct dcall *x = z_shalloc(sizeof *x);
+    *x = *c;
+    uint32_t r = z_call_in(0, fn, x);
+    z_set_error(x->error);
+    z_shfree(x);
+    return r;
+}
 
 static uint32_t export(const struct service *s, const char *fn) {
     char name[32];
@@ -60,8 +84,8 @@ static int by_order(const void *a, const void *b) {
 
 void z_start_services(void) {
     char key[64], path[96], missing[512] = "";
-    for (unsigned i = 0; nservices < MAX_SERVICES && z_reg_subkey("Services", i, key, sizeof key); i++) {
-        struct service *s = &services[nservices];
+    for (unsigned i = 0; *nservices < MAX_SERVICES && z_reg_subkey("Services", i, key, sizeof key); i++) {
+        struct service *s = &services[*nservices];
         memset(s, 0, sizeof *s);
         snprintf(s->key, sizeof s->key, "%s", key);
         snprintf(path, sizeof path, "Services\\%s", key);
@@ -76,10 +100,10 @@ void z_start_services(void) {
         s->open = export(s, "Open");
         s->ioctl = export(s, "IOControl");
         s->close = export(s, "Close");
-        nservices++;
+        (*nservices)++;
     }
-    qsort(services, nservices, sizeof services[0], by_order);
-    for (int i = 0; i < nservices; i++) {
+    qsort(services, *nservices, sizeof services[0], by_order);
+    for (int i = 0; i < *nservices; i++) {
         struct service *s = &services[i];
         if (!s->init) {
             size_t n = strlen(missing);
@@ -95,16 +119,33 @@ void z_start_services(void) {
         fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
 }
 
+static uint32_t close_here(void *p) {
+    struct dcall *c = p;
+    z_call(c->d->s->close)(c->d->ctx);
+    c->error = shim_GetLastError();
+    return 0;
+}
+
 static void device_close(void *p) {
     struct device *d = p;
-    if (d->s->init && d->s->close)
-        z_call(d->s->close)(d->ctx);
-    free(d);
+    if (d->s->init && d->s->close) {
+        struct dcall c = {.d = d};
+        in_services(close_here, &c);
+    }
+    z_shfree(d);
+}
+
+static uint32_t open_here(void *p) {
+    struct dcall *c = p;
+    struct service *s = c->d->s;
+    uint32_t ctx = s->open ? z_call(s->open)(s->hinit, c->a[0], c->a[1]) : s->hinit;
+    c->error = shim_GetLastError();
+    return ctx;
 }
 
 uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
     struct service *s = 0;
-    for (int i = 0; i < nservices && !s; i++) {
+    for (int i = 0; i < *nservices && !s; i++) {
         struct service *t = &services[i];
         int same = name[3] == '0' + t->index % 10;
         for (int j = 0; same && j < 3; j++)
@@ -118,7 +159,7 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
         if (!s->failed_told++)
             fprintf(stderr, "zrt: CreateFileW(\"%s%u:\"): a stand-in (%s isn't in the build)\n", s->prefix, s->index,
                     s->dll);
-        struct device *d = calloc(1, sizeof *d);
+        struct device *d = z_shalloc(sizeof *d);
         d->s = s;
         return z_handle(K_DEVICE, d, device_close);
     }
@@ -129,12 +170,18 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
         z_set_error(ERROR_FILE_NOT_FOUND);
         return INVALID_HANDLE_VALUE;
     }
-    uint32_t ctx = s->open ? z_call(s->open)(s->hinit, access, share) : s->hinit;
+    struct device probe = {s, 0};
+    struct dcall c = {.a = {access, share}, .d = &probe};
+    if (z_proc != 0)                         /* the device record goes to services.exe */
+        c.d = z_shalloc(sizeof *c.d), *c.d = probe;
+    uint32_t ctx = in_services(open_here, &c);
+    if (c.d != &probe)
+        z_shfree(c.d);
     if (!ctx) {
         z_set_error(ERROR_OPEN_FAILED);
         return INVALID_HANDLE_VALUE;
     }
-    struct device *d = malloc(sizeof *d);
+    struct device *d = z_shalloc(sizeof *d);
     d->s = s;
     d->ctx = ctx;
     return z_handle(K_DEVICE, d, device_close);
@@ -152,6 +199,13 @@ static void trace(const struct service *s, uint32_t code, uint32_t buf, uint32_t
             ok ? "ok" : "failed", hr);
     if ((!ok || (int32_t)hr < 0) && z_on_stop)
         z_on_stop();                         /* who asked: zrun.c prints the frames */
+}
+
+static uint32_t ioctl_here(void *p) {
+    struct dcall *c = p;
+    uint32_t r = z_call(c->d->s->ioctl)(c->d->ctx, c->a[0], c->a[1], c->a[2], c->a[3], c->a[4], c->a[5]);
+    c->error = shim_GetLastError();
+    return r;
 }
 
 uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
@@ -175,9 +229,10 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
         if (nret)
             U32(nret)[0] = 0;
         r = 1;
-    } else if (d->s->ioctl)
-        r = z_call(d->s->ioctl)(d->ctx, code, in, nin, out, nout, nret);
-    else
+    } else if (d->s->ioctl) {
+        struct dcall c = {.a = {code, in, nin, out, nout, nret}, .d = d};
+        r = in_services(ioctl_here, &c);
+    } else
         z_set_error(ERROR_NOT_SUPPORTED);
     trace(d->s, code, in ? in : out, in ? nin : nout, r);
     z_drop(o);

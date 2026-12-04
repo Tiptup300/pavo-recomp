@@ -81,18 +81,38 @@ uint32_t shim_SetSystemPowerState(uint32_t state, uint32_t flags) {
     z_stop("SetSystemPowerState(\"%s\", 0x%x): the device would restart", name, flags);
 }
 
-/* ---- processes: one program here, so a "process" is an exe of the build whose entry
- * runs on a thread of its own. zam_serv (the application manager) starts the shell this
- * way: HKLM\Services\ZAM's DefaultApp is gemstone.exe. ---- */
+/* ---- processes: each exe of the build has an OS process of its own, forked by zrun.c and
+ * waiting; CreateProcessW attaches its DLLs there and runs its entry on a new thread.
+ * zam_serv (the application manager) starts the shell this way: HKLM\Services\ZAM's
+ * DefaultApp is gemstone.exe. ---- */
 
 #define MAX_LAUNCHED 8
 
 uint32_t shim_DuplicateHandle(uint32_t from, uint32_t h, uint32_t to, uint32_t out, uint32_t access, uint32_t inherit,
                               uint32_t options);
 
-static uint32_t launched[MAX_LAUNCHED];
-static int nlaunched;
-static pthread_mutex_t plock = PTHREAD_MUTEX_INITIALIZER;
+/* Shared: zrun.c (services.exe) waits for the processes any process started. */
+static struct launches {
+    pthread_mutex_t lock;
+    uint32_t handles[MAX_LAUNCHED];
+    int n;
+} *L;
+
+__attribute__((constructor)) static void init(void) {
+    L = z_shalloc(sizeof *L);
+    z_shared_mutex(&L->lock);
+}
+
+/* In the exe's own process: its DLLs attached (zrun.c), then its entry on a new thread. */
+struct start { uint32_t entry, a[4], h, thread, tid; };
+
+static uint32_t start_here(void *p) {
+    struct start *s = p;
+    if (z_on_start)
+        z_on_start();
+    s->h = z_spawn(s->entry, s->a, &s->tid, &s->thread);
+    return 1;
+}
 
 /* The build's exe named by a path or command line (its last path part, up to a space when
  * it's a command line), or 0. */
@@ -126,6 +146,31 @@ static const struct z_mod *exe_named(uint32_t s, int command, uint32_t *rest) {
     return 0;
 }
 
+/* Start exe m with a command line (a wide string, or 0): handles to its process and its
+ * thread (the same object here) and the thread's id. zrun.c calls it too, when no service
+ * starts anything. */
+void z_create_process(const struct z_mod *m, uint32_t args, uint32_t *h, uint32_t *thread, uint32_t *tid) {
+    uint32_t n = args ? z_wlen(args) : 0, line = z_calloc(2 * (n + 1));
+    if (n)
+        memcpy(Z_MEM(line), Z_MEM(args), 2 * n);
+    struct start *st = z_shalloc(sizeof *st);
+    *st = (struct start){m->entry, {m->lo, 0, line, 5}};
+    int proc = z_proc_of(m->name);
+    fprintf(stderr, "zrt: CreateProcessW: %s starts%s\n", m->name, proc < 0 ? " (in this process: none of its own)" : "");
+    z_call_in(proc < 0 ? z_proc : proc, start_here, st);
+    *h = st->h, *thread = st->thread, *tid = st->tid;
+    z_shfree(st);
+    uint32_t box = z_alloc(4);
+    shim_DuplicateHandle(CURRENT_PROCESS, *h, CURRENT_PROCESS, box, 0, 0, 2);   /* zrun's own */
+    pthread_mutex_lock(&L->lock);
+    if (L->n < MAX_LAUNCHED)
+        L->handles[L->n++] = U32(box)[0];
+    else
+        shim_CloseHandle(U32(box)[0]);
+    pthread_mutex_unlock(&L->lock);
+    z_free(box);
+}
+
 /* PROCESS_INFORMATION: {hProcess, hThread, dwProcessId, dwThreadId}. The entry gets
  * WinMain's (hInstance, 0, command line, SW_SHOW). */
 uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t tsa, uint32_t inherit, uint32_t flags,
@@ -138,20 +183,8 @@ uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t 
     }
     if (app)
         args = cmd;
-    uint32_t n = args ? z_wlen(args) : 0, line = z_calloc(2 * (n + 1));
-    if (n)
-        memcpy(Z_MEM(line), Z_MEM(args), 2 * n);
-    uint32_t a[4] = {m->lo, 0, line, 5}, tid, thread;
-    fprintf(stderr, "zrt: CreateProcessW: %s starts\n", m->name);
-    uint32_t h = z_spawn(m->entry, a, &tid, &thread), box = z_alloc(4);
-    shim_DuplicateHandle(CURRENT_PROCESS, h, CURRENT_PROCESS, box, 0, 0, 2);   /* zrun's own */
-    pthread_mutex_lock(&plock);
-    if (nlaunched < MAX_LAUNCHED)
-        launched[nlaunched++] = U32(box)[0];
-    else
-        shim_CloseHandle(U32(box)[0]);
-    pthread_mutex_unlock(&plock);
-    z_free(box);
+    uint32_t h, thread, tid;
+    z_create_process(m, args, &h, &thread, &tid);
     if (pi) {
         uint32_t v[4] = {h, thread, 0x1000 + tid, tid};
         memcpy(Z_MEM(pi), v, sizeof v);
@@ -163,18 +196,18 @@ uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t 
 }
 
 int z_launched(void) {
-    pthread_mutex_lock(&plock);
-    int n = nlaunched;
-    pthread_mutex_unlock(&plock);
+    pthread_mutex_lock(&L->lock);
+    int n = L->n;
+    pthread_mutex_unlock(&L->lock);
     return n;
 }
 
 /* Until every started process has returned from its entry. */
 void z_wait_launched(void) {
     for (int i = 0; i < z_launched(); i++) {
-        pthread_mutex_lock(&plock);
-        uint32_t h = launched[i];
-        pthread_mutex_unlock(&plock);
+        pthread_mutex_lock(&L->lock);
+        uint32_t h = L->handles[i];
+        pthread_mutex_unlock(&L->lock);
         z_wait(1, &h, INFINITE, 0);
     }
 }

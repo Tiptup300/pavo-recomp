@@ -380,14 +380,27 @@ public class ZuneFixProtos extends GhidraScript {
 
     /** The highest k of r1-r3 that an instruction just before the call at a writes: back
      *  through its basic block, stopping at an earlier call (r1-r3 don't survive one); the
-     *  call's own target register doesn't count. 0 if none. */
+     *  call's own target register doesn't count. 0 if none.
+     *  Pass-through: when that walk reaches the function's entry (the call is on the one
+     *  straight path from it), a register of r1-r3 that holds one of the function's own
+     *  parameters and isn't written on the way still has it at the call, so it counts too
+     *  (zhud_serv's UI__Shared__ObjectProc(a, msg, obj) calls obj's vtable with (obj, msg)
+     *  by leaving r1 alone). */
     private int setBefore(Address a) {
         Instruction call = currentProgram.getListing().getInstructionAt(a);
         if (call == null) return 0;
         Set<Object> target = new HashSet<>(java.util.Arrays.asList(call.getInputObjects()));
+        Function f = currentProgram.getFunctionManager().getFunctionContaining(a);
+        Address entry = f == null ? null : f.getEntryPoint();
+        Set<Integer> written = new HashSet<>();
+        boolean fromEntry = false;
         int high = 0;
         Instruction cur = call;
-        for (int i = 0; i < 16; i++) {
+        for (int i = 0; i < 32; i++) {
+            if (cur.getAddress().equals(entry)) {
+                fromEntry = true;
+                break;
+            }
             boolean joined = false;
             for (Reference r : currentProgram.getReferenceManager().getReferencesTo(cur.getAddress()))
                 if (r.getReferenceType().isFlow() && !r.getReferenceType().isFallthrough()) joined = true;
@@ -396,12 +409,20 @@ public class ZuneFixProtos extends GhidraScript {
             if (p == null || p.getFlowType().isCall() || p.getFallThrough() == null
                 || !p.getFallThrough().equals(cur.getAddress())) break;
             for (Object o : p.getResultObjects()) {
-                if (!(o instanceof Register) || target.contains(o)) continue;
+                if (!(o instanceof Register)) continue;
                 String n = ((Register) o).getName();
-                for (int k = 1; k <= 3; k++) if (n.equals("r" + k)) high = Math.max(high, k);
+                for (int k = 1; k <= 3; k++)
+                    if (n.equals("r" + k)) {
+                        written.add(k);
+                        if (!target.contains(o)) high = Math.max(high, k);
+                    }
             }
             cur = p;
         }
+        if (fromEntry)
+            for (int k = 1; k <= 3 && k < f.getParameterCount(); k++)
+                if (!written.contains(k) && !target.contains(currentProgram.getRegister("r" + k)))
+                    high = Math.max(high, k);
         return high;
     }
 

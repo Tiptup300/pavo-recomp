@@ -39,6 +39,7 @@ void z_stub(const char *name, int *seen, uint64_t a, uint64_t b, uint64_t c, uin
 }
 
 void (*z_on_stop)(void);
+void (*z_on_start)(void);
 
 void z_stop(const char *fmt, ...) {
     va_list ap;

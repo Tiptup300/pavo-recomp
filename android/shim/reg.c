@@ -32,12 +32,20 @@
 struct val { struct val *next; uint16_t *name; uint32_t type, size; uint8_t *data; };
 struct key { struct key *parent, *child, *next; uint16_t *name; struct val *vals; int deleted; };
 
-static struct key roots[ROOTS];
-static pthread_mutex_t rlock = PTHREAD_MUTEX_INITIALIZER;
-static int loaded;
+/* In shared memory: every WinCE process (zrun.c) sees one registry, as on WinCE. */
+static struct registry {
+    struct key roots[ROOTS];
+    pthread_mutex_t lock;
+    int loaded;
+} *R;
+
+__attribute__((constructor)) static void init(void) {
+    R = z_shalloc(sizeof *R);
+    z_shared_mutex(&R->lock);
+}
 
 static uint16_t *wdup(const uint16_t *s, size_t n) {
-    uint16_t *d = malloc(2 * (n + 1));
+    uint16_t *d = z_shalloc(2 * (n + 1));
     memcpy(d, s, 2 * n);
     d[n] = 0;
     return d;
@@ -68,7 +76,7 @@ static struct key *child(struct key *k, const uint16_t *name, size_t n, int make
             return *p;
     if (!make)
         return 0;
-    struct key *c = calloc(1, sizeof *c);
+    struct key *c = z_shalloc(sizeof *c);
     c->parent = k;
     c->name = wdup(name, n);
     *p = c;                                  /* at the end: the hive's order is kept */
@@ -109,14 +117,14 @@ static void set_val(struct key *k, const uint16_t *name, size_t n, uint32_t type
             break;
     struct val *v = *p;
     if (!v) {
-        v = calloc(1, sizeof *v);
+        v = z_shalloc(sizeof *v);
         v->name = wdup(name, n);
         *p = v;
     }
-    free(v->data);
+    z_shfree(v->data);
     v->type = type;
     v->size = size;
-    v->data = malloc(size ? size : 1);
+    v->data = z_shalloc(size ? size : 1);
     memcpy(v->data, data, size);
 }
 
@@ -160,8 +168,8 @@ static void load(void) {
             if (h[2] >= ROOTS || i + 8 + 2 * n > end)
                 break;
             uint16_t *name = wdup((const uint16_t *)(d + i + 8), n);   /* aligned copy */
-            k = walk(&roots[h[2]], name, 1, 0);
-            free(name);
+            k = walk(&R->roots[h[2]], name, 1, 0);
+            z_shfree(name);
             keys++;
         } else if (k) {                      /* value: type, name length, size, name, data */
             uint32_t n = h[3], off = i + 10 + 2 * n;
@@ -169,7 +177,7 @@ static void load(void) {
                 break;
             uint16_t *name = wdup((const uint16_t *)(d + i + 10), n);
             set_val(k, name, wlen(name), h[2], d + off, h[4]);
-            free(name);
+            z_shfree(name);
             vals++;
         }
         i = end;
@@ -184,12 +192,12 @@ static void load(void) {
 
 static struct key *key_of(uint32_t h, struct obj **o) {
     *o = 0;
-    if (!loaded) {
-        loaded = 1;
+    if (!R->loaded) {
+        R->loaded = 1;
         load();
     }
     if (h >= ROOT_LO && h < ROOT_LO + ROOTS)
-        return &roots[h - ROOT_LO];
+        return &R->roots[h - ROOT_LO];
     *o = z_hold(h, K_KEY);
     return *o ? z_data(*o) : 0;
 }
@@ -201,9 +209,9 @@ static void done(struct obj *o) {
 
 uint32_t shim_RegOpenKeyExW(uint32_t h, uint32_t sub, uint32_t options, uint32_t sam, uint32_t out) {
     struct obj *o;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o), *s = k && !k->deleted ? walk(k, sub ? W16(sub) : 0, 0, 0) : 0;
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     if (!k)
         return ERROR_INVALID_HANDLE;
@@ -217,9 +225,9 @@ uint32_t shim_RegCreateKeyExW(uint32_t h, uint32_t sub, uint32_t reserved, uint3
                               uint32_t sam, uint32_t sa, uint32_t out, uint32_t disposition) {
     struct obj *o;
     int made = 0;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o), *s = k && !k->deleted ? walk(k, sub ? W16(sub) : 0, 1, &made) : 0;
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     if (!k)
         return ERROR_INVALID_HANDLE;
@@ -252,7 +260,7 @@ static void delete_tree(struct key *k) {
 uint32_t shim_RegDeleteKeyW(uint32_t h, uint32_t sub) {
     struct obj *o;
     uint32_t r = ERROR_SUCCESS;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o), *s = k ? walk(k, sub ? W16(sub) : 0, 0, 0) : 0;
     if (!k)
         r = ERROR_INVALID_HANDLE;
@@ -265,7 +273,7 @@ uint32_t shim_RegDeleteKeyW(uint32_t h, uint32_t sub) {
         *p = s->next;                        /* out of the tree; the memory stays */
         delete_tree(s);
     }
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     return r;
 }
@@ -302,7 +310,7 @@ uint32_t shim_RegEnumKeyExW(uint32_t h, uint32_t index, uint32_t name, uint32_t 
                             uint32_t cls_len, uint32_t written) {
     struct obj *o;
     uint32_t r;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o), *c = k && !k->deleted ? k->child : 0;
     for (uint32_t i = 0; c && i < index; i++)
         c = c->next;
@@ -311,7 +319,7 @@ uint32_t shim_RegEnumKeyExW(uint32_t h, uint32_t index, uint32_t name, uint32_t 
         U32(cls_len)[0] = 0;
     if (c && written)
         memset(Z_MEM(written), 0, 8);
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     return r;
 }
@@ -320,7 +328,7 @@ uint32_t shim_RegEnumValueW(uint32_t h, uint32_t index, uint32_t name, uint32_t 
                             uint32_t data, uint32_t size) {
     struct obj *o;
     uint32_t r;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o);
     struct val *v = k && !k->deleted ? k->vals : 0;
     for (uint32_t i = 0; v && i < index; i++)
@@ -328,7 +336,7 @@ uint32_t shim_RegEnumValueW(uint32_t h, uint32_t index, uint32_t name, uint32_t 
     r = !k ? ERROR_INVALID_HANDLE : !v ? ERROR_NO_MORE_ITEMS : put_name(v->name, name, len);
     if (r == ERROR_SUCCESS)
         r = put_data(v, type, data, size);
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     return r;
 }
@@ -337,11 +345,11 @@ uint32_t shim_RegQueryValueExW(uint32_t h, uint32_t name, uint32_t reserved, uin
                                uint32_t size) {
     struct obj *o;
     uint32_t r;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o);
     struct val *v = k && !k->deleted ? find_val(k, name ? W16(name) : 0) : 0;
     r = !k ? ERROR_INVALID_HANDLE : !v ? ERROR_FILE_NOT_FOUND : put_data(v, type, data, size);
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     return r;
 }
@@ -351,7 +359,7 @@ uint32_t shim_RegSetValueExW(uint32_t h, uint32_t name, uint32_t reserved, uint3
     static const uint16_t empty[1];
     struct obj *o;
     uint32_t r = ERROR_SUCCESS;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = key_of(h, &o);
     const uint16_t *n = name ? W16(name) : empty;
     if (!k)
@@ -360,7 +368,7 @@ uint32_t shim_RegSetValueExW(uint32_t h, uint32_t name, uint32_t reserved, uint3
         r = ERROR_KEY_DELETED;
     else
         set_val(k, n, wlen(n), type, data ? Z_MEM(data) : "", data ? size : 0);
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     done(o);
     return r;
 }
@@ -373,16 +381,16 @@ static struct key *host_key(const char *path) {
     for (; path[n] && n < 255; n++)
         w[n] = (uint8_t)path[n];
     w[n] = 0;
-    if (!loaded) {
-        loaded = 1;
+    if (!R->loaded) {
+        R->loaded = 1;
         load();
     }
-    struct key *k = walk(&roots[2], w, 0, 0);
+    struct key *k = walk(&R->roots[2], w, 0, 0);
     return k && !k->deleted ? k : 0;
 }
 
 int z_reg_subkey(const char *path, unsigned i, char *name, size_t size) {
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = host_key(path), *c = k ? k->child : 0;
     for (; c && i; i--)
         c = c->next;
@@ -392,7 +400,7 @@ int z_reg_subkey(const char *path, unsigned i, char *name, size_t size) {
             name[j] = c->name[j] < 0x80 ? (char)c->name[j] : '?';
         name[j] = 0;
     }
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     return c != 0;
 }
 
@@ -403,13 +411,13 @@ int z_reg_dword(const char *path, const char *value, uint32_t *out) {
     for (; value[n] && n < 63; n++)
         w[n] = (uint8_t)value[n];
     w[n] = 0;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = host_key(path);
     struct val *v = k ? find_val(k, w) : 0;
     int ok = v && v->type == 4 && v->size == 4;
     if (ok)
         memcpy(out, v->data, 4);
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     return ok;
 }
 
@@ -419,7 +427,7 @@ int z_reg_string(const char *path, const char *value, char *out, size_t size) {
     for (; value[n] && n < 63; n++)
         w[n] = (uint8_t)value[n];
     w[n] = 0;
-    pthread_mutex_lock(&rlock);
+    pthread_mutex_lock(&R->lock);
     struct key *k = host_key(path);
     struct val *v = k ? find_val(k, w) : 0;
     int ok = v && (v->type == 1 || v->type == 2);
@@ -434,6 +442,6 @@ int z_reg_string(const char *path, const char *value, char *out, size_t size) {
         }
         out[j] = 0;
     }
-    pthread_mutex_unlock(&rlock);
+    pthread_mutex_unlock(&R->lock);
     return ok;
 }

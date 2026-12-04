@@ -73,7 +73,9 @@ uint32_t shim_CloseHandle(uint32_t h);
 /* kobj.c: fn(a[0..3]) on a new thread (a process's entry); its handle is signaled when fn
  * returns; *second is another handle to it. */
 uint32_t z_spawn(uint32_t fn, const uint32_t a[4], uint32_t *tid, uint32_t *second);
-/* process.c: the processes CreateProcessW started (zrun.c waits for them). */
+/* process.c: start an exe in its process (CreateProcessW, and zrun.c); the processes
+ * started so far (zrun.c waits for them). */
+void z_create_process(const struct z_mod *m, uint32_t args, uint32_t *h, uint32_t *thread, uint32_t *tid);
 int z_launched(void);
 void z_wait_launched(void);
 
@@ -88,6 +90,7 @@ int z_post(uint32_t queue, const void *data, uint32_t size);
 
 /* sync.c */
 void z_set_error(uint32_t e);                /* SetLastError, for a shim that fails */
+uint32_t shim_GetLastError(void);
 uint32_t z_thread_id(void);                  /* GetCurrentThreadId */
 uint32_t z_process_id(void);                 /* GetCurrentProcessId */
 

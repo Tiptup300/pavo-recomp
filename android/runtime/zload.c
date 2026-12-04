@@ -4,7 +4,15 @@
  * PE headers and each section, w for writable sections, r for the rest) and DIR/image.bin,
  * both written by tools/zlink.py with the import slots already filled. The whole image
  * range of each module is mapped, the blocks copied in, and the read-only ones protected:
- * a stray write into code or constants faults instead of passing silently. */
+ * a stray write into code or constants faults instead of passing silently.
+ *
+ * WinCE processes (zrun.c): services.exe and each exe in the build run as OS processes of
+ * their own, forked from zrun before any thread starts, so each has its own copy of every
+ * DLL's data, as on WinCE (gemstone and zhud_serv in services.exe each have their xuidll
+ * and zd3d). Everything else is mapped shared: the exes' images (one process runs each),
+ * the stacks, the heap, and the shim's own state (z_shalloc: kernel objects, windows, the
+ * registry), so a handle, a name or a pointer to the heap or a stack means the same in
+ * every process, and services can read the buffers a caller passes them. */
 #define _GNU_SOURCE
 #include <errno.h>
 #include <inttypes.h>
@@ -12,11 +20,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/mman.h>
+#include <unistd.h>
 #include "zrt.h"
 
-static void *map_fixed(uint32_t a, uint32_t n, int prot) {
-    void *p = mmap(Z_MEM(a), n, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+static void *map_fixed(uint32_t a, uint32_t n, int prot, int shared) {
+    void *p = mmap(Z_MEM(a), n, prot, (shared ? MAP_SHARED : MAP_PRIVATE) | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE,
+                   -1, 0);
     return p == MAP_FAILED || p != Z_MEM(a) ? NULL : p;
 }
 
@@ -26,16 +37,16 @@ int z_load(const char *dir) {
     for (const struct z_mod *const *m = z_mods; *m; m++) {
         if ((*m)->lo >= Z_SHIM_LO)
             continue;
-        if (!map_fixed((*m)->lo, page_up((*m)->hi) - (*m)->lo, PROT_READ | PROT_WRITE)) {
+        if (!map_fixed((*m)->lo, page_up((*m)->hi) - (*m)->lo, PROT_READ | PROT_WRITE, !(*m)->dll)) {
             fprintf(stderr, "zrun: %s %08x-%08x: address range taken\n", (*m)->name, (*m)->lo, (*m)->hi);
             return -1;
         }
     }
-    if (!map_fixed(Z_STACKS_LO, Z_STACKS_HI - Z_STACKS_LO, PROT_READ | PROT_WRITE)) {
+    if (!map_fixed(Z_STACKS_LO, Z_STACKS_HI - Z_STACKS_LO, PROT_READ | PROT_WRITE, 1)) {
         fprintf(stderr, "zrun: stacks %08x-%08x: address range taken\n", Z_STACKS_LO, Z_STACKS_HI);
         return -1;
     }
-    if (!map_fixed(Z_HEAP_LO, Z_HEAP_HI - Z_HEAP_LO, PROT_READ | PROT_WRITE)) {
+    if (!map_fixed(Z_HEAP_LO, Z_HEAP_HI - Z_HEAP_LO, PROT_READ | PROT_WRITE, 1)) {
         fprintf(stderr, "zrun: heap %08x-%08x: address range taken\n", Z_HEAP_LO, Z_HEAP_HI);
         return -1;
     }
@@ -77,12 +88,196 @@ int z_load(const char *dir) {
     return 0;
 }
 
+/* ---- heaps: free lists by size up to 4 KB, first fit above, a bump pointer behind ----
+ * Two of them, both in shared memory with a process-shared lock: the region heap the
+ * firmware gets (z_alloc) and the shim's (z_shalloc), outside the region. Each block has
+ * a 16-byte header: its size (header included), the size asked for, and a tag telling a
+ * live block from a free one, so a bad or double free stops with its address; a free
+ * block keeps the next free one in its first 8 bytes. Nothing is merged yet. */
+
+#define HDR 16u
+#define LIVE 0x5a4c4956u
+#define FREE 0x5a465245u
+#define SMALL 4096u
+struct hdr { uint32_t size, asked, tag, pad; };
+struct heap {
+    pthread_mutex_t lock;
+    uintptr_t lo, hi, bump, small[SMALL / 16 + 1], large;
+};
+
+static struct hdr *H(uintptr_t block) { return (struct hdr *)block; }
+static uintptr_t *NEXT(uintptr_t block) { return (uintptr_t *)(block + HDR); }
+
+static uintptr_t heap_alloc(struct heap *h, size_t n) {
+    size_t size = (n < 16 ? 16 : (n + 15) & ~(size_t)15) + HDR;
+    uintptr_t block = 0;
+    if (n > h->hi - h->lo)
+        return 0;
+    pthread_mutex_lock(&h->lock);
+    if (size <= SMALL && h->small[size / 16]) {
+        block = h->small[size / 16];
+        h->small[size / 16] = *NEXT(block);
+    } else if (size > SMALL) {
+        for (uintptr_t *link = &h->large; *link; link = NEXT(*link)) {
+            if (H(*link)->size < size)
+                continue;
+            block = *link;
+            *link = *NEXT(block);
+            break;
+        }
+    }
+    if (!block && h->bump + size <= h->hi) {
+        block = h->bump;
+        h->bump += size;
+        H(block)->size = (uint32_t)size;
+    }
+    pthread_mutex_unlock(&h->lock);
+    if (!block)
+        return 0;
+    H(block)->asked = (uint32_t)n;
+    H(block)->tag = LIVE;
+    return block + HDR;
+}
+
+static uintptr_t live(struct heap *h, uintptr_t p, const char *what) {
+    uintptr_t block = p - HDR;
+    if (p < h->lo + HDR || p >= h->hi || (p & 15))
+        z_stop("%s of 0x%08" PRIxPTR ": not a heap address", what, p);
+    if (H(block)->tag != LIVE)
+        z_stop("%s of 0x%08" PRIxPTR ": %s", what, p, H(block)->tag == FREE ? "already freed" : "not a heap block");
+    return block;
+}
+
+static void heap_free(struct heap *h, uintptr_t p) {
+    uintptr_t block = live(h, p, "free");
+    pthread_mutex_lock(&h->lock);
+    H(block)->tag = FREE;
+    uintptr_t *list = H(block)->size <= SMALL ? &h->small[H(block)->size / 16] : &h->large;
+    *NEXT(block) = *list;
+    *list = block;
+    pthread_mutex_unlock(&h->lock);
+}
+
+/* ---- the shared state: a region every process maps, made before the first fork ---- */
+
+#define SHARED_SIZE (256u << 20)             /* reserved, not committed */
+#define MAX_PROCS 8
+
+struct call {
+    struct call *next;
+    uint32_t (*fn)(void *);
+    void *arg;
+    uint32_t result;
+    int done;
+};
+
+static struct shared {
+    struct heap firmware, shim;
+    uint32_t next_stack;
+    pthread_mutex_t lock;                    /* the processes' mailboxes */
+    pthread_cond_t cond;
+    int nprocs;
+    struct { int pid; char name[32]; struct call *head; } procs[MAX_PROCS];
+} *S;
+
+int z_proc;
+
+void z_shared_mutex(pthread_mutex_t *m) {
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_setpshared(&a, PTHREAD_PROCESS_SHARED);
+    pthread_mutex_init(m, &a);
+    pthread_mutexattr_destroy(&a);
+}
+
+void z_shared_cond(pthread_cond_t *c) {
+    pthread_condattr_t a;
+    pthread_condattr_init(&a);
+    pthread_condattr_setpshared(&a, PTHREAD_PROCESS_SHARED);
+    pthread_condattr_setclock(&a, CLOCK_MONOTONIC);
+    pthread_cond_init(c, &a);
+    pthread_condattr_destroy(&a);
+}
+
+/* Made on first use: the shim's constructors ask for their state before main runs, so
+ * before zrun forks. */
+static struct shared *shared(void) {
+    if (S)
+        return S;
+    uint8_t *base = mmap(NULL, SHARED_SIZE, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+    if (base == MAP_FAILED) {
+        fprintf(stderr, "zrun: no shared memory (%d)\n", errno);
+        abort();
+    }
+    S = (struct shared *)base;
+    fprintf(stderr, "zrun: shared memory at %p\n", (void *)base);
+    uintptr_t top = ((uintptr_t)(S + 1) + 15) & ~(uintptr_t)15;
+    z_shared_mutex(&S->shim.lock);
+    S->shim.lo = S->shim.bump = top;
+    S->shim.hi = (uintptr_t)base + SHARED_SIZE;
+    z_shared_mutex(&S->firmware.lock);
+    S->firmware.lo = S->firmware.bump = Z_HEAP_LO;
+    S->firmware.hi = Z_HEAP_HI;
+    S->next_stack = Z_STACKS_HI;
+    z_shared_mutex(&S->lock);
+    z_shared_cond(&S->cond);
+    S->nprocs = 1;
+    snprintf(S->procs[0].name, sizeof S->procs[0].name, "services.exe");
+    S->procs[0].pid = getpid();
+    return S;
+}
+
+void *z_shalloc(size_t n) {
+    void *p = (void *)heap_alloc(&shared()->shim, n);
+    if (!p)
+        z_stop("shared memory: out of room for %zu bytes", n);
+    memset(p, 0, n);
+    return p;
+}
+
+void z_shfree(void *p) {
+    if (p)
+        heap_free(&shared()->shim, (uintptr_t)p);
+}
+
+/* ---- the region heap ---- */
+
+uint32_t z_alloc(uint32_t n) { return (uint32_t)heap_alloc(&shared()->firmware, n); }
+
+uint32_t z_calloc(uint32_t n) {
+    uint32_t p = z_alloc(n);
+    if (p)
+        memset(Z_MEM(p), 0, n);
+    return p;
+}
+
+void z_free(uint32_t p) {
+    if (p)
+        heap_free(&shared()->firmware, p);
+}
+
+uint32_t z_size(uint32_t p) { return H(live(&shared()->firmware, p, "size"))->asked; }
+
+uint32_t z_realloc(uint32_t p, uint32_t n) {
+    if (!p)
+        return z_alloc(n);
+    uintptr_t block = live(&shared()->firmware, p, "realloc");
+    if (H(block)->size - HDR >= n) {
+        H(block)->asked = n;
+        return p;
+    }
+    uint32_t q = z_alloc(n);
+    if (q) {
+        memcpy(Z_MEM(q), Z_MEM(p), H(block)->asked);
+        z_free(p);
+    }
+    return q;
+}
+
 /* ---- threads: stacks in the region, so a local's address fits a 4-byte slot ---- */
 
-static uint32_t next_stack = Z_STACKS_HI;
-
 int z_thread(void *(*fn)(void *), void *arg, uint64_t *thread) {
-    uint32_t top = __atomic_fetch_sub(&next_stack, Z_STACK, __ATOMIC_RELAXED);
+    uint32_t top = __atomic_fetch_sub(&shared()->next_stack, Z_STACK, __ATOMIC_RELAXED);
     if (top - Z_STACK < Z_STACKS_LO)
         return EAGAIN;
     uint32_t base = top - Z_STACK;
@@ -100,93 +295,90 @@ int z_thread(void *(*fn)(void *), void *arg, uint64_t *thread) {
 
 int z_join(uint64_t thread) { return pthread_join((pthread_t)thread, NULL); }
 
-/* ---- the heap: free lists by size up to 4 KB, first fit above, a bump pointer behind ----
- * Each block has a 16-byte header: its size (header included), the size asked for, and a
- * tag telling a live block from a free one, so a bad or double free stops with its
- * address. Nothing is merged yet. */
+/* ---- processes: each has a mailbox of calls other processes want run in it (z_call_in),
+ * served by worker threads ---- */
 
-#define HDR 16u
-#define LIVE 0x5a4c4956u
-#define FREE 0x5a465245u
-#define SMALL 4096u
-struct hdr { uint32_t size, asked, tag, next; };
-static pthread_mutex_t heap_lock = PTHREAD_MUTEX_INITIALIZER;
-static uint32_t bump = Z_HEAP_LO, small[SMALL / 16 + 1], large;
+int z_proc_add(const char *name) {
+    struct shared *s = shared();
+    if (s->nprocs == MAX_PROCS)
+        return -1;
+    snprintf(s->procs[s->nprocs].name, sizeof s->procs[0].name, "%s", name);
+    return s->nprocs++;
+}
 
-static struct hdr *H(uint32_t block) { return Z_MEM(block); }
+int z_proc_of(const char *name) {
+    struct shared *s = shared();
+    for (int i = 0; i < s->nprocs; i++)
+        if (!strcasecmp(s->procs[i].name, name))
+            return i;
+    return -1;
+}
 
-uint32_t z_alloc(uint32_t n) {
-    uint32_t size = ((n + 15) & ~15u) + HDR, block = 0;
-    if (n > Z_HEAP_HI - Z_HEAP_LO)
-        return 0;
-    pthread_mutex_lock(&heap_lock);
-    if (size <= SMALL && small[size / 16]) {
-        block = small[size / 16];
-        small[size / 16] = H(block)->next;
-    } else if (size > SMALL) {
-        for (uint32_t *link = &large; *link; link = &H(*link)->next) {
-            if (H(*link)->size < size)
-                continue;
-            block = *link;
-            *link = H(block)->next;
-            break;
+const char *z_proc_name(int p) { return p >= 0 && p < shared()->nprocs ? S->procs[p].name : "?"; }
+int z_proc_pid(int p) { return p >= 0 && p < shared()->nprocs ? S->procs[p].pid : 0; }
+
+/* Workers: threads of this process (with region stacks: calls run firmware code) that
+ * take calls off its mailbox. One always waits: a worker taking a call when no other is
+ * idle starts another first, so a call can make calls of its own. */
+static int idle;                             /* this process's waiting workers (S->lock) */
+
+static void *worker(void *unused);
+
+static void more_workers(void) {
+    uint64_t t;
+    if (z_thread(worker, 0, &t))
+        z_stop("%s: no thread for calls from other processes", S->procs[z_proc].name);
+    pthread_detach((pthread_t)t);
+}
+
+static void *worker(void *unused) {
+    (void)unused;
+    pthread_mutex_lock(&S->lock);
+    for (;;) {
+        struct call *c = S->procs[z_proc].head;
+        if (!c) {
+            idle++;
+            pthread_cond_wait(&S->cond, &S->lock);
+            idle--;
+            continue;
         }
+        S->procs[z_proc].head = c->next;
+        int spare = idle > 0;
+        pthread_mutex_unlock(&S->lock);
+        if (!spare)
+            more_workers();
+        uint32_t r = c->fn(c->arg);
+        pthread_mutex_lock(&S->lock);
+        c->result = r;
+        c->done = 1;
+        pthread_cond_broadcast(&S->cond);
     }
-    if (!block && bump + size <= Z_HEAP_HI) {
-        block = bump;
-        bump += size;
-        H(block)->size = size;
-    }
-    pthread_mutex_unlock(&heap_lock);
-    if (!block)
-        return 0;
-    H(block)->asked = n;
-    H(block)->tag = LIVE;
-    return block + HDR;
+    return 0;
 }
 
-uint32_t z_calloc(uint32_t n) {
-    uint32_t p = z_alloc(n);
-    if (p)
-        memset(Z_MEM(p), 0, n);
-    return p;
+void z_proc_enter(int p) {
+    shared();
+    z_proc = p;
+    S->procs[p].pid = getpid();
+    more_workers();
 }
 
-static uint32_t live(uint32_t p, const char *what) {
-    uint32_t block = p - HDR;
-    if (p < Z_HEAP_LO + HDR || p >= Z_HEAP_HI || (p & 15))
-        z_stop("%s of 0x%08x: not a heap address", what, p);
-    if (H(block)->tag != LIVE)
-        z_stop("%s of 0x%08x: %s", what, p, H(block)->tag == FREE ? "already freed" : "not a heap block");
-    return block;
-}
-
-void z_free(uint32_t p) {
-    if (!p)
-        return;
-    uint32_t block = live(p, "free");
-    pthread_mutex_lock(&heap_lock);
-    H(block)->tag = FREE;
-    uint32_t *list = H(block)->size <= SMALL ? &small[H(block)->size / 16] : &large;
-    H(block)->next = *list;
-    *list = block;
-    pthread_mutex_unlock(&heap_lock);
-}
-
-uint32_t z_size(uint32_t p) { return H(live(p, "size"))->asked; }
-
-uint32_t z_realloc(uint32_t p, uint32_t n) {
-    if (!p)
-        return z_alloc(n);
-    uint32_t block = live(p, "realloc");
-    if (H(block)->size - HDR >= n) {
-        H(block)->asked = n;
-        return p;
-    }
-    uint32_t q = z_alloc(n);
-    if (q) {
-        memcpy(Z_MEM(q), Z_MEM(p), H(block)->asked);
-        z_free(p);
-    }
-    return q;
+uint32_t z_call_in(int p, uint32_t (*fn)(void *), void *arg) {
+    if (p == z_proc)
+        return fn(arg);
+    struct call *c = z_shalloc(sizeof *c);
+    c->fn = fn;
+    c->arg = arg;
+    pthread_mutex_lock(&S->lock);
+    struct call **tail = &S->procs[p].head;
+    while (*tail)
+        tail = &(*tail)->next;
+    *tail = c;
+    pthread_cond_broadcast(&S->cond);
+    while (!c->done)
+        pthread_cond_wait(&S->cond, &S->lock);
+    pthread_mutex_unlock(&S->lock);
+    uint32_t r = c->result;
+    z_shfree(c);
+    return r;
 }

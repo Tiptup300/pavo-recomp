@@ -6,8 +6,8 @@
  * Z_EGL_LO up, an index into a table. There's no window on the screen (the PC runs the
  * emulator headless, and a phone build will draw into an Android surface later): a window
  * surface is a pbuffer of the window's client size, and eglSwapBuffers reads the frame back
- * and writes some of them as PPM pictures into the working folder, per window surface S
- * (gemstone's and zhud_serv's): sS-NNNN.ppm for its frames 1, 2, 4, 8, ... and sS-last.ppm
+ * and writes some of them as PPM pictures into the working folder, per process P (gemstone,
+ * services) and window surface S: P-sS-NNNN.ppm for frames 1, 2, 4, 8, ... and P-sS-last.ppm
  * every 32 frames, which tools/zrun.py fetches. */
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
@@ -197,18 +197,21 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     uint32_t i = s - Z_EGL_LO - 1;
     int w = 0, h = 0;
     unsigned n = 0;
-    char name[32];
+    char name[64], who[16];
     pthread_mutex_lock(&elock);
     if (i < MAX_EGL && egl[i].kind == E_SURFACE)
         w = egl[i].w, h = egl[i].h, n = ++egl[i].frames;
     pthread_mutex_unlock(&elock);
+    snprintf(who, sizeof who, "%s", z_proc_name(z_proc));
+    if (strchr(who, '.'))
+        *strchr(who, '.') = 0;               /* "gemstone", "services" */
     if (w && !(n & (n - 1))) {
-        snprintf(name, sizeof name, "s%u-%04u.ppm", i + 1, n);
+        snprintf(name, sizeof name, "%s-s%u-%04u.ppm", who, i + 1, n);
         save(name, w, h);
-        fprintf(stderr, "zrt: egl: surface %u frame %u saved as %s\n", i + 1, n, name);
+        fprintf(stderr, "zrt: egl: %s surface %u frame %u saved as %s\n", who, i + 1, n, name);
     }
     if (w && n % 32 == 0) {
-        snprintf(name, sizeof name, "s%u-last.ppm", i + 1);
+        snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);
         save(name, w, h);
     }
     return eglSwapBuffers(DPY(dpy), SURF(s));
