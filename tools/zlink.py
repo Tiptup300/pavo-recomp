@@ -55,7 +55,7 @@ from pe import PE  # noqa: E402
 
 HERE, ROOT = fixc.HERE, fixc.ROOT
 SLICE = ("zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.dll", "zam_serv.dll",
-         "zmedia_serv.dll")
+         "zmedia_serv.dll", "zhud_serv.dll")
 RUNTIME = os.path.join(ROOT, "android", "runtime")
 SHIM = os.path.join(ROOT, "android", "shim")
 OUT = os.path.join(ROOT, "decomp", "link")

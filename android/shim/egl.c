@@ -1,12 +1,14 @@
-/* EGL over Android's (PLAN.md step 6). zd3d is the only caller: one display, one config,
- * one window surface and one context (FUN_4193b6a0), made current on the thread that draws.
+/* EGL over Android's (PLAN.md step 6). zd3d is the only caller: per device a display, a
+ * config, a window surface and a context (FUN_4193b6a0), made current on the thread that
+ * draws.
  *
  * EGL's objects are host pointers, so each one the firmware sees is a made-up handle from
  * Z_EGL_LO up, an index into a table. There's no window on the screen (the PC runs the
  * emulator headless, and a phone build will draw into an Android surface later): a window
  * surface is a pbuffer of the window's client size, and eglSwapBuffers reads the frame back
- * and writes some of them as PPM pictures into the working folder (frame-NNNN.ppm for
- * frames 1, 2, 4, 8, ...; last.ppm every 32 frames), which tools/zrun.py fetches. */
+ * and writes some of them as PPM pictures into the working folder, per window surface S
+ * (gemstone's and zhud_serv's): sS-NNNN.ppm for its frames 1, 2, 4, 8, ... and sS-last.ppm
+ * every 32 frames, which tools/zrun.py fetches. */
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
 #include <pthread.h>
@@ -19,7 +21,7 @@
 
 enum { E_DISPLAY = 1, E_CONFIG, E_SURFACE, E_CONTEXT };
 
-static struct { int kind; void *p; int w, h; } egl[MAX_EGL];
+static struct { int kind; void *p; int w, h; unsigned frames; } egl[MAX_EGL];
 static pthread_mutex_t elock = PTHREAD_MUTEX_INITIALIZER;
 static EGLint last_error = EGL_SUCCESS;   /* an error the shim itself found */
 
@@ -37,7 +39,7 @@ static uint32_t put(int kind, void *p, int w, int h) {
             free = i;
     }
     if (free >= 0)
-        egl[free].kind = kind, egl[free].p = p, egl[free].w = w, egl[free].h = h;
+        egl[free].kind = kind, egl[free].p = p, egl[free].w = w, egl[free].h = h, egl[free].frames = 0;
     pthread_mutex_unlock(&elock);
     if (free < 0) {
         fprintf(stderr, "zrt: egl: more than %d objects\n", MAX_EGL);
@@ -192,21 +194,22 @@ static void save(const char *name, int w, int h) {
 }
 
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
-    static unsigned frames;
     uint32_t i = s - Z_EGL_LO - 1;
     int w = 0, h = 0;
+    unsigned n = 0;
+    char name[32];
     pthread_mutex_lock(&elock);
     if (i < MAX_EGL && egl[i].kind == E_SURFACE)
-        w = egl[i].w, h = egl[i].h;
+        w = egl[i].w, h = egl[i].h, n = ++egl[i].frames;
     pthread_mutex_unlock(&elock);
-    unsigned n = __atomic_add_fetch(&frames, 1, __ATOMIC_RELAXED);
     if (w && !(n & (n - 1))) {
-        char name[32];
-        snprintf(name, sizeof name, "frame-%04u.ppm", n);
+        snprintf(name, sizeof name, "s%u-%04u.ppm", i + 1, n);
         save(name, w, h);
-        fprintf(stderr, "zrt: egl: frame %u saved as %s\n", n, name);
+        fprintf(stderr, "zrt: egl: surface %u frame %u saved as %s\n", i + 1, n, name);
     }
-    if (w && n % 32 == 0)
-        save("last.ppm", w, h);
+    if (w && n % 32 == 0) {
+        snprintf(name, sizeof name, "s%u-last.ppm", i + 1);
+        save(name, w, h);
+    }
     return eglSwapBuffers(DPY(dpy), SURF(s));
 }
