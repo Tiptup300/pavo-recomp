@@ -20,11 +20,12 @@
 
 /* Made-up handles: never memory, above the made-up import addresses (Z_SHIM_LO): heaps
  * from Z_HANDLE_LO (memory.c), kernel objects from Z_OBJ_LO (kobj.c), windows from
- * Z_HWND_LO and GDI objects from Z_GDI_LO (gwes.c). */
+ * Z_HWND_LO and GDI objects from Z_GDI_LO (gwes.c), EGL objects from Z_EGL_LO (egl.c). */
 #define Z_HANDLE_LO 0xf1000000u
 #define Z_OBJ_LO    0xf2000000u
 #define Z_HWND_LO   0xf3000000u
 #define Z_GDI_LO    0xf4000000u
+#define Z_EGL_LO    0xf5000000u
 
 /* GetLastError codes */
 #define ERROR_SUCCESS             0u
@@ -106,6 +107,13 @@ int z_reg_string(const char *path, const char *value, char *out, size_t size);
  * build answers to that name. */
 void z_start_services(void);
 uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share);
+
+/* gwes.c: a window's client size (1), or 0 when h isn't a window. */
+int z_window_size(uint32_t h, int *w, int *ht);
+
+/* shaders.c: the GLSL that stands in for one of zd3d's Tegra shader binaries (0 if it isn't
+ * one), GL_VERTEX_SHADER or GL_FRAGMENT_SHADER, and the blend it was built for (gles.c). */
+const char *z_glsl(uint32_t binary, uint32_t length, int *kind, int *blend);
 
 /* time.c */
 uint32_t shim_GetTickCount(void);

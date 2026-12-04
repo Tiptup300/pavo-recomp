@@ -14,13 +14,17 @@
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
-  5. stops the emulator again if it started it, unless --keep.
+  5. fetches the frames the EGL shim saved (android/shim/egl.c: frame-NNNN.ppm and
+     last.ppm in the run's folder) into decomp/link/frames/ as PNG pictures;
+  6. stops the emulator again if it started it, unless --keep.
 """
 import collections
 import os
 import re
+import struct
 import subprocess
 import sys
+import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import emu  # noqa: E402
@@ -106,6 +110,43 @@ def run_device(timeout):
     return text.replace("\r\n", "\n").splitlines(), attempt + 1
 
 
+def png(ppm, out):
+    """A binary PPM (P6, 8 bits) as a PNG, with the standard library only."""
+    with open(ppm, "rb") as f:
+        data = f.read()
+    fields, pos = [], 0
+    while len(fields) < 4:
+        m = re.compile(rb"\s*(#[^\n]*\n\s*)*(\S+)").match(data, pos)
+        fields.append(m.group(2))
+        pos = m.end()
+    w, h = int(fields[1]), int(fields[2])
+    pixels = data[pos + 1:pos + 1 + 3 * w * h]
+    raw = b"".join(b"\0" + pixels[3 * w * y:3 * w * (y + 1)] for y in range(h))
+
+    def chunk(kind, body):
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    with open(out, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+
+
+def fetch_frames():
+    """The frames the run saved, as decomp/link/frames/*.png; their names."""
+    names = emu.adb("shell", f"ls {DIR} 2>/dev/null").split()
+    names = [n for n in names if n.endswith(".ppm")]
+    d = os.path.join(OUT, "frames")
+    os.makedirs(d, exist_ok=True)
+    for old in os.listdir(d):
+        os.remove(os.path.join(d, old))
+    for n in names:
+        local = os.path.join(d, n)
+        emu.adb("pull", f"{DIR}/{n}", local)
+        png(local, local[:-4] + ".png")
+        os.remove(local)
+    return [n[:-4] + ".png" for n in sorted(names)]
+
+
 def summary(lines, launches):
     stubs = [l.split()[2].split("(")[0] for l in lines if l.startswith("zrt: stub ")]
     print(f"zrun: {launches} launch(es); {len(stubs)} stubs hit, in order: {' '.join(stubs) or '-'}")
@@ -126,6 +167,7 @@ def main():
     started = emu.start()
     try:
         lines, launches = run_device(timeout)
+        frames = fetch_frames()
     finally:
         if started and "--keep" not in args:
             emu.stop()
@@ -133,6 +175,8 @@ def main():
     with open(os.path.join(OUT, "run.log"), "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
     summary(lines, launches)
+    if frames:
+        print(f"zrun: {len(frames)} frames in decomp/link/frames: {' '.join(frames)}")
 
 
 if __name__ == "__main__":

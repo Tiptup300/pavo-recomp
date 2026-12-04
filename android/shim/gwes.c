@@ -282,6 +282,15 @@ uint32_t shim_GetClientRect(uint32_t h, uint32_t rect) {
     return o != 0;
 }
 
+int z_window_size(uint32_t h, int *w, int *ht) {
+    pthread_mutex_lock(&glock);
+    struct win *o = win(h);
+    if (o)
+        *w = o->w, *ht = o->h;
+    pthread_mutex_unlock(&glock);
+    return o != 0;
+}
+
 /* ---- messages: each thread's queue of posted messages. MSG is {hwnd, message, wParam,
  * lParam, time, pt.x, pt.y} ---- */
 

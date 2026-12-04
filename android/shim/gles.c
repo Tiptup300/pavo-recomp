@@ -1,0 +1,246 @@
+/* OpenGL ES 2 over Android's (PLAN.md step 6): zd3d's calls, with firmware addresses made
+ * host pointers, Direct3D texture formats made ES ones, and Tegra shader binaries made
+ * GLSL (shaders.c).
+ *
+ * zd3d never binds a buffer object, so every vertex, index and pixel pointer is firmware
+ * memory. Tegra blends in the fragment shader, so each of zd3d's fragment binaries is
+ * built for one Direct3D blend state (FUN_419390e0 picks it) while zd3d sets glBlendFunc
+ * once; here the blend goes back into GL's state, set when a program whose fragment shader
+ * stands for such a binary is used. */
+#include <GLES2/gl2.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "shim.h"
+
+#define GL_BGR      0x80e0u   /* Tegra's names for Direct3D's byte orders */
+#define GL_BGRA_EXT 0x80e1u
+#define MAX_NAMES   4096
+
+/* Per GL name: a shader's blend (-1: none), a program's (from its fragment shader). */
+static signed char shader_blend[MAX_NAMES], program_blend[MAX_NAMES];
+static int blend_now = -1;
+static int unpack = 4;
+
+static void set_blend(int b) {
+    static const GLenum src[4] = {GL_ONE, GL_SRC_ALPHA, GL_SRC_ALPHA, GL_CONSTANT_COLOR};
+    static const GLenum dst[4] = {GL_ZERO, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA};
+    if (b < 0 || b == blend_now)
+        return;
+    blend_now = b;
+    int c = b & 3;
+    if (b & 4)                        /* separate alpha: ONE, INVSRCALPHA */
+        glBlendFuncSeparate(src[c], dst[c], GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    else
+        glBlendFunc(src[c], dst[c]);
+}
+
+/* ---- programs and shaders ---- */
+
+uint32_t shim_glCreateProgram(void) {
+    GLuint p = glCreateProgram();
+    if (p < MAX_NAMES)
+        program_blend[p] = -1;
+    return p;
+}
+
+uint32_t shim_glCreateShader(uint32_t type) {
+    GLuint s = glCreateShader(type);
+    if (s < MAX_NAMES)
+        shader_blend[s] = -1;
+    return s;
+}
+
+void shim_glDeleteProgram(uint32_t p) { glDeleteProgram(p); }
+void shim_glDeleteShader(uint32_t s) { glDeleteShader(s); }
+
+void shim_glAttachShader(uint32_t p, uint32_t s) {
+    glAttachShader(p, s);
+    if (p < MAX_NAMES && s < MAX_NAMES && shader_blend[s] >= 0)
+        program_blend[p] = shader_blend[s];
+}
+
+void shim_glShaderBinary(uint32_t n, uint32_t shaders, uint32_t format, uint32_t binary, uint32_t length) {
+    for (uint32_t i = 0; i < n; i++) {
+        GLuint s = U32(shaders)[i];
+        int kind = 0, blend = -1;
+        GLint type = 0, ok = 0;
+        const char *src = z_glsl(binary, length, &kind, &blend);
+        glGetShaderiv(s, GL_SHADER_TYPE, &type);
+        if (!src || type != kind) {
+            fprintf(stderr, "zrt: glShaderBinary(0x%08x, %u bytes): not one of zd3d's shaders\n", binary, length);
+            continue;
+        }
+        glShaderSource(s, 1, &src, 0);
+        glCompileShader(s);
+        glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+        if (!ok) {
+            char log[1024] = "";
+            glGetShaderInfoLog(s, sizeof log, 0, log);
+            fprintf(stderr, "zrt: glShaderBinary(0x%08x): the GLSL didn't compile: %s\n%s\n", binary, log, src);
+        }
+        if (s < MAX_NAMES)
+            shader_blend[s] = (signed char)blend;
+    }
+}
+
+void shim_glLinkProgram(uint32_t p) {
+    GLint ok = 0;
+    glLinkProgram(p);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024] = "";
+        glGetProgramInfoLog(p, sizeof log, 0, log);
+        fprintf(stderr, "zrt: glLinkProgram(%u) failed: %s\n", p, log);
+    }
+}
+
+void shim_glUseProgram(uint32_t p) {
+    glUseProgram(p);
+    if (p && p < MAX_NAMES)
+        set_blend(program_blend[p]);
+}
+
+void shim_glGetProgramiv(uint32_t p, uint32_t pname, uint32_t params) {
+    GLint v = 0;
+    glGetProgramiv(p, pname, &v);
+    U32(params)[0] = v;
+}
+
+uint32_t shim_glGetUniformLocation(uint32_t p, uint32_t name) { return glGetUniformLocation(p, Z_MEM(name)); }
+void shim_glBindAttribLocation(uint32_t p, uint32_t i, uint32_t name) { glBindAttribLocation(p, i, Z_MEM(name)); }
+
+void shim_glUniform1fv(uint32_t l, uint32_t n, uint32_t v) { glUniform1fv(l, n, Z_MEM(v)); }
+void shim_glUniform1iv(uint32_t l, uint32_t n, uint32_t v) { glUniform1iv(l, n, Z_MEM(v)); }
+void shim_glUniform2fv(uint32_t l, uint32_t n, uint32_t v) { glUniform2fv(l, n, Z_MEM(v)); }
+void shim_glUniform3fv(uint32_t l, uint32_t n, uint32_t v) { glUniform3fv(l, n, Z_MEM(v)); }
+void shim_glUniform4fv(uint32_t l, uint32_t n, uint32_t v) { glUniform4fv(l, n, Z_MEM(v)); }
+void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) { glUniformMatrix4fv(l, n, t, Z_MEM(v)); }
+
+/* ---- drawing ---- */
+
+void shim_glVertexAttribPointer(uint32_t i, uint32_t size, uint32_t type, uint32_t norm, uint32_t stride, uint32_t p) {
+    glVertexAttribPointer(i, size, type, norm, stride, Z_MEM(p));
+}
+
+void shim_glEnableVertexAttribArray(uint32_t i) { glEnableVertexAttribArray(i); }
+void shim_glDisableVertexAttribArray(uint32_t i) { glDisableVertexAttribArray(i); }
+void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) { glDrawArrays(mode, first, n); }
+void shim_glDrawElements(uint32_t mode, uint32_t n, uint32_t type, uint32_t ix) { glDrawElements(mode, n, type, Z_MEM(ix)); }
+
+void shim_glBlendColor(float r, float g, float b, float a) { glBlendColor(r, g, b, a); }
+
+void shim_glBlendFunc(uint32_t s, uint32_t d) {
+    glBlendFunc(s, d);
+    blend_now = -1;
+}
+
+void shim_glClear(uint32_t m) { glClear(m); }
+void shim_glClearColor(float r, float g, float b, float a) { glClearColor(r, g, b, a); }
+void shim_glColorMask(uint32_t r, uint32_t g, uint32_t b, uint32_t a) { glColorMask(r, g, b, a); }
+void shim_glDepthMask(uint32_t f) { glDepthMask(f); }
+void shim_glDepthRangef(float n, float f) { glDepthRangef(n, f); }
+void shim_glStencilMask(uint32_t m) { glStencilMask(m); }
+void shim_glEnable(uint32_t c) { glEnable(c); }
+void shim_glDisable(uint32_t c) { glDisable(c); }
+void shim_glScissor(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { glScissor(x, y, w, h); }
+void shim_glViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { glViewport(x, y, w, h); }
+void shim_glFinish(void) { glFinish(); }
+
+/* ---- framebuffers ---- */
+
+void shim_glGenFramebuffers(uint32_t n, uint32_t names) { glGenFramebuffers(n, Z_MEM(names)); }
+void shim_glDeleteFramebuffers(uint32_t n, uint32_t names) { glDeleteFramebuffers(n, Z_MEM(names)); }
+void shim_glBindFramebuffer(uint32_t t, uint32_t f) { glBindFramebuffer(t, f); }
+uint32_t shim_glCheckFramebufferStatus(uint32_t t) { return glCheckFramebufferStatus(t); }
+
+void shim_glFramebufferTexture2D(uint32_t t, uint32_t at, uint32_t tt, uint32_t tex, uint32_t level) {
+    glFramebufferTexture2D(t, at, tt, tex, level);
+}
+
+/* GetRenderTargetData reads in the texture's format: BGRA or BGR bytes. */
+void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt, uint32_t type, uint32_t px) {
+    if (type != GL_UNSIGNED_BYTE || (fmt != GL_BGRA_EXT && fmt != GL_BGR)) {
+        glReadPixels(x, y, w, h, fmt, type, Z_MEM(px));
+        return;
+    }
+    uint8_t *rgba = malloc((size_t)w * h * 4), *out = Z_MEM(px);
+    GLint align = 4;
+    glGetIntegerv(GL_PACK_ALIGNMENT, &align);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glPixelStorei(GL_PACK_ALIGNMENT, align);
+    size_t k = fmt == GL_BGR ? 3 : 4, stride = (w * k + align - 1) / align * align;
+    for (uint32_t r = 0; r < h; r++)
+        for (uint32_t c = 0; c < w; c++) {
+            const uint8_t *s = rgba + 4 * ((size_t)r * w + c);
+            uint8_t *d = out + r * stride + k * c;
+            d[0] = s[2], d[1] = s[1], d[2] = s[0];
+            if (k == 4)
+                d[3] = s[3];
+        }
+    free(rgba);
+}
+
+/* ---- textures ---- */
+
+void shim_glGenTextures(uint32_t n, uint32_t names) { glGenTextures(n, Z_MEM(names)); }
+void shim_glDeleteTextures(uint32_t n, uint32_t names) { glDeleteTextures(n, Z_MEM(names)); }
+void shim_glBindTexture(uint32_t t, uint32_t tex) { glBindTexture(t, tex); }
+void shim_glTexParameteri(uint32_t t, uint32_t p, uint32_t v) { glTexParameteri(t, p, v); }
+
+void shim_glPixelStorei(uint32_t p, uint32_t v) {
+    if (p == GL_UNPACK_ALIGNMENT)
+        unpack = v;
+    glPixelStorei(p, v);
+}
+
+/* zd3d's formats (FUN_4193a2b0, FUN_4193a308) are Direct3D's under Tegra's names: BGRA bytes
+ * (A8R8G8B8, X8R8G8B8), BGR bytes (R8G8B8), BGR 5:6:5 (R5G6B5, which is ES's RGB 5:6:5 bit
+ * for bit), BGRA 5:5:5:1 (A1R5G5B5: alpha in the top bit) and alpha bytes (A8). ES 2 takes
+ * RGBA, RGB and ALPHA: the pixels are converted into a copy (the caller frees it when it
+ * isn't the firmware's own). */
+static const void *convert(uint32_t *fmt, uint32_t type, uint32_t w, uint32_t h, uint32_t px) {
+    if (*fmt == GL_BGR && type == GL_UNSIGNED_SHORT_5_6_5)
+        *fmt = GL_RGB;
+    if (!px || (*fmt != GL_BGRA_EXT && *fmt != GL_BGR)) {
+        if (*fmt == GL_BGRA_EXT)
+            *fmt = GL_RGBA;
+        return px ? Z_MEM(px) : 0;
+    }
+    const uint8_t *s = Z_MEM(px);
+    size_t k = *fmt == GL_BGR ? 3 : type == GL_UNSIGNED_BYTE ? 4 : 2;
+    size_t stride = (w * k + unpack - 1) / unpack * unpack, size = stride * h;
+    uint8_t *d = malloc(size ? size : 1);
+    memcpy(d, s, size);
+    for (uint32_t r = 0; r < h; r++) {
+        uint8_t *p = d + r * stride;
+        for (uint32_t c = 0; c < w; c++, p += k)
+            if (k >= 3) {
+                uint8_t t = p[0];
+                p[0] = p[2], p[2] = t;
+            } else {
+                uint16_t v = (uint16_t)(p[0] | p[1] << 8);
+                v = (uint16_t)((v << 1) | (v >> 15));   /* ARGB 1:5:5:5 -> RGBA 5:5:5:1 */
+                p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8);
+            }
+    }
+    *fmt = *fmt == GL_BGR ? GL_RGB : GL_RGBA;
+    return d;
+}
+
+void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t border,
+                       uint32_t fmt, uint32_t type, uint32_t px) {
+    const void *p = convert(&fmt, type, w, h, px);
+    glTexImage2D(t, level, fmt, w, h, border, fmt, type, p);
+    if (px && p != Z_MEM(px))
+        free((void *)p);
+}
+
+void shim_glTexSubImage2D(uint32_t t, uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt,
+                          uint32_t type, uint32_t px) {
+    const void *p = convert(&fmt, type, w, h, px);
+    glTexSubImage2D(t, level, x, y, w, h, fmt, type, p);
+    if (px && p != Z_MEM(px))
+        free((void *)p);
+}

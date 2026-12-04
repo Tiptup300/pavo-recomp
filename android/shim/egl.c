@@ -1,0 +1,212 @@
+/* EGL over Android's (PLAN.md step 6). zd3d is the only caller: one display, one config,
+ * one window surface and one context (FUN_4193b6a0), made current on the thread that draws.
+ *
+ * EGL's objects are host pointers, so each one the firmware sees is a made-up handle from
+ * Z_EGL_LO up, an index into a table. There's no window on the screen (the PC runs the
+ * emulator headless, and a phone build will draw into an Android surface later): a window
+ * surface is a pbuffer of the window's client size, and eglSwapBuffers reads the frame back
+ * and writes some of them as PPM pictures into the working folder (frame-NNNN.ppm for
+ * frames 1, 2, 4, 8, ...; last.ppm every 32 frames), which tools/zrun.py fetches. */
+#include <EGL/egl.h>
+#include <GLES2/gl2.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "shim.h"
+
+#define MAX_EGL 64
+
+enum { E_DISPLAY = 1, E_CONFIG, E_SURFACE, E_CONTEXT };
+
+static struct { int kind; void *p; int w, h; } egl[MAX_EGL];
+static pthread_mutex_t elock = PTHREAD_MUTEX_INITIALIZER;
+static EGLint last_error = EGL_SUCCESS;   /* an error the shim itself found */
+
+static uint32_t put(int kind, void *p, int w, int h) {
+    if (!p)
+        return 0;
+    pthread_mutex_lock(&elock);
+    int free = -1;
+    for (int i = 0; i < MAX_EGL; i++) {
+        if (egl[i].kind == kind && egl[i].p == p) {
+            pthread_mutex_unlock(&elock);
+            return Z_EGL_LO + i + 1;
+        }
+        if (!egl[i].kind && free < 0)
+            free = i;
+    }
+    if (free >= 0)
+        egl[free].kind = kind, egl[free].p = p, egl[free].w = w, egl[free].h = h;
+    pthread_mutex_unlock(&elock);
+    if (free < 0) {
+        fprintf(stderr, "zrt: egl: more than %d objects\n", MAX_EGL);
+        return 0;
+    }
+    return Z_EGL_LO + free + 1;
+}
+
+static void *get(uint32_t h, int kind) {
+    uint32_t i = h - Z_EGL_LO - 1;
+    void *p = 0;
+    pthread_mutex_lock(&elock);
+    if (i < MAX_EGL && egl[i].kind == kind)
+        p = egl[i].p;
+    pthread_mutex_unlock(&elock);
+    return p;
+}
+
+static void drop(uint32_t h) {
+    uint32_t i = h - Z_EGL_LO - 1;
+    pthread_mutex_lock(&elock);
+    if (i < MAX_EGL)
+        egl[i].kind = 0, egl[i].p = 0;
+    pthread_mutex_unlock(&elock);
+}
+
+#define DPY(h) ((EGLDisplay)get(h, E_DISPLAY))
+#define CFG(h) ((EGLConfig)get(h, E_CONFIG))
+#define SURF(h) ((EGLSurface)get(h, E_SURFACE))
+#define CTX(h) ((EGLContext)get(h, E_CONTEXT))
+
+uint32_t shim_eglGetDisplay(uint32_t native) {
+    return put(E_DISPLAY, eglGetDisplay(EGL_DEFAULT_DISPLAY), 0, 0);
+}
+
+uint32_t shim_eglInitialize(uint32_t dpy, uint32_t major, uint32_t minor) {
+    EGLint a = 0, b = 0;
+    EGLBoolean r = eglInitialize(DPY(dpy), &a, &b);
+    if (r) {
+        if (major)
+            U32(major)[0] = a;
+        if (minor)
+            U32(minor)[0] = b;
+        fprintf(stderr, "zrt: egl: EGL %d.%d, %s\n", a, b, eglQueryString(DPY(dpy), EGL_VENDOR));
+    } else
+        fprintf(stderr, "zrt: egl: eglInitialize failed (0x%x)\n", eglGetError());
+    return r;
+}
+
+uint32_t shim_eglTerminate(uint32_t dpy) { return eglTerminate(DPY(dpy)); }
+uint32_t shim_eglBindAPI(uint32_t api) { return eglBindAPI(api); }
+uint32_t shim_eglReleaseThread(void) { return eglReleaseThread(); }
+
+uint32_t shim_eglGetError(void) {
+    EGLint e = __atomic_exchange_n(&last_error, EGL_SUCCESS, __ATOMIC_RELAXED);
+    EGLint h = eglGetError();
+    return e != EGL_SUCCESS ? e : h;
+}
+
+/* The firmware's attribute list, with the surface type a pbuffer instead of a window. */
+uint32_t shim_eglChooseConfig(uint32_t dpy, uint32_t attribs, uint32_t configs, uint32_t size, uint32_t count) {
+    EGLint a[64], n = 0, got = 0;
+    const uint32_t *f = attribs ? U32(attribs) : 0;
+    for (int i = 0; f && f[i] != EGL_NONE && n < 60; i += 2)
+        if (f[i] != EGL_SURFACE_TYPE)
+            a[n++] = f[i], a[n++] = f[i + 1];
+    a[n++] = EGL_SURFACE_TYPE, a[n++] = EGL_PBUFFER_BIT, a[n] = EGL_NONE;
+    EGLConfig c[16];
+    EGLint want = size < 16 ? (EGLint)size : 16;
+    if (!eglChooseConfig(DPY(dpy), a, configs ? c : 0, configs ? want : 0, &got)) {
+        fprintf(stderr, "zrt: egl: eglChooseConfig failed (0x%x)\n", eglGetError());
+        return 0;
+    }
+    for (int i = 0; configs && i < got; i++)
+        U32(configs)[i] = put(E_CONFIG, c[i], 0, 0);
+    if (count)
+        U32(count)[0] = got;
+    return 1;
+}
+
+uint32_t shim_eglCreateWindowSurface(uint32_t dpy, uint32_t cfg, uint32_t window, uint32_t attribs) {
+    int w = 0, h = 0;
+    if (!z_window_size(window, &w, &h) || w <= 0 || h <= 0) {
+        __atomic_store_n(&last_error, EGL_BAD_NATIVE_WINDOW, __ATOMIC_RELAXED);
+        return 0;
+    }
+    const EGLint a[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
+    EGLSurface s = eglCreatePbufferSurface(DPY(dpy), CFG(cfg), a);
+    if (s == EGL_NO_SURFACE) {
+        fprintf(stderr, "zrt: egl: eglCreatePbufferSurface(%dx%d) failed (0x%x)\n", w, h, eglGetError());
+        return 0;
+    }
+    fprintf(stderr, "zrt: egl: window 0x%x: a %dx%d pbuffer\n", window, w, h);
+    return put(E_SURFACE, s, w, h);
+}
+
+uint32_t shim_eglCreateContext(uint32_t dpy, uint32_t cfg, uint32_t share, uint32_t attribs) {
+    EGLint a[16], n = 0;
+    const uint32_t *f = attribs ? U32(attribs) : 0;
+    for (int i = 0; f && f[i] != EGL_NONE && n < 14; i += 2)
+        a[n++] = f[i], a[n++] = f[i + 1];
+    a[n] = EGL_NONE;
+    EGLContext c = eglCreateContext(DPY(dpy), CFG(cfg), share ? CTX(share) : EGL_NO_CONTEXT, a);
+    if (c == EGL_NO_CONTEXT)
+        fprintf(stderr, "zrt: egl: eglCreateContext failed (0x%x)\n", eglGetError());
+    return put(E_CONTEXT, c, 0, 0);
+}
+
+uint32_t shim_eglDestroySurface(uint32_t dpy, uint32_t s) {
+    EGLBoolean r = eglDestroySurface(DPY(dpy), SURF(s));
+    drop(s);
+    return r;
+}
+
+uint32_t shim_eglDestroyContext(uint32_t dpy, uint32_t c) {
+    EGLBoolean r = eglDestroyContext(DPY(dpy), CTX(c));
+    drop(c);
+    return r;
+}
+
+uint32_t shim_eglMakeCurrent(uint32_t dpy, uint32_t draw, uint32_t read, uint32_t ctx) {
+    EGLBoolean r = eglMakeCurrent(DPY(dpy), draw ? SURF(draw) : EGL_NO_SURFACE, read ? SURF(read) : EGL_NO_SURFACE,
+                                  ctx ? CTX(ctx) : EGL_NO_CONTEXT);
+    if (!r)
+        fprintf(stderr, "zrt: egl: eglMakeCurrent failed (0x%x)\n", eglGetError());
+    return r;
+}
+
+/* A frame as a binary PPM, top row first. */
+static void save(const char *name, int w, int h) {
+    GLint fb = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    if (fb)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    uint8_t *px = malloc((size_t)w * h * 4), *row = malloc((size_t)w * 3);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    if (fb)
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+    FILE *f = fopen(name, "wb");
+    if (f) {
+        fprintf(f, "P6\n%d %d\n255\n", w, h);
+        for (int y = h - 1; y >= 0; y--) {
+            for (int x = 0; x < w; x++)
+                memcpy(row + 3 * x, px + 4 * ((size_t)y * w + x), 3);
+            fwrite(row, 3, w, f);
+        }
+        fclose(f);
+    }
+    free(px);
+    free(row);
+}
+
+uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
+    static unsigned frames;
+    uint32_t i = s - Z_EGL_LO - 1;
+    int w = 0, h = 0;
+    pthread_mutex_lock(&elock);
+    if (i < MAX_EGL && egl[i].kind == E_SURFACE)
+        w = egl[i].w, h = egl[i].h;
+    pthread_mutex_unlock(&elock);
+    unsigned n = __atomic_add_fetch(&frames, 1, __ATOMIC_RELAXED);
+    if (w && !(n & (n - 1))) {
+        char name[32];
+        snprintf(name, sizeof name, "frame-%04u.ppm", n);
+        save(name, w, h);
+        fprintf(stderr, "zrt: egl: frame %u saved as %s\n", n, name);
+    }
+    if (w && n % 32 == 0)
+        save("last.ppm", w, h);
+    return eglSwapBuffers(DPY(dpy), SURF(s));
+}

@@ -30,7 +30,7 @@ Then, in decomp/link/:
                    and the rest there)
   slice.o          the four modules joined
   libzslice.so     slice.o + shim_gen + zmods + android/shim + android/runtime, linked with
-                   --no-undefined: nothing is missing
+                   --no-undefined: nothing is missing (libm, Android's EGL and GLES 2)
   zrun             the same, with android/runtime/zrun.c's main: the bring-up program
                    (tools/zrun.py runs it)
 Each module's call table also maps its import thunks (the 12-byte stubs that jump through
@@ -438,10 +438,10 @@ def main():
         run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-lEGL", "-lGLESv2"],
         "libzslice.so")
     exe = os.path.join(OUT, "zrun")
-    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl"], "zrun")
+    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2"], "zrun")
     print(f"slice: {ncross} cross-module imports agree with their exports; {len(names)} shim imports "
           f"({len(names) - nstub} with a shim, {nstub} stubs); {nslots} import slots filled in "
           f"{os.path.relpath(os.path.join(OUT, 'image.bin'), ROOT)}; {os.path.relpath(so, ROOT)} "
