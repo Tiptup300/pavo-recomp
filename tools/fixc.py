@@ -643,9 +643,15 @@ def diagnose(cfile):
     return out
 
 
+INDIRECTION = "indirection requires pointer operand"
+
+
 def add_casts(cfile, errs):
     """Wrap each -Wint-conversion expression (and each code address passed for a function
-    pointer) in a cast to the type clang expected."""
+    pointer) in a cast to the type clang expected. And an integer Ghidra dereferences: it
+    can type a local undefined4 and still print *local, when a call override's undefined4
+    parameter took &local (zmedia_serv's FUN_41a44ddc, *local_2c + 0xc for a vtable): that
+    operand becomes a 32-bit pointer to an undefined4, Ghidra's 4-byte slot."""
     with open(cfile, encoding="utf-8") as f:
         text = f.read()
     starts = [0]
@@ -653,11 +659,16 @@ def add_casts(cfile, errs):
         starts.append(starts[-1] + len(line) + 1)
     edits = []
     for path, ln, col, ranges, msg in errs:
-        m = CAST_TO.search(msg)
-        fixable = "[-Wint-conversion]" in msg or "[-Wincompatible-function-pointer-types]" in msg
-        if not fixable or not m or not ranges or os.path.abspath(path) != os.path.abspath(cfile):
+        if not ranges or os.path.abspath(path) != os.path.abspath(cfile):
             continue
         l1, c1, l2, c2 = ranges[-1]   # the range may span lines (wrapped arguments)
+        if INDIRECTION in msg:
+            edits.append((starts[l1 - 1] + c1 - 1, starts[l2 - 1] + c2 - 1, "undefined4 * P32"))
+            continue
+        m = CAST_TO.search(msg)
+        fixable = "[-Wint-conversion]" in msg or "[-Wincompatible-function-pointer-types]" in msg
+        if not fixable or not m:
+            continue
         edits.append((starts[l1 - 1] + c1 - 1, starts[l2 - 1] + c2 - 1, m.group(1)))
     n, last = 0, len(text) + 1
     for s, e, t in sorted(set(edits), reverse=True):

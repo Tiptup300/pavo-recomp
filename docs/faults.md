@@ -5,6 +5,31 @@ Each run of `python tools/zrun.py` (the first slice on the Android emulator, PLA
 showed: where it stopped or faulted, by function, module and original address, and the
 fix. Newest first.
 
+## 2026-12-03 to 05, runs 8 to 12: graphics, zhud_serv, two processes, the first frames
+
+- **Run 8** (EGL, GLES and the GLSL shaders in): EGL 1.4 comes up and the 272x480
+  pbuffer is made; gemstone then waits forever for the event `ZHud/Ready`
+  (FUN_0007286c), which zhud_serv sets after its first frame. zhud_serv converted
+  (1,069 of 1,075 same).
+- **Run 9**: both surfaces made, then zhud_serv faulted in xuidll (FUN_4185ef20, a null
+  resource cache at +0x6c): gemstone and zhud_serv shared one copy of xuidll's data, and
+  the second `XuiInit` returned while the first was still setting up. Fix: one OS process
+  per WinCE process (arena.md, "Processes").
+- **Run 10**: two processes; zhud_serv faulted in `UI__Shared__SharedSlot_419b9dd0`
+  reading through r1, which held a host address: `UI__Shared__ObjectProc(a, msg, obj)`
+  calls `obj->vtbl[0]` leaving r1 = msg, and rule V counted only registers written just
+  before an indirect call. Fix: ZuneFixProtos counts parameter registers passing
+  straight through from the entry. Full round: no test changed.
+- **Run 11**: no fault; zhud_serv's message loop never drew: one of the six handles it
+  waits on was 0, the network service's notification event (request 82 on `ZNE0:`,
+  which the stub answered E_NOTIMPL), so every wait failed. Fix: the ZNE0 stub answers
+  request 82 with an event that is never set (devices.c).
+- **Run 12**: zhud_serv draws: the first frames (its HUD layer, empty while hidden; sent
+  to the user). gemstone faulted in xuidll `FUN_4181a338` storing through its fifth
+  argument (1): `FUN_41812984` calls a cache's insert method (vtable slot 5) with the
+  fifth argument at `[sp]`, and rule V counted registers only. Fix: outgoing stack
+  arguments stored just before an indirect call count. Faults now print the registers.
+
 ## 2026-12-03, seventh run: all three services; gemstone reaches graphics
 
 zam_serv (518 of 520 same) and zmedia_serv (1,392 of 1,411 same, 19 to read) joined the

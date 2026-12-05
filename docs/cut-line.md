@@ -61,7 +61,7 @@ the rest need stubs.
 | `ZCR0:` | zcredentials_serv.dll | omit | Zune account credentials (omitted): stub | gemstone.exe, zam_serv.dll, zhud_serv.dll |
 | `ZHD0:` | zhud_serv.dll | keep | in-process call (kept service) | gemstone.exe, zam_serv.dll, zhud_serv.dll |
 | `ZME0:` | zmedia_serv.dll | keep | in-process call (kept service) | gemstone.exe, zam_serv.dll, zhud_serv.dll |
-| `ZNE0:` | znet_serv.dll | omit | network/Marketplace service (omitted): stub | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll |
+| `ZNE0:` | znet_serv.dll | omit | network/Marketplace service (omitted): a stub channel (`devices.c`: E_NOTIMPL, but subscription request 82 gets an event that is never set) | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll |
 | `ZTP1:` | ZTouch.dll | replace | touch panel: MotionEvent | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
 
 ## strings, locale and text (58)
