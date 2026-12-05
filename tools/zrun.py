@@ -79,7 +79,7 @@ def symbolize(lines):
             where = "one of " + ", ".join(sorted(mods))
         else:
             where = "runtime or shim"
-        out[i] = f"zrun: {f.group(1)} {sym} ({where})"
+        out[i] = f"zrun: {f.group(1)} {sym} ({where}) zrun+0x{f.group(2)}"
     return out
 
 

@@ -36,6 +36,16 @@
 #define ERROR_OPEN_FAILED 110u
 #define E_NOTIMPL 0x80004001u
 
+/* What a stand-in answers besides E_NOTIMPL, to keep its callers going (docs/cut-line.md:
+ * ZNE0: is a stub). The network service's notification subscription: request 82 puts an
+ * event handle at offset 12 of the request, request 83 hands it back (zhud_serv
+ * FUN_419d07e0 and FUN_419d07f4; gemstone asks the same). zhud_serv waits on that event
+ * with its others, so a missing one makes every wait fail; here it is an event that is
+ * never set: no network news. */
+#define ZNE_SUBSCRIBE   82u
+#define ZNE_UNSUBSCRIBE 83u
+uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint32_t name);
+
 struct service {
     char key[64], prefix[8], dll[64];
     uint32_t index, order, context;
@@ -224,8 +234,14 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
     uint32_t r = 0;
     if (!d->s->init) {                       /* a stand-in: "not implemented" */
         uint32_t buf = in ? in : out, n = in ? nin : nout;
+        uint32_t req = buf && n >= 2 ? ((uint16_t *)Z_MEM(buf))[0] : 0xffff, hr = E_NOTIMPL;
+        if (!strcmp(d->s->prefix, "ZNE") && req == ZNE_SUBSCRIBE && n >= 16) {
+            U32(buf)[3] = shim_CreateEventW(0, 1, 0, 0);
+            hr = 0;
+        } else if (!strcmp(d->s->prefix, "ZNE") && req == ZNE_UNSUBSCRIBE)
+            hr = 0;
         if (buf && n >= 8)
-            U32(buf)[1] = E_NOTIMPL;
+            U32(buf)[1] = hr;
         if (nret)
             U32(nret)[0] = 0;
         r = 1;

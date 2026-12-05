@@ -373,9 +373,44 @@ public class ZuneFixProtos extends GhidraScript {
         for (Iterator<PcodeOpAST> it = hf.getPcodeOps(); it.hasNext(); ) {
             PcodeOpAST op = it.next();
             if (op.getOpcode() != PcodeOp.CALLIND) continue;
-            if (op.getNumInputs() > 1 && op.getNumInputs() - 1 > setBefore(op.getSeqnum().getTarget())) continue;
+            Address a = op.getSeqnum().getTarget();
+            int words = stackArgsBefore(a), needed = words > 0 ? 4 + words : setBefore(a) + 1;
+            if (op.getNumInputs() > 1 && op.getNumInputs() - 1 >= needed) continue;
             out.put(op.getSeqnum().getTarget(), op.getOutput() == null ? 0 : op.getOutput().getSize());
         }
+    }
+
+    private static final Pattern SP_SLOT = Pattern.compile("\\[sp(?:,#(0x[0-9a-fA-F]+|\\d+))?\\]");
+
+    /** Words of outgoing stack arguments stored just before the call at a: ARM passes the
+     *  fifth argument and on at [sp], [sp, #4], ..., so a str to such a slot back through
+     *  the call's basic block (stopping as setBefore does) means the call takes them too
+     *  (xuidll's FUN_41812984 calls a cache's insert method, vtable slot 5, with its fifth
+     *  argument at [sp]). 0 if none. */
+    private int stackArgsBefore(Address a) {
+        Instruction call = currentProgram.getListing().getInstructionAt(a);
+        if (call == null) return 0;
+        int words = 0;
+        Instruction cur = call;
+        for (int i = 0; i < 32; i++) {
+            boolean joined = false;
+            for (Reference r : currentProgram.getReferenceManager().getReferencesTo(cur.getAddress()))
+                if (r.getReferenceType().isFlow() && !r.getReferenceType().isFallthrough()) joined = true;
+            if (joined) break;
+            Instruction p = cur.getPrevious();
+            if (p == null || p.getFlowType().isCall() || p.getFallThrough() == null
+                || !p.getFallThrough().equals(cur.getAddress())) break;
+            String m = p.getMnemonicString().toLowerCase();
+            if (m.startsWith("str") && p.getNumOperands() >= 2) {
+                Matcher s = SP_SLOT.matcher(p.getDefaultOperandRepresentation(p.getNumOperands() - 1).replace(" ", ""));
+                if (s.matches()) {
+                    long k = s.group(1) == null ? 0 : Long.decode(s.group(1));
+                    if (k < 0x20) words = Math.max(words, (int) (k / 4) + (m.startsWith("strd") ? 2 : 1));
+                }
+            }
+            cur = p;
+        }
+        return words;
     }
 
     /** The highest k of r1-r3 that an instruction just before the call at a writes: back
@@ -1050,6 +1085,8 @@ public class ZuneFixProtos extends GhidraScript {
                     // (or, rule P, the registers it passes through)
                     int n = Math.max(1, Math.min(4, Math.max(Math.max(e.getKey().getParameterCount(),
                         passK.getOrDefault(e.getKey(), 0) + 1), setBefore(c.getKey()) + 1)));
+                    int words = stackArgsBefore(c.getKey());
+                    if (words > 0) n = 4 + words;   // stack arguments: all four registers too
                     HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
                     indirect++;
                 } catch (Exception ex) {

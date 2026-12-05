@@ -530,7 +530,15 @@ static uint32_t wait_input(uint32_t n, const uint32_t *handles, uint32_t ms) {
 
 /* Every posted message counts as input, whatever the wake mask and flags say. */
 uint32_t shim_MsgWaitForMultipleObjectsEx(uint32_t n, uint32_t handles, uint32_t ms, uint32_t mask, uint32_t flags) {
-    return wait_input(n, n ? U32(handles) : 0, ms);
+    uint32_t r = wait_input(n, n ? U32(handles) : 0, ms);
+    static int told;
+    if (r == WAIT_FAILED && told++ < 3) {
+        fprintf(stderr, "zrt: MsgWaitForMultipleObjectsEx failed (%u handles:", n);
+        for (uint32_t i = 0; i < n; i++)
+            fprintf(stderr, " 0x%x", U32(handles)[i]);
+        fprintf(stderr, ")\n");
+    }
+    return r;
 }
 
 /* 0 for WM_QUIT, else 1. */
