@@ -424,6 +424,10 @@ public class ZuneFixProtos extends GhidraScript {
         if (f != null)
             for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
                 String t = ins.toString().toLowerCase().replace(" ", "");
+                // the prologue's mov r12, sp keeps the caller's sp for the frame, not an
+                // address of the outgoing area (xuidll's FUN_4181606c passes its font out
+                // pointer at [sp, #4] to the font renderer's vtable slot 3)
+                if (ins.getAddress().equals(f.getEntryPoint()) && t.matches("(mov|cpy)r12,sp")) continue;
                 Matcher ad = SP_ADDRESS.matcher(t);
                 if (ad.matches())
                     lowest = Math.min(lowest, ad.group(1).equals("add") && ad.group(2) != null

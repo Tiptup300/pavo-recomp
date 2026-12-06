@@ -95,7 +95,10 @@ void shim_glLinkProgram(uint32_t p) {
     }
 }
 
+unsigned z_gl_programs, z_gl_binds, z_gl_attribs;   /* egl.c logs them with the draws */
+
 void shim_glUseProgram(uint32_t p) {
+    z_gl_programs++;
     glUseProgram(p);
     if (p && p < MAX_NAMES)
         set_blend(program_blend[p]);
@@ -120,6 +123,7 @@ void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) { g
 /* ---- drawing ---- */
 
 void shim_glVertexAttribPointer(uint32_t i, uint32_t size, uint32_t type, uint32_t norm, uint32_t stride, uint32_t p) {
+    z_gl_attribs++;
     glVertexAttribPointer(i, size, type, norm, stride, Z_MEM(p));
 }
 
@@ -142,7 +146,13 @@ void shim_glBlendFunc(uint32_t s, uint32_t d) {
     blend_now = -1;
 }
 
-void shim_glClear(uint32_t m) { z_gl_clears++; glClear(m); }
+void shim_glClear(uint32_t m) {
+    static int shown;
+    if (!shown++ && z_on_stop)
+        z_on_stop();                         /* the first one's frames: which path clears */
+    z_gl_clears++;
+    glClear(m);
+}
 void shim_glClearColor(float r, float g, float b, float a) {
     z_gl_clear_color = (uint32_t)(a * 255) << 24 | (uint32_t)(r * 255) << 16 | (uint32_t)(g * 255) << 8 | (uint32_t)(b * 255);
     glClearColor(r, g, b, a);
@@ -196,7 +206,7 @@ void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t 
 
 void shim_glGenTextures(uint32_t n, uint32_t names) { glGenTextures(n, Z_MEM(names)); }
 void shim_glDeleteTextures(uint32_t n, uint32_t names) { glDeleteTextures(n, Z_MEM(names)); }
-void shim_glBindTexture(uint32_t t, uint32_t tex) { glBindTexture(t, tex); }
+void shim_glBindTexture(uint32_t t, uint32_t tex) { z_gl_binds++; glBindTexture(t, tex); }
 void shim_glTexParameteri(uint32_t t, uint32_t p, uint32_t v) { glTexParameteri(t, p, v); }
 
 void shim_glPixelStorei(uint32_t p, uint32_t v) {
