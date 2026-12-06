@@ -197,6 +197,16 @@ extern unsigned z_gl_draws, z_gl_clears, z_gl_programs, z_gl_binds, z_gl_attribs
 extern uint32_t z_gl_clear_color;
 void z_hits_dump(const char *label, int top);   /* hits.c */
 
+/* touch.c (in services.exe) asks for a frame before each line of the tap script (and once
+ * after the last): gemstone's next swap saves it as gemstone-sS-stepNN.ppm. Shared memory,
+ * since each exe is a process of its own. */
+unsigned *z_snap_step;
+static unsigned snapped;
+
+__attribute__((constructor)) static void init_snap(void) {
+    z_snap_step = z_shalloc(sizeof *z_snap_step);
+}
+
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     uint32_t i = s - Z_EGL_LO - 1;
     int w = 0, h = 0;
@@ -221,6 +231,13 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         z_hits_dump("up to frame 4", 80);
     if (w && n == 8)
         z_hits_dump("frames 5 to 8", 400);
+    unsigned step = __atomic_load_n(z_snap_step, __ATOMIC_RELAXED);
+    if (w && step != snapped && !strcmp(who, "gemstone")) {
+        snapped = step;
+        snprintf(name, sizeof name, "%s-s%u-step%02u.ppm", who, i + 1, step);
+        save(name, w, h);
+        fprintf(stderr, "zrt: egl: before script line %u: frame %u saved as %s\n", step, n, name);
+    }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);
         save(name, w, h);

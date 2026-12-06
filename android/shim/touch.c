@@ -13,18 +13,32 @@
  * Word 1 is passed on to the events unread here; 1 is a guess (FUN_4189ba50 builds its own
  * events with 1 there).
  *
- * The script is \taps.txt at the root of the file system, read once at boot; each line is
- *   WAIT X Y [HOLD]
- * milliseconds to wait after the previous tap, the point in screen pixels (272 x 480), and
- * how long the finger stays down (default 80 ms). '#' starts a comment. No file, no taps. */
+ * The buttons come the same way as type 2 packets (FUN_4189bcf8, FUN_4189b3dc): [1] the
+ * source (3 would mean "already an XUI key", which gemstone passes through), [2] the
+ * virtual key, [3] flags: 1 down, 2 up. gemstone's FUN_0001fb68 turns the flags into
+ * keystroke flags and FUN_0006d41c maps the key: VK_BACK 8 to the XUI back key 0x5801,
+ * VK_HOME 0x24 to 0x5803, 0xb3 play/pause, 0xae/0xaf volume.
+ *
+ * The script is \taps.txt at the root of the file system, read once at boot. Each line
+ * starts with the milliseconds to wait after the previous line; '#' starts a comment:
+ *   WAIT X Y [HOLD]            a tap at a point in screen pixels (272 x 480), the finger
+ *                              down for HOLD ms (default 80)
+ *   WAIT drag X Y X2 Y2 [MS]   a drag from one point to the other over MS (default 300),
+ *                              a move every 16 ms
+ *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
+ * No file, no taps. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "shim.h"
 
 #define IOCTL_ZAM_INPUT 0x207u
 #define DOWN 1u
+#define MOVE 2u
 #define UP 4u
+#define KEY_DOWN 1u
+#define KEY_UP 2u
 #define CALIBRATED 0x1000u
 
 uint32_t shim_GetTickCount(void);
@@ -49,7 +63,46 @@ static void post(int x, int y, uint32_t flags) {
     p[5] = flags | CALIBRATED;
     p[8] = shim_GetTickCount();
     uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_INPUT, packet, 36, 0, 0, 0, 0);
-    fprintf(stderr, "zrt: touch: %s at %d,%d%s\n", flags & DOWN ? "down" : "up", x, y, ok ? "" : " (refused)");
+    if (flags != MOVE)
+        fprintf(stderr, "zrt: touch: %s at %d,%d%s\n", flags & DOWN ? "down" : "up", x, y, ok ? "" : " (refused)");
+}
+
+extern unsigned *z_snap_step;   /* egl.c */
+
+/* A frame of the screen as it is now, before the next line acts (egl.c saves it). */
+static void snap(void) {
+    __atomic_add_fetch(z_snap_step, 1, __ATOMIC_RELAXED);
+    wait_ms(100);
+}
+
+static void key(unsigned vk, uint32_t flags) {
+    uint32_t *p = U32(packet);
+    memset(p, 0, 36);
+    p[0] = 2;
+    p[1] = 1;
+    p[2] = vk;
+    p[3] = flags;
+    uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_INPUT, packet, 36, 0, 0, 0, 0);
+    fprintf(stderr, "zrt: touch: key 0x%x %s%s\n", vk, flags & KEY_DOWN ? "down" : "up", ok ? "" : " (refused)");
+}
+
+static int key_code(const char *name) {
+    static const struct { const char *name; int vk; } names[] = {
+        {"back", 8}, {"home", 0x24}, {"play", 0xb3}, {"volup", 0xaf}, {"voldown", 0xae}};
+    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
+        if (!strcmp(name, names[i].name))
+            return names[i].vk;
+    return (int)strtol(name, 0, 0);
+}
+
+static void drag(int x, int y, int x2, int y2, int ms) {
+    post(x, y, DOWN);
+    int steps = ms / 16 > 1 ? ms / 16 : 1;
+    for (int i = 1; i <= steps; i++) {
+        wait_ms(16);
+        post(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps, MOVE);
+    }
+    post(x2, y2, UP);
 }
 
 static void *run(void *arg) {
@@ -59,15 +112,35 @@ static void *run(void *arg) {
         char *c = strchr(line, '#');
         if (c)
             *c = 0;
-        int wait, x, y, hold = 80, n = sscanf(line, "%d %d %d %d", &wait, &x, &y, &hold);
-        if (n < 3)
+        int wait, x, y, x2, y2, hold = 80, ms = 300, at;
+        char word[16];
+        if (sscanf(line, "%d %15s %n", &wait, word, &at) < 2)
             continue;
         wait_ms(wait > 0 ? (unsigned)wait : 0);
+        snap();
+        if (!strcmp(word, "drag")) {
+            if (sscanf(line + at, "%d %d %d %d %d", &x, &y, &x2, &y2, &ms) >= 4)
+                drag(x, y, x2, y2, ms);
+            continue;
+        }
+        if (!strcmp(word, "key")) {
+            if (sscanf(line + at, "%15s %d", word, &hold) >= 1) {
+                int vk = key_code(word);
+                key((unsigned)vk, KEY_DOWN);
+                wait_ms(hold > 0 ? (unsigned)hold : 0);
+                key((unsigned)vk, KEY_UP);
+            }
+            continue;
+        }
+        if (sscanf(line, "%d %d %d %d", &wait, &x, &y, &hold) < 3)
+            continue;
         post(x, y, DOWN);
         wait_ms(hold > 0 ? (unsigned)hold : 0);
         post(x, y, UP);
     }
     fclose(f);
+    wait_ms(3000);
+    snap();
     fprintf(stderr, "zrt: touch: the script is done\n");
     return 0;
 }
