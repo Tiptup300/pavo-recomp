@@ -469,6 +469,28 @@ public class ZuneFixProtos extends GhidraScript {
      *  (zhud_serv's UI__Shared__ObjectProc(a, msg, obj) calls obj's vtable with (obj, msg)
      *  by leaving r1 alone). */
     private int setBefore(Address a) {
+        return setBefore(a, true);
+    }
+
+    /** The highest k of r1-r3 that every direct call of f sets just before it (setBefore
+     *  without pass-through); 0 if none, or if f has no direct calls. */
+    private int callersSet(Function f) {
+        int low = -1;
+        for (Reference r : currentProgram.getReferenceManager().getReferencesTo(f.getEntryPoint())) {
+            if (!r.getReferenceType().isCall()) continue;
+            int k = setBefore(r.getFromAddress(), false);
+            low = low < 0 ? k : Math.min(low, k);
+            if (low == 0) break;
+        }
+        return Math.max(low, 0);
+    }
+
+    /** passThrough: also count the function's own untouched registers (below). A register
+     *  counts as the function's when it's one of its parameters, or when every direct
+     *  caller sets it just before calling (xuidll's XuiBrushSetXForm(brush, matrix), typed
+     *  with one parameter, hands r1 to the brush's SetXForm method untouched, and
+     *  FUN_4183fa1c sets r1 to the matrix before calling it). */
+    private int setBefore(Address a, boolean passThrough) {
         Instruction call = currentProgram.getListing().getInstructionAt(a);
         if (call == null) return 0;
         Set<Object> target = new HashSet<>(java.util.Arrays.asList(call.getInputObjects()));
@@ -501,8 +523,9 @@ public class ZuneFixProtos extends GhidraScript {
             }
             cur = p;
         }
-        if (fromEntry)
-            for (int k = 1; k <= 3 && k < f.getParameterCount(); k++)
+        int own = fromEntry && passThrough ? Math.max(f.getParameterCount(), callersSet(f) + 1) : 0;
+        if (fromEntry && passThrough)
+            for (int k = 1; k <= 3 && k < own; k++)
                 if (!written.contains(k) && !target.contains(currentProgram.getRegister("r" + k)))
                     high = Math.max(high, k);
         return high;

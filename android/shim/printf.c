@@ -14,6 +14,7 @@
  * out. */
 #include <stdarg.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "shim.h"
 
@@ -385,4 +386,128 @@ void shim_NKDbgPrintfW(uint32_t fmt, ...) {
         k--;
     s[k] = 0;
     fprintf(stderr, "zrt: debug: %s\n", s);
+}
+
+/* swscanf and swscanf_s over a wide string: whitespace in the format skips any, other
+ * characters must match, and %d %i %u %o %x %X %e %f %g (h, l, ll, I64 sizes; %lf a
+ * double), %s %c (wide; %S %C and %hs %hc narrow) and %n, with * to skip one. The _s form
+ * takes a buffer size, in units, after each %s and %c pointer. The result is the number of
+ * fields stored, or -1 when the input ends before the first (xuidll parses a scene's numbers
+ * with swscanf_s(text, L"%f", &value)). */
+static uint32_t scan(uint32_t str, uint32_t fmt, struct args *a, int safe) {
+    const uint16_t *f = W16(fmt), *in = W16(str);
+    char nb[128];
+    size_t i = 0;
+    int stored = 0, any = 0;
+    for (; *f; f++) {
+        if (*f == ' ' || (*f >= 9 && *f <= 13)) {
+            while (in[i] == ' ' || (in[i] >= 9 && in[i] <= 13)) i++;
+            continue;
+        }
+        if (*f != '%' || f[1] == '%') {
+            if (*f == '%') f++;
+            if (in[i] != *f) break;
+            i++;
+            continue;
+        }
+        f++;
+        int skip = *f == '*';
+        if (skip) f++;
+        size_t width = 0;
+        while (*f >= '0' && *f <= '9') width = width * 10 + (*f++ - '0');
+        int size = 4, narrow = 0, wide = 0;
+        for (;; f++) {
+            if (*f == 'h') { size = size == 2 ? 1 : 2; narrow = 1; }
+            else if (*f == 'l') { size = size == 8 || size == 9 ? 8 : 9; wide = 1; }  /* 9: l */
+            else if (*f == 'w') wide = 1;
+            else if (f[0] == 'I' && f[1] == '6' && f[2] == '4') { size = 8; f += 2; }
+            else if (f[0] == 'I' && f[1] == '3' && f[2] == '2') { size = 4; f += 2; }
+            else break;
+        }
+        uint16_t c = *f;
+        if (!c) break;
+        if (c == 'n') {
+            if (!skip) U32(arg32(a))[0] = (uint32_t)i;
+            continue;
+        }
+        if (c != 'c' && c != 'C')
+            while (in[i] == ' ' || (in[i] >= 9 && in[i] <= 13)) i++;
+        if (!in[i]) { if (!any) return 0xffffffffu; break; }
+        if (c == 's' || c == 'S' || c == 'c' || c == 'C') {
+            int to_narrow = (c == 'S' || c == 'C') ? !wide : narrow;
+            int chars = c == 'c' || c == 'C';
+            uint32_t dst = skip ? 0 : arg32(a);
+            uint32_t cap = safe && !skip ? arg32(a) : 0xffffffffu;
+            size_t n = 0, limit = width ? width : chars ? 1 : (size_t)-1;
+            while (in[i] && n < limit && (chars || !(in[i] == ' ' || (in[i] >= 9 && in[i] <= 13)))) {
+                if (dst && n + !chars < cap) {
+                    if (to_narrow) ((uint8_t *)Z_MEM(dst))[n] = (uint8_t)in[i];
+                    else W16(dst)[n] = in[i];
+                }
+                n++, i++;
+            }
+            if (dst && !chars) {
+                size_t z = n < cap ? n : cap - 1;
+                if (to_narrow) ((uint8_t *)Z_MEM(dst))[z] = 0;
+                else W16(dst)[z] = 0;
+            }
+            any = 1;
+            if (!skip) stored++;
+            continue;
+        }
+        /* a number: the wide digits as a narrow copy for strtoll and strtod */
+        size_t n = 0, limit = width && width < sizeof nb ? width : sizeof nb - 1;
+        while (in[i + n] && n < limit) {
+            uint16_t u = in[i + n];
+            nb[n++] = u < 128 ? (char)u : '?';
+        }
+        nb[n] = 0;
+        char *end;
+        if (c == 'e' || c == 'E' || c == 'f' || c == 'g' || c == 'G' || c == 'a') {
+            double v = strtod(nb, &end);
+            if (end == nb) break;
+            i += end - nb;
+            if (!skip) {
+                uint32_t p = arg32(a);
+                if (size == 9 || size == 8) memcpy(Z_MEM(p), &v, 8);
+                else { float fv = (float)v; memcpy(Z_MEM(p), &fv, 4); }
+                stored++;
+            }
+        } else if (c == 'd' || c == 'i' || c == 'u' || c == 'o' || c == 'x' || c == 'X') {
+            int base = c == 'd' || c == 'u' ? 10 : c == 'o' ? 8 : c == 'i' ? 0 : 16;
+            long long v = (c == 'd' || c == 'i') ? strtoll(nb, &end, base) : (long long)strtoull(nb, &end, base);
+            if (end == nb) break;
+            i += end - nb;
+            if (!skip) {
+                uint32_t p = arg32(a);
+                if (size == 8) memcpy(Z_MEM(p), &v, 8);
+                else if (size == 2) *(uint16_t *)Z_MEM(p) = (uint16_t)v;
+                else if (size == 1) *(uint8_t *)Z_MEM(p) = (uint8_t)v;
+                else U32(p)[0] = (uint32_t)v;
+                stored++;
+            }
+        } else {
+            break;
+        }
+        any = 1;
+    }
+    return (uint32_t)stored;
+}
+
+uint32_t shim_swscanf(uint32_t str, uint32_t fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    struct args a = {&ap, 0};
+    uint32_t r = scan(str, fmt, &a, 0);
+    va_end(ap);
+    return r;
+}
+
+uint32_t shim_swscanf_s(uint32_t str, uint32_t fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    struct args a = {&ap, 0};
+    uint32_t r = scan(str, fmt, &a, 1);
+    va_end(ap);
+    return r;
 }

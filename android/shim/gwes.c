@@ -307,6 +307,14 @@ uint32_t shim_GetClientRect(uint32_t h, uint32_t rect) {
     return o != 0;
 }
 
+uint32_t shim_SetRect(uint32_t rect, uint32_t l, uint32_t t, uint32_t r, uint32_t b) {
+    if (!rect)
+        return 0;
+    uint32_t v[4] = {l, t, r, b};
+    memcpy(Z_MEM(rect), v, sizeof v);
+    return 1;
+}
+
 int z_window_size(uint32_t h, int *w, int *ht) {
     pthread_mutex_lock(glock);
     struct win *o = win(h);

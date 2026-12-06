@@ -114,3 +114,41 @@ void shim___report_gsfailure(void) {
 uint32_t shim__purecall(void) {
     z_stop("_purecall: a call through a pure virtual function");
 }
+
+/* qsort(base, n, size, compare): compare is a firmware function, called through z_call with
+ * the two elements' addresses (xuidll sorts with it). A heap sort: no extra memory, and
+ * like Microsoft's quicksort it doesn't keep equal elements in order. */
+static void swap_bytes(uint8_t *a, uint8_t *b, uint32_t size) {
+    while (size--) {
+        uint8_t t = *a;
+        *a++ = *b;
+        *b++ = t;
+    }
+}
+
+static void sift(uint32_t base, uint32_t size, z_fn *cmp, uint32_t root, uint32_t n) {
+    for (;;) {
+        uint32_t child = 2 * root + 1;
+        if (child >= n)
+            return;
+        if (child + 1 < n && (int32_t)cmp(base + child * size, base + (child + 1) * size) < 0)
+            child++;
+        if ((int32_t)cmp(base + root * size, base + child * size) >= 0)
+            return;
+        swap_bytes(Z_MEM(base + root * size), Z_MEM(base + child * size), size);
+        root = child;
+    }
+}
+
+uint32_t shim_qsort(uint32_t base, uint32_t n, uint32_t size, uint32_t compare) {
+    if (n < 2 || !size)
+        return 0;
+    z_fn *cmp = z_call(compare);
+    for (uint32_t i = n / 2; i-- > 0;)
+        sift(base, size, cmp, i, n);
+    for (uint32_t end = n - 1; end > 0; end--) {
+        swap_bytes(Z_MEM(base), Z_MEM(base + end * size), size);
+        sift(base, size, cmp, 0, end);
+    }
+    return 0;
+}
