@@ -127,6 +127,7 @@ void z_start_services(void) {
     }
     if (*missing)
         fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
+    z_first_setup();
     z_start_taps();
 }
 
@@ -202,12 +203,12 @@ uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share) {
  * number, and the service puts its HRESULT at offset 4 (gemstone's FUN_0006fdac). */
 static void trace(const struct service *s, uint32_t code, uint32_t buf, uint32_t n, uint32_t ok) {
     static int count;
-    if (__atomic_fetch_add(&count, 1, __ATOMIC_RELAXED) >= 400)
+    if (__atomic_fetch_add(&count, 1, __ATOMIC_RELAXED) >= 3000)
         return;
     uint32_t req = buf && n >= 2 ? ((uint16_t *)Z_MEM(buf))[0] : 0xffff;
     uint32_t hr = buf && n >= 8 ? U32(buf)[1] : 0;
-    fprintf(stderr, "zrt: ioctl %s 0x%x request %u (%u bytes): %s, hr 0x%08x\n", s->prefix, code, req, n,
-            ok ? "ok" : "failed", hr);
+    fprintf(stderr, "zrt: ioctl %s 0x%x request %u (%u bytes): %s, hr 0x%08x (%s)\n", s->prefix, code, req, n,
+            ok ? "ok" : "failed", hr, z_proc_name(z_proc));
     if ((!ok || (int32_t)hr < 0) && z_on_stop)
         z_on_stop();                         /* who asked: zrun.c prints the frames */
 }

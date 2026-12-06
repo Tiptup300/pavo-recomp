@@ -1,0 +1,5 @@
+# straight to settings: unlock, scroll the main menu up, tap settings, then back
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 drag 136 420 136 120 500    # scroll the main menu up
+2000 120 380             # settings, once scrolled
+4000 key back
