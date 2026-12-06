@@ -195,6 +195,7 @@ static void save(const char *name, int w, int h) {
 
 extern unsigned z_gl_draws, z_gl_clears, z_gl_programs, z_gl_binds, z_gl_attribs;    /* gles.c */
 extern uint32_t z_gl_clear_color;
+extern int z_gl_trace;
 void z_hits_dump(const char *label, int top);   /* hits.c */
 
 /* touch.c (in services.exe) asks for a frame before each line of the tap script (and once
@@ -231,6 +232,10 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         z_hits_dump("up to frame 4", 80);
     if (w && n == 8)
         z_hits_dump("frames 5 to 8", 400);
+    if (z_gl_trace) {
+        z_gl_trace = 0;
+        fprintf(stderr, "zrt: egl: the draws of frame %u end\n", n);
+    }
     unsigned step = __atomic_load_n(z_snap_step, __ATOMIC_RELAXED);
     if (w && step != snapped && !strcmp(who, "gemstone")) {
         snapped = step;
@@ -239,6 +244,7 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         fprintf(stderr, "zrt: egl: before script line %u: frame %u saved as %s\n", step, n, name);
         snprintf(name, sizeof name, "before script line %u", step);
         z_hits_dump(name, 600);
+        z_gl_trace = 1;                      /* the next frame's draws */
     }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);

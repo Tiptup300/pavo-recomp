@@ -17,8 +17,10 @@
  *     FUN_41938e9c).
  *   - u_matLocalTex (c10) and u_vecTexCoordTrans (c9) are a texture transform split into
  *     its 3x3 part and its translation (xuidll FUN_41811004).
- *   - u_matClipPlanes (c48-c51) holds four clip planes (D3DDevice_SetClipPlane); a pixel
- *     outside any is dropped.
+ *   - u_matClipPlanes (c48-c51) holds four clip planes (D3DDevice_SetClipPlane), in
+ *     Direct3D's clip space (after u_matViewportInv, before the texture flip): a list's
+ *     rows come with its box, e.g. x >= -0.98 and y <= 0.64 under settings' title. A
+ *     pixel outside any is dropped.
  *   - fragment types (xuidll's slots, FUN_4180e390 n = type - 1): 1 a solid color
  *     (u_vecSolidColor), 2 a texture, 3 a texture (a variant of 2), 4 text (an alpha
  *     texture in the color u_vecColorFactor, FUN_41814a00), 5 text with a shadow
@@ -70,12 +72,13 @@ static void vertex(int type, int clip) {
     add("uniform mat4 u_matWorldViewProj;\nuniform mat4 u_matViewportInv;\nuniform vec4 u_vecViewportScale;\n"
         "void main() {\n"
         "  vec4 p = a_vecPosition * u_matWorldViewProj;\n"
-        "  vec4 c = (p * u_matViewportInv) * u_vecViewportScale;\n"
+        "  vec4 d = p * u_matViewportInv;\n"
+        "  vec4 c = d * u_vecViewportScale;\n"
         /* XUI's 3D camera leaves z at its distance (about 113 with w about 1.1: gemstone's
          * text), outside GL's clip range; zd3d draws with no depth test, so z goes */
         "  gl_Position = vec4(c.xy, 0.0, c.w);\n");
     if (clip)
-        add("  v_vecClip = p * u_matClipPlanes;\n");
+        add("  v_vecClip = d * u_matClipPlanes;\n");
     if (type == 1)
         add("  v_vecTexCoord0 = (a_vecPosition * u_matLocalTex).xy + u_vecTexCoordTrans.xy;\n");
     if (type == 2)

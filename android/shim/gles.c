@@ -149,9 +149,56 @@ void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) {
 /* The first draws, for bring-up: each attribute's pointer and its first vertices. */
 static struct { uint32_t size, type, stride, p; } attrib[8];
 
+/* egl.c sets it for the frame after a tap script's step frame: each of that frame's draws
+ * gets a line (program, scissor, the first vertex of each attribute), to find where a
+ * missing element went. */
+int z_gl_trace;
+
+static void trace_draw(uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
+    GLint prog = 0, sc[4] = {0};
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+    glGetIntegerv(GL_SCISSOR_BOX, sc);
+    char line[320];
+    int k = snprintf(line, sizeof line, "zrt: gl: draw %u vertices, program %d, scissor %s %d,%d %dx%d:", n, prog,
+                     glIsEnabled(GL_SCISSOR_TEST) ? "on" : "off", sc[0], sc[1], sc[2], sc[3]);
+    uint32_t vi = ix ? (type == GL_UNSIGNED_SHORT ? ((uint16_t *)Z_MEM(ix))[0] : ((uint8_t *)Z_MEM(ix))[0]) : first;
+    for (int a = 0; a < 4 && k < 300; a++) {
+        if (!attrib[a].p)
+            continue;
+        uint32_t at = attrib[a].p + vi * attrib[a].stride;
+        k += snprintf(line + k, sizeof line - k, " [%d]", a);
+        for (uint32_t c = 0; c < attrib[a].size && k < 300; c++)
+            k += attrib[a].type == GL_FLOAT ? snprintf(line + k, sizeof line - k, " %g", ((float *)Z_MEM(at))[c])
+                                            : snprintf(line + k, sizeof line - k, " %u", ((uint8_t *)Z_MEM(at))[c]);
+    }
+    fprintf(stderr, "%s\n", line);
+    static int last_prog;
+    if (prog == last_prog)
+        return;
+    last_prog = prog;                        /* a program's uniforms, when it changes */
+    GLint count = 0;
+    glGetProgramiv(prog, GL_ACTIVE_UNIFORMS, &count);
+    for (GLint u = 0; u < count; u++) {
+        char nm[64];
+        GLint size = 0;
+        GLenum t = 0;
+        float f[16] = {0};
+        glGetActiveUniform(prog, u, sizeof nm, 0, &size, &t, nm);
+        if (t != GL_FLOAT_VEC4 && t != GL_FLOAT_MAT4)
+            continue;
+        glGetUniformfv(prog, glGetUniformLocation(prog, nm), f);
+        k = snprintf(line, sizeof line, "zrt: gl:   %s:", nm);
+        for (int c = 0; c < (t == GL_FLOAT_MAT4 ? 16 : 4); c++)
+            k += snprintf(line + k, sizeof line - k, " %g%s", f[c], c % 4 == 3 && c < 15 ? " |" : "");
+        fprintf(stderr, "%s\n", line);
+    }
+}
+
 static void probe(const char *what, uint32_t mode, uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
     static int count, others;
     GLint prog = 0, vp[4] = {0};
+    if (z_gl_trace)
+        trace_draw(n, first, ix, type);
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
     if (count++ >= 6 && (prog == 3 || others++ >= 6))   /* the first 6, then 6 not with program 3 (text) */
         return;
