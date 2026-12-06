@@ -117,12 +117,69 @@ void shim_glUniform1fv(uint32_t l, uint32_t n, uint32_t v) { glUniform1fv(l, n, 
 void shim_glUniform1iv(uint32_t l, uint32_t n, uint32_t v) { glUniform1iv(l, n, Z_MEM(v)); }
 void shim_glUniform2fv(uint32_t l, uint32_t n, uint32_t v) { glUniform2fv(l, n, Z_MEM(v)); }
 void shim_glUniform3fv(uint32_t l, uint32_t n, uint32_t v) { glUniform3fv(l, n, Z_MEM(v)); }
-void shim_glUniform4fv(uint32_t l, uint32_t n, uint32_t v) { glUniform4fv(l, n, Z_MEM(v)); }
-void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) { glUniformMatrix4fv(l, n, t, Z_MEM(v)); }
+void shim_glUniform4fv(uint32_t l, uint32_t n, uint32_t v) {
+    static int told;
+    static float last[4];
+    const float *f = Z_MEM(v);
+    if (told < 40 && memcmp(last, f, sizeof last)) {
+        told++;
+        memcpy(last, f, sizeof last);
+        GLint prog = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+        fprintf(stderr, "zrt: gl: program %d uniform %u (%u vec4): %g %g %g %g%s\n", prog, l, n, f[0], f[1], f[2], f[3],
+                n > 1 ? " ..." : "");
+    }
+    glUniform4fv(l, n, Z_MEM(v));
+}
+void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) {
+    static int told;
+    if (told++ < 8) {
+        const float *f = Z_MEM(v);
+        GLint prog = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+        fprintf(stderr, "zrt: gl: program %d matrix %u%s: %g %g %g %g | %g %g %g %g | %g %g %g %g | %g %g %g %g\n", prog,
+                l, t ? " (transposed)" : "", f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9], f[10], f[11],
+                f[12], f[13], f[14], f[15]);
+    }
+    glUniformMatrix4fv(l, n, t, Z_MEM(v));
+}
 
 /* ---- drawing ---- */
 
+/* The first draws, for bring-up: each attribute's pointer and its first vertices. */
+static struct { uint32_t size, type, stride, p; } attrib[8];
+
+static void probe(const char *what, uint32_t mode, uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
+    static int count;
+    if (count++ >= 6)
+        return;
+    GLint prog = 0, vp[4] = {0};
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    fprintf(stderr, "zrt: gl: %s mode %u, %u vertices, program %d, viewport %d,%d %dx%d, blend %s, error 0x%x\n", what,
+            mode, n, prog, vp[0], vp[1], vp[2], vp[3], glIsEnabled(GL_BLEND) ? "on" : "off", glGetError());
+    for (int a = 0; a < 4; a++) {
+        if (!attrib[a].p)
+            continue;
+        char line[256];
+        int k = snprintf(line, sizeof line, "zrt: gl:   attribute %d (%u x type 0x%x, stride %u):", a, attrib[a].size,
+                         attrib[a].type, attrib[a].stride);
+        for (uint32_t v = 0; v < 3 && v < n; v++) {
+            uint32_t vi = ix ? (type == GL_UNSIGNED_SHORT ? ((uint16_t *)Z_MEM(ix))[v] : ((uint8_t *)Z_MEM(ix))[v]) : first + v;
+            uint32_t at = attrib[a].p + vi * attrib[a].stride;
+            for (uint32_t c = 0; c < attrib[a].size && k < 240; c++)
+                k += attrib[a].type == GL_FLOAT ? snprintf(line + k, sizeof line - k, " %g", ((float *)Z_MEM(at))[c])
+                                                : snprintf(line + k, sizeof line - k, " %u", ((uint8_t *)Z_MEM(at))[c]);
+            k += snprintf(line + k, sizeof line - k, " |");
+        }
+        fprintf(stderr, "%s\n", line);
+    }
+}
+
 void shim_glVertexAttribPointer(uint32_t i, uint32_t size, uint32_t type, uint32_t norm, uint32_t stride, uint32_t p) {
+    if (i < 8)
+        attrib[i].size = size, attrib[i].type = type, attrib[i].stride = stride ? stride : size * (type == GL_FLOAT ? 4 : 1),
+        attrib[i].p = p;
     z_gl_attribs++;
     glVertexAttribPointer(i, size, type, norm, stride, Z_MEM(p));
 }
@@ -133,8 +190,13 @@ void shim_glDisableVertexAttribArray(uint32_t i) { glDisableVertexAttribArray(i)
 unsigned z_gl_draws, z_gl_clears;
 uint32_t z_gl_clear_color;
 
-void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) { z_gl_draws++; glDrawArrays(mode, first, n); }
+void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) {
+    probe("glDrawArrays", mode, n, first, 0, 0);
+    z_gl_draws++;
+    glDrawArrays(mode, first, n);
+}
 void shim_glDrawElements(uint32_t mode, uint32_t n, uint32_t type, uint32_t ix) {
+    probe("glDrawElements", mode, n, 0, ix, type);
     z_gl_draws++;
     glDrawElements(mode, n, type, Z_MEM(ix));
 }
@@ -249,8 +311,21 @@ static const void *convert(uint32_t *fmt, uint32_t type, uint32_t w, uint32_t h,
     return d;
 }
 
+/* The first uploads, for bring-up: format, size and how many bytes aren't zero. */
+static void tell_upload(const char *what, uint32_t fmt, uint32_t type, uint32_t w, uint32_t h, uint32_t px) {
+    static int told;
+    if (told++ >= 8)
+        return;
+    unsigned nz = 0, bytes = w * h * (fmt == GL_ALPHA ? 1 : fmt == GL_RGB ? 3 : 4);
+    for (unsigned i = 0; px && i < bytes; i++)
+        nz += ((uint8_t *)Z_MEM(px))[i] != 0;
+    fprintf(stderr, "zrt: gl: %s format 0x%x type 0x%x %ux%u: %u of %u bytes not zero\n", what, fmt, type, w, h, nz,
+            px ? bytes : 0);
+}
+
 void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t border,
                        uint32_t fmt, uint32_t type, uint32_t px) {
+    tell_upload("glTexImage2D", fmt, type, w, h, px);
     const void *p = convert(&fmt, type, w, h, px);
     glTexImage2D(t, level, fmt, w, h, border, fmt, type, p);
     if (px && p != Z_MEM(px))
@@ -259,6 +334,7 @@ void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, ui
 
 void shim_glTexSubImage2D(uint32_t t, uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt,
                           uint32_t type, uint32_t px) {
+    tell_upload("glTexSubImage2D", fmt, type, w, h, px);
     const void *p = convert(&fmt, type, w, h, px);
     glTexSubImage2D(t, level, x, y, w, h, fmt, type, p);
     if (px && p != Z_MEM(px))

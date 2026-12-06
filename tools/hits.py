@@ -5,7 +5,7 @@
 
 fixc keeps each piece's fixed IR (decomp/<m>/fixed/parts/*.ll). Each function there gets
 clang's entry hook (the attribute -finstrument-functions sets), the pieces compile again
-into decomp/<m>/fixed/parts/hits/, and their join replaces decomp/<m>/fixed/<m>.o, the
+into decomp/<m>/fixed/hits/, and their join replaces decomp/<m>/fixed/<m>.o, the
 original kept as <m>.o.plain. android/shim/hits.c counts the calls; egl.c prints the
 busiest functions at a process's 4th and 8th frame (zrun.py names them).
 """
@@ -25,7 +25,7 @@ HOOK = '"instrument-function-entry-inlined"="__cyg_profile_func_enter"'
 
 def instrument(m):
     fixed = os.path.join(ROOT, "decomp", m, "fixed")
-    out = os.path.join(fixed, "parts", "hits")
+    out = os.path.join(fixed, "hits")   # not in parts/, which fixc clears
     os.makedirs(out, exist_ok=True)
     objs = []
     for ll in sorted(glob.glob(os.path.join(fixed, "parts", "*.ll"))):

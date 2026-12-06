@@ -70,7 +70,10 @@ static void vertex(int type, int clip) {
     add("uniform mat4 u_matWorldViewProj;\nuniform mat4 u_matViewportInv;\nuniform vec4 u_vecViewportScale;\n"
         "void main() {\n"
         "  vec4 p = a_vecPosition * u_matWorldViewProj;\n"
-        "  gl_Position = (p * u_matViewportInv) * u_vecViewportScale;\n");
+        "  vec4 c = (p * u_matViewportInv) * u_vecViewportScale;\n"
+        /* XUI's 3D camera leaves z at its distance (about 113 with w about 1.1: gemstone's
+         * text), outside GL's clip range; zd3d draws with no depth test, so z goes */
+        "  gl_Position = vec4(c.xy, 0.0, c.w);\n");
     if (clip)
         add("  v_vecClip = p * u_matClipPlanes;\n");
     if (type == 1)

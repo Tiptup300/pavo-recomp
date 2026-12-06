@@ -677,6 +677,14 @@ uint32_t shim_ExtTextOutW(uint32_t dc, uint32_t x, uint32_t y, uint32_t opts, ui
         }
         px[i] = out | 0xff000000u;
     }
+    static int told;
+    if (told++ < 4) {
+        unsigned inked = 0;
+        for (size_t i = 0; i < (size_t)b->w * b->h; i++)
+            inked += (px[i] & 0xff) != 0;
+        fprintf(stderr, "zrt: gdi: ExtTextOutW(U+%04x) at %d,%d: %u of %ux%u pixels inked\n", n ? W16(str)[0] : 0,
+                (int32_t)x, (int32_t)y, inked, b->w, b->h);
+    }
     free(c.acc);
     return 1;
 }
