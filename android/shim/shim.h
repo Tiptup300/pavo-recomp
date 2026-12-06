@@ -26,6 +26,8 @@
 #define Z_HWND_LO   0xf3000000u
 #define Z_GDI_LO    0xf4000000u
 #define Z_EGL_LO    0xf5000000u
+/* imaging.c: the methods of COM objects the shim makes (z_mod_host): z_call reaches them */
+#define Z_HOST_LO   0xf6000000u
 
 /* GetLastError codes */
 #define ERROR_SUCCESS             0u

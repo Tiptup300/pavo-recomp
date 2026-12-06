@@ -150,11 +150,11 @@ void shim_glUniformMatrix4fv(uint32_t l, uint32_t n, uint32_t t, uint32_t v) {
 static struct { uint32_t size, type, stride, p; } attrib[8];
 
 static void probe(const char *what, uint32_t mode, uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
-    static int count;
-    if (count++ >= 6)
-        return;
+    static int count, others;
     GLint prog = 0, vp[4] = {0};
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
+    if (count++ >= 6 && (prog == 3 || others++ >= 6))   /* the first 6, then 6 not with program 3 (text) */
+        return;
     glGetIntegerv(GL_VIEWPORT, vp);
     fprintf(stderr, "zrt: gl: %s mode %u, %u vertices, program %d, viewport %d,%d %dx%d, blend %s, error 0x%x\n", what,
             mode, n, prog, vp[0], vp[1], vp[2], vp[3], glIsEnabled(GL_BLEND) ? "on" : "off", glGetError());
@@ -311,10 +311,11 @@ static const void *convert(uint32_t *fmt, uint32_t type, uint32_t w, uint32_t h,
     return d;
 }
 
-/* The first uploads, for bring-up: format, size and how many bytes aren't zero. */
+/* The first uploads, for bring-up: format, size and how many bytes aren't zero (the
+ * first 8 alpha ones, text, and the first 16 others, pictures). */
 static void tell_upload(const char *what, uint32_t fmt, uint32_t type, uint32_t w, uint32_t h, uint32_t px) {
-    static int told;
-    if (told++ >= 8)
+    static int text, other;
+    if (fmt == GL_ALPHA ? text++ >= 8 : other++ >= 16)
         return;
     unsigned nz = 0, bytes = w * h * (fmt == GL_ALPHA ? 1 : fmt == GL_RGB ? 3 : 4);
     for (unsigned i = 0; px && i < bytes; i++)

@@ -373,7 +373,7 @@ def main():
               f"0x{SHIM_BASE + 16 * len(names):08x}u, 0, tab, sizeof tab / sizeof tab[0], 0}};", ""]
     write(os.path.join(OUT, "shim_gen.c"), "\n".join(lines))
     write(os.path.join(OUT, "imports.txt"), "\n".join(listing) + "\n")
-    ids = [mod_id(m) for m in mods] + ["shim"]
+    ids = [mod_id(m) for m in mods] + ["shim", "host"]   # z_mod_host: android/shim/imaging.c
     exps = "".join(f'    {{"{m}", "{name}", 0x{va:08x}u}},\n'
                    for m in mods for name, va in sorted(pes[m].export_addrs().items(), key=lambda e: e[1]))
     deps = "".join(f'    {{"{m}", "{by_lower[d.lower()]}"}},\n'
@@ -442,7 +442,7 @@ def main():
         run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-lEGL", "-lGLESv2"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2"],
         "libzslice.so")
     exe = os.path.join(OUT, "zrun")
     run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2"], "zrun")
