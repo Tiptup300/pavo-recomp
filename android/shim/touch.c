@@ -27,6 +27,7 @@
  *                              a move every 16 ms
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
  *   WAIT snap                  nothing but the frame
+ *   WAIT tree                  gemstone prints its element trees (xuitree.c)
  * No file, no taps. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,6 +70,7 @@ static void post(int x, int y, uint32_t flags) {
 }
 
 extern unsigned *z_snap_step;   /* egl.c */
+extern unsigned *z_tree_step;   /* xuitree.c */
 
 /* A frame of the screen as it is now, before the next line acts (egl.c saves it). */
 static void snap(void) {
@@ -118,6 +120,10 @@ static void *run(void *arg) {
         if (sscanf(line, "%d %15s %n", &wait, word, &at) < 2)
             continue;
         wait_ms(wait > 0 ? (unsigned)wait : 0);
+        if (!strcmp(word, "tree")) {
+            __atomic_add_fetch(z_tree_step, 1, __ATOMIC_RELAXED);
+            continue;
+        }
         snap();
         if (!strcmp(word, "snap"))
             continue;

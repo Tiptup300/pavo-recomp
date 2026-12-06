@@ -168,17 +168,13 @@ uint32_t shim_eglMakeCurrent(uint32_t dpy, uint32_t draw, uint32_t read, uint32_
     return r;
 }
 
-/* A frame as a binary PPM, top row first. */
-static void save(const char *name, int w, int h) {
-    GLint fb = 0;
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
-    if (fb)
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    uint8_t *px = malloc((size_t)w * h * 4), *row = malloc((size_t)w * 3);
-    glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
-    if (fb)
-        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+/* gemstone's last frame, kept for a step frame of a screen that stopped changing. */
+static uint8_t *last_px;
+static int last_w, last_h;
+static unsigned last_n, last_s;
+
+static void write_ppm(const char *name, const uint8_t *px, int w, int h) {
+    uint8_t *row = malloc((size_t)w * 3);
     FILE *f = fopen(name, "wb");
     if (f) {
         fprintf(f, "P6\n%d %d\n255\n", w, h);
@@ -189,8 +185,27 @@ static void save(const char *name, int w, int h) {
         }
         fclose(f);
     }
-    free(px);
     free(row);
+}
+
+/* The frame about to be shown (RGBA, bottom row first), into px (w * h * 4 bytes). */
+static void read_frame(uint8_t *px, int w, int h) {
+    GLint fb = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    if (fb)
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, px);
+    if (fb)
+        glBindFramebuffer(GL_FRAMEBUFFER, fb);
+}
+
+/* A frame as a binary PPM, top row first. */
+static void save(const char *name, int w, int h) {
+    uint8_t *px = malloc((size_t)w * h * 4);
+    read_frame(px, w, h);
+    write_ppm(name, px, w, h);
+    free(px);
 }
 
 extern unsigned z_gl_draws, z_gl_clears, z_gl_programs, z_gl_binds, z_gl_attribs;    /* gles.c */
@@ -209,6 +224,25 @@ __attribute__((constructor)) static void init_snap(void) {
 }
 
 uint32_t z_last_swap;                        /* GetTickCount of the last swap, for gwes.c */
+
+/* For a step whose screen doesn't change (gwes.c calls this at each wait): when 150 ms
+ * pass with no swap after the step began, the step frame is the last frame shown. */
+void z_snap_poll(void) {
+    static unsigned seen;
+    static uint32_t since;
+    unsigned step = __atomic_load_n(z_snap_step, __ATOMIC_RELAXED);
+    if (!last_px || step == snapped)
+        return;
+    if (step != seen)
+        seen = step, since = shim_GetTickCount();
+    if (shim_GetTickCount() - since < 150)
+        return;
+    char name[64];
+    snapped = step;
+    snprintf(name, sizeof name, "gemstone-s%u-step%02u.ppm", last_s, step);
+    write_ppm(name, last_px, last_w, last_h);
+    fprintf(stderr, "zrt: egl: before script line %u: no frame since frame %u, saved as %s\n", step, last_n, name);
+}
 
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     z_last_swap = shim_GetTickCount();
@@ -248,6 +282,15 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         snprintf(name, sizeof name, "before script line %u", step);
         z_hits_dump(name, 600);
         z_gl_trace = 1;                      /* the next frame's draws */
+    }
+    if (w && !strcmp(who, "gemstone")) {
+        if (w != last_w || h != last_h) {
+            free(last_px);
+            last_px = malloc((size_t)w * h * 4);
+            last_w = w, last_h = h;
+        }
+        read_frame(last_px, w, h);
+        last_n = n, last_s = i + 1;
     }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);

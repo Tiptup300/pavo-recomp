@@ -1,0 +1,11 @@
+# back from music: unlock, music, back, element trees during and after the back transition
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+3000 snap
+0 tree
+1000 key back
+150 tree
+300 tree
+1000 snap
+1000 drag 136 300 136 260 300    # a small drag: the main menu comes back
+2000 snap
