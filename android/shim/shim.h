@@ -65,7 +65,8 @@
  * hold goes; z_hold finds the object behind h (0 with ERROR_INVALID_HANDLE if it isn't of
  * that kind) and keeps it until z_drop, so a CloseHandle on another thread can't free it
  * while it's in use. */
-enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY, K_DEVICE, K_NOTIFY };
+enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY, K_DEVICE, K_NOTIFY,
+       K_STORE };
 struct obj;
 uint32_t z_handle(int kind, void *data, void (*close)(void *data));
 struct obj *z_hold(uint32_t h, int kind);

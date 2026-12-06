@@ -829,22 +829,130 @@ uint32_t shim_UnmapViewOfFile(uint32_t at) {
     return 1;
 }
 
-/* ---- the storage manager: no stores, so no partitions to mount or format ---- */
+/* ---- the storage manager: one store, DSK1:, whose partitions are the volumes ----
+ *
+ * Each folder at the root but Windows (the ROM) is a mounted volume (devices.c announces
+ * them) and here a partition of DSK1: with that volume name. zconfig_serv saves zconfig.dat
+ * only once it finds a partition whose volume is its config folder (FUN_418f29d4: the
+ * known path without its leading backslash against PARTINFO's szVolumeName). STOREINFO
+ * has szDeviceName at +4; PARTINFO szPartitionName at +4, szFileSys at +0x44 and
+ * szVolumeName at +0x84. */
 
+#define STOREINFO_SIZE 0xf0u
+#define PARTINFO_SIZE  0x128u
+
+struct stores { int partitions, at, n; char **names; };
+
+static void stores_close(void *data) {
+    struct stores *s = data;
+    for (int i = 0; s->names && i < s->n; i++)   /* a store search has a count, no names */
+        free(s->names[i]);
+    free(s->names);
+    free(s);
+}
+
+static void put_w(uint32_t at, const char *a, int max) {
+    uint16_t *w = Z_MEM(at);
+    int i = 0;
+    for (; a[i] && i < max - 1; i++)
+        w[i] = (uint8_t)a[i];
+    w[i] = 0;
+}
+
+static uint32_t stores_handle(int partitions) {
+    struct stores *s = calloc(1, sizeof *s);
+    s->partitions = partitions;
+    if (partitions) {
+        char top[HOST_MAX];
+        snprintf(top, sizeof top, "%s", root());
+        DIR *d = opendir(top);
+        for (struct dirent *e; d && (e = readdir(d));) {
+            if (e->d_type != DT_DIR || e->d_name[0] == '.' || !strcasecmp(e->d_name, "Windows") || strlen(e->d_name) > 63)
+                continue;
+            s->names = realloc(s->names, (s->n + 1) * sizeof *s->names);
+            s->names[s->n++] = strdup(e->d_name);
+        }
+        if (d)
+            closedir(d);
+        qsort(s->names, s->n, sizeof *s->names, by_name);
+    } else
+        s->n = 1;
+    return z_handle(K_STORE, s, stores_close);
+}
+
+/* The search's next store or partition into info, or 0. */
+static int stores_next(struct stores *s, uint32_t info) {
+    if (s->at >= s->n)
+        return 0;
+    uint32_t size = U32(info)[0];
+    if (size < (s->partitions ? PARTINFO_SIZE : STOREINFO_SIZE))
+        return 0;
+    memset(Z_MEM(info + 4), 0, size - 4);
+    if (s->partitions) {
+        char name[16];
+        snprintf(name, sizeof name, "Part%02d", s->at);
+        put_w(info + 4, name, 32);
+        put_w(info + 0x44, "FATFS", 32);
+        put_w(info + 0x84, s->names[s->at], 64);
+    } else
+        put_w(info + 4, "DSK1:", 8);
+    s->at++;
+    return 1;
+}
+
+static uint32_t stores_first(int partitions, uint32_t info) {
+    if (!info) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return INVALID_HANDLE_VALUE;
+    }
+    uint32_t h = stores_handle(partitions);
+    struct obj *o = z_hold(h, K_STORE);
+    int ok = o && stores_next(z_data(o), info);
+    if (o)
+        z_drop(o);
+    if (!ok) {
+        shim_CloseHandle(h);
+        z_set_error(ERROR_NO_MORE_FILES);
+        return INVALID_HANDLE_VALUE;
+    }
+    return h;
+}
+
+static uint32_t stores_more(uint32_t search, uint32_t info) {
+    struct obj *o = z_hold(search, K_STORE);
+    if (!o)
+        return 0;
+    int ok = stores_next(z_data(o), info);
+    z_drop(o);
+    if (!ok)
+        z_set_error(ERROR_NO_MORE_FILES);
+    return ok;
+}
+
+uint32_t shim_FindFirstStore(uint32_t info) { return stores_first(0, info); }
+uint32_t shim_FindNextStore(uint32_t search, uint32_t info) { return stores_more(search, info); }
+uint32_t shim_FindCloseStore(uint32_t search) { return shim_CloseHandle(search); }
+
+/* DSK1: only; the store handle is a search of its partitions not yet begun. */
 uint32_t shim_OpenStore(uint32_t device) {
-    z_set_error(ERROR_FILE_NOT_FOUND);
-    return INVALID_HANDLE_VALUE;
+    static const uint16_t dsk1[] = {'D', 'S', 'K', '1', ':', 0};
+    if (!device || memcmp(Z_MEM(device), dsk1, sizeof dsk1)) {
+        z_set_error(ERROR_FILE_NOT_FOUND);
+        return INVALID_HANDLE_VALUE;
+    }
+    return z_handle(K_STORE, calloc(1, sizeof(struct stores)), stores_close);
 }
 
 uint32_t shim_FindFirstPartition(uint32_t store, uint32_t info) {
-    z_set_error(ERROR_INVALID_HANDLE);
-    return INVALID_HANDLE_VALUE;
+    struct obj *o = z_hold(store, K_STORE);
+    if (!o)
+        return INVALID_HANDLE_VALUE;
+    z_drop(o);
+    return stores_first(1, info);
 }
 
-uint32_t shim_FindNextPartition(uint32_t search, uint32_t info) {
-    z_set_error(ERROR_INVALID_HANDLE);
-    return 0;
-}
+uint32_t shim_FindNextPartition(uint32_t search, uint32_t info) { return stores_more(search, info); }
+uint32_t shim_FindClosePartition(uint32_t search) { return shim_CloseHandle(search); }
 
 uint32_t shim_OpenPartition(uint32_t store, uint32_t name) {
     z_set_error(ERROR_INVALID_HANDLE);
@@ -863,24 +971,3 @@ uint32_t shim_DismountPartition(uint32_t partition) {
 
 /* Returns an error code, not a BOOL. */
 uint32_t shim_FormatVolumeEx(uint32_t volume, uint32_t params) { return ERROR_INVALID_HANDLE; }
-
-/* No stores either: the volumes are folders (devices.c announces them as mounted). */
-uint32_t shim_FindFirstStore(uint32_t info) {
-    z_set_error(ERROR_NO_MORE_FILES);
-    return INVALID_HANDLE_VALUE;
-}
-
-uint32_t shim_FindNextStore(uint32_t search, uint32_t info) {
-    z_set_error(ERROR_INVALID_HANDLE);
-    return 0;
-}
-
-uint32_t shim_FindCloseStore(uint32_t search) {
-    z_set_error(ERROR_INVALID_HANDLE);
-    return 0;
-}
-
-uint32_t shim_FindClosePartition(uint32_t search) {
-    z_set_error(ERROR_INVALID_HANDLE);
-    return 0;
-}

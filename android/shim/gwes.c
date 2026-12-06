@@ -538,6 +538,14 @@ static uint32_t wait_input(uint32_t n, const uint32_t *handles, uint32_t ms) {
 
 /* Every posted message counts as input, whatever the wake mask and flags say. */
 uint32_t shim_MsgWaitForMultipleObjectsEx(uint32_t n, uint32_t handles, uint32_t ms, uint32_t mask, uint32_t flags) {
+    /* a process that drew and then stopped for 1.5 s: what ran since its last hits dump */
+    extern uint32_t z_last_swap;
+    void z_hits_dump(const char *label, int top);
+    static uint32_t dumped;
+    if (z_last_swap && z_last_swap != dumped && shim_GetTickCount() - z_last_swap > 1500) {
+        dumped = z_last_swap;
+        z_hits_dump("1.5 s after the last frame", 600);
+    }
     uint32_t r = wait_input(n, n ? U32(handles) : 0, ms);
     static int told;
     if (r == WAIT_FAILED && told++ < 3) {

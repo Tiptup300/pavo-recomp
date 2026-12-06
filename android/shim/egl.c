@@ -208,7 +208,10 @@ __attribute__((constructor)) static void init_snap(void) {
     z_snap_step = z_shalloc(sizeof *z_snap_step);
 }
 
+uint32_t z_last_swap;                        /* GetTickCount of the last swap, for gwes.c */
+
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
+    z_last_swap = shim_GetTickCount();
     uint32_t i = s - Z_EGL_LO - 1;
     int w = 0, h = 0;
     unsigned n = 0;

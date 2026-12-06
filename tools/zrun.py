@@ -64,7 +64,8 @@ def symbolize(lines):
     # A return address points after the call; the call itself is 4 bytes back.
     addrs = [int(f.group(2), 16) - (0 if f.group(1) == "pc" else 4) for _, f in frames]
     r = subprocess.run([fixc.tool("llvm-symbolizer"), f"--obj={os.path.join(OUT, 'zrun')}", "--functions=linkage",
-                        "--no-inlines"] + [hex(a) for a in addrs], capture_output=True, text=True)
+                        "--no-inlines"], input="\n".join(hex(a) for a in addrs) + "\n", capture_output=True,
+                       text=True)   # on stdin: thousands of hits lines overflow a command line
     syms = [b.split("\n")[0] for b in r.stdout.strip().split("\n\n")]
     known = names_by_module()
     out = list(lines)

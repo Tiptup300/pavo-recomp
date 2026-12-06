@@ -1,2 +1,9 @@
-# tap "music" on the main menu, well after the fade-in
-15000 110 105
+# music: unlock, tap music on the main menu, watch it, back, then a small drag to wake the screen
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+500 snap
+3000 snap
+3000 key back
+3000 snap
+1000 drag 136 300 136 260 300    # a small drag: does the main menu come back?
+2000 snap
