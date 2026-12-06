@@ -115,6 +115,7 @@ import ghidra.program.model.listing.Data;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FlowOverride;
 import ghidra.program.model.symbol.FlowType;
+import ghidra.program.model.symbol.Namespace;
 import ghidra.program.model.listing.Function.FunctionUpdateType;
 import ghidra.program.model.listing.Instruction;
 import ghidra.program.model.listing.Parameter;
@@ -356,6 +357,20 @@ public class ZuneFixProtos extends GhidraScript {
     }
 
     // ---- V. indirect calls without arguments -------------------------------------------
+
+    /** Writes a call override, first deleting the call's earlier ones: Ghidra's own
+     *  DataTypeSymbol.deleteSymbols skips labels already in the function's "override"
+     *  namespace, so each rewrite added one more and the decompiler kept reading the first
+     *  (zmedia_serv's FUN_41a34db4 kept 9-argument calls, indirect=110 on every run). */
+    private void override(Function f, Address call, FunctionDefinitionDataType sig) throws Exception {
+        Namespace space = HighFunction.findCreateOverrideSpace(f);
+        List<Symbol> old = new ArrayList<>();
+        for (Symbol s : currentProgram.getSymbolTable().getSymbols(call))
+            if (s.getName().startsWith("prt") && space != null && space.equals(s.getParentNamespace()))
+                old.add(s);
+        for (Symbol s : old) s.delete();
+        HighFunctionDBUtil.writeOverride(f, call, sig);
+    }
 
     private FunctionDefinitionDataType regsSig(int n, int retSize) {
         FunctionDefinitionDataType sig = new FunctionDefinitionDataType("z_indirect" + n + "_" + retSize);
@@ -1111,7 +1126,7 @@ public class ZuneFixProtos extends GhidraScript {
                         passK.getOrDefault(e.getKey(), 0) + 1), setBefore(c.getKey()) + 1)));
                     int words = stackArgsBefore(c.getKey());
                     if (words > 0) n = 4 + words;   // stack arguments: all four registers too
-                    HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
+                    override(e.getKey(), c.getKey(), regsSig(n, c.getValue()));
                     indirect++;
                 } catch (Exception ex) {
                     println("ZuneFixProtos: can't override the call at " + c.getKey() + ": " + ex.getMessage());
@@ -1123,7 +1138,7 @@ public class ZuneFixProtos extends GhidraScript {
         for (Map.Entry<Function, Map<Address, FunctionDefinitionDataType>> e : fmtCalls.entrySet()) {
             for (Map.Entry<Address, FunctionDefinitionDataType> c : e.getValue().entrySet()) {
                 try {
-                    HighFunctionDBUtil.writeOverride(e.getKey(), c.getKey(), c.getValue());
+                    override(e.getKey(), c.getKey(), c.getValue());
                     formats++;
                 } catch (Exception ex) {
                     println("ZuneFixProtos: can't override the call at " + c.getKey() + ": " + ex.getMessage());
