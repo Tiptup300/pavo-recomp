@@ -58,6 +58,23 @@ uint32_t shim_GetModuleHandleW(uint32_t name) {
     return 0;
 }
 
+/* LoadLibraryW and LoadLibraryExW: a module of the build is already loaded (its DllMain
+ * has run in this process, zrun.c's attach); any other isn't there. */
+uint32_t shim_LoadLibraryW(uint32_t name) {
+    uint32_t h = name ? shim_GetModuleHandleW(name) : 0;
+    if (!h && name) {
+        char s[128];
+        uint32_t i = 0;
+        for (; W16(name)[i] && i < sizeof s - 1; i++)
+            s[i] = W16(name)[i] < 0x80 ? (char)W16(name)[i] : '?';
+        s[i] = 0;
+        fprintf(stderr, "zrt: LoadLibraryW(\"%s\"): not in the build\n", s);
+    }
+    return h;
+}
+
+uint32_t shim_LoadLibraryExW(uint32_t name, uint32_t file, uint32_t flags) { return shim_LoadLibraryW(name); }
+
 uint32_t shim_DisableThreadLibraryCalls(uint32_t module) { return 1; }
 
 uint32_t shim_TerminateProcess(uint32_t process, uint32_t code) {

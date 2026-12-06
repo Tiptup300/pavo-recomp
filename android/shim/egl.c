@@ -193,6 +193,9 @@ static void save(const char *name, int w, int h) {
     free(row);
 }
 
+extern unsigned z_gl_draws, z_gl_clears;    /* gles.c */
+extern uint32_t z_gl_clear_color;
+
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     uint32_t i = s - Z_EGL_LO - 1;
     int w = 0, h = 0;
@@ -208,7 +211,9 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     if (w && !(n & (n - 1))) {
         snprintf(name, sizeof name, "%s-s%u-%04u.ppm", who, i + 1, n);
         save(name, w, h);
-        fprintf(stderr, "zrt: egl: %s surface %u frame %u saved as %s\n", who, i + 1, n, name);
+        fprintf(stderr, "zrt: egl: %s surface %u frame %u saved as %s (since the last: %u draws, %u clears, "
+                "clear color 0x%08x)\n", who, i + 1, n, name, z_gl_draws, z_gl_clears, z_gl_clear_color);
+        z_gl_draws = z_gl_clears = 0;
     }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);

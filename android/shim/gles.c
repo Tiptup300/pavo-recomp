@@ -125,8 +125,15 @@ void shim_glVertexAttribPointer(uint32_t i, uint32_t size, uint32_t type, uint32
 
 void shim_glEnableVertexAttribArray(uint32_t i) { glEnableVertexAttribArray(i); }
 void shim_glDisableVertexAttribArray(uint32_t i) { glDisableVertexAttribArray(i); }
-void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) { glDrawArrays(mode, first, n); }
-void shim_glDrawElements(uint32_t mode, uint32_t n, uint32_t type, uint32_t ix) { glDrawElements(mode, n, type, Z_MEM(ix)); }
+/* per process, since the last frame saved (egl.c logs them): what a black frame did */
+unsigned z_gl_draws, z_gl_clears;
+uint32_t z_gl_clear_color;
+
+void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) { z_gl_draws++; glDrawArrays(mode, first, n); }
+void shim_glDrawElements(uint32_t mode, uint32_t n, uint32_t type, uint32_t ix) {
+    z_gl_draws++;
+    glDrawElements(mode, n, type, Z_MEM(ix));
+}
 
 void shim_glBlendColor(float r, float g, float b, float a) { glBlendColor(r, g, b, a); }
 
@@ -135,8 +142,11 @@ void shim_glBlendFunc(uint32_t s, uint32_t d) {
     blend_now = -1;
 }
 
-void shim_glClear(uint32_t m) { glClear(m); }
-void shim_glClearColor(float r, float g, float b, float a) { glClearColor(r, g, b, a); }
+void shim_glClear(uint32_t m) { z_gl_clears++; glClear(m); }
+void shim_glClearColor(float r, float g, float b, float a) {
+    z_gl_clear_color = (uint32_t)(a * 255) << 24 | (uint32_t)(r * 255) << 16 | (uint32_t)(g * 255) << 8 | (uint32_t)(b * 255);
+    glClearColor(r, g, b, a);
+}
 void shim_glColorMask(uint32_t r, uint32_t g, uint32_t b, uint32_t a) { glColorMask(r, g, b, a); }
 void shim_glDepthMask(uint32_t f) { glDepthMask(f); }
 void shim_glDepthRangef(float n, float f) { glDepthRangef(n, f); }

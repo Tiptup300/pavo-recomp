@@ -277,6 +277,9 @@ uint32_t shim_CreateFileW(uint32_t name, uint32_t access, uint32_t share, uint32
     }
     int fd = open(p, o, 0666);
     if (fd < 0) {
+        /* a firmware file the run folder lacks (a resource a scene loads) */
+        if (disp == OPEN_EXISTING && errno == ENOENT)
+            fprintf(stderr, "zrt: CreateFileW: no %s\n", p);
         z_set_error(errno == EEXIST ? ERROR_FILE_EXISTS : win_error(errno));
         return INVALID_HANDLE_VALUE;
     }
