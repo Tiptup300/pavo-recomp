@@ -237,6 +237,8 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         snprintf(name, sizeof name, "%s-s%u-step%02u.ppm", who, i + 1, step);
         save(name, w, h);
         fprintf(stderr, "zrt: egl: before script line %u: frame %u saved as %s\n", step, n, name);
+        snprintf(name, sizeof name, "before script line %u", step);
+        z_hits_dump(name, 600);
     }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);

@@ -26,6 +26,7 @@
  *   WAIT drag X Y X2 Y2 [MS]   a drag from one point to the other over MS (default 300),
  *                              a move every 16 ms
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
+ *   WAIT snap                  nothing but the frame
  * No file, no taps. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -118,6 +119,8 @@ static void *run(void *arg) {
             continue;
         wait_ms(wait > 0 ? (unsigned)wait : 0);
         snap();
+        if (!strcmp(word, "snap"))
+            continue;
         if (!strcmp(word, "drag")) {
             if (sscanf(line + at, "%d %d %d %d %d", &x, &y, &x2, &y2, &ms) >= 4)
                 drag(x, y, x2, y2, ms);
