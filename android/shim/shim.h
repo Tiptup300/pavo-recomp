@@ -112,6 +112,10 @@ int z_reg_string(const char *path, const char *value, char *out, size_t size);
  * build answers to that name. */
 void z_start_services(void);
 uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share);
+uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
+                              uint32_t nret, uint32_t overlapped);
+/* touch.c: play 	aps.txt's taps to zam_serv, as the touch driver would (services.exe). */
+void z_start_taps(void);
 
 /* gwes.c: a window's client size (1), or 0 when h isn't a window. */
 int z_window_size(uint32_t h, int *w, int *ht);

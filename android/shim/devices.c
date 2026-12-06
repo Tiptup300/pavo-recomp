@@ -127,6 +127,7 @@ void z_start_services(void) {
     }
     if (*missing)
         fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
+    z_start_taps();
 }
 
 static uint32_t close_here(void *p) {

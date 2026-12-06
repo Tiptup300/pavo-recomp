@@ -1,0 +1,2 @@
+# tap "music" on the main menu, well after the fade-in
+15000 110 105

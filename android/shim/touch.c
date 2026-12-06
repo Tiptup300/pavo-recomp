@@ -1,0 +1,92 @@
+/* Touch, from a script: the touch driver's part, headless.
+ *
+ * On the Zune the touch driver hands each touch to zam_serv as a raw packet:
+ * DeviceIoControl("ZAM0:", 0x207, packet, 36 bytes) (ZAM_IOControl; 0x209 takes a count
+ * and up to 8 of them). zam_serv queues it (the object at +0x119c, vtable 0x41891258),
+ * its input thread (FUN_4189450c, FUN_41892f54) passes it to FUN_4189c048, and a type 1
+ * packet (FUN_4189bf18) goes through the gesture recognisers at +0x750 (FUN_4189d64c,
+ * FUN_4189dad0), whose type 3 events reach the shell's queue (FUN_4189b9e0; gemstone reads
+ * them with request 37). The packet is nine words, as the recognisers read it:
+ *   [0] 1 (touch), [1] 1, [2] the contact, [3] x, [4] y, [5] flags: 1 down, 2 move,
+ *   4 up, 0x1000 x and y already in screen pixels (else the calibration at +0x760 maps
+ *   them), [8] the time in milliseconds.
+ * Word 1 is passed on to the events unread here; 1 is a guess (FUN_4189ba50 builds its own
+ * events with 1 there).
+ *
+ * The script is \taps.txt at the root of the file system, read once at boot; each line is
+ *   WAIT X Y [HOLD]
+ * milliseconds to wait after the previous tap, the point in screen pixels (272 x 480), and
+ * how long the finger stays down (default 80 ms). '#' starts a comment. No file, no taps. */
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+#include "shim.h"
+
+#define IOCTL_ZAM_INPUT 0x207u
+#define DOWN 1u
+#define UP 4u
+#define CALIBRATED 0x1000u
+
+uint32_t shim_GetTickCount(void);
+
+static void wait_ms(unsigned ms) {
+    struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000L};
+    while (nanosleep(&t, &t))
+        ;
+}
+
+static uint32_t zam;      /* the handle to ZAM0: */
+static uint32_t packet;   /* 36 bytes in the arena */
+
+static void post(int x, int y, uint32_t flags) {
+    uint32_t *p = U32(packet);
+    memset(p, 0, 36);
+    p[0] = 1;
+    p[1] = 1;
+    p[2] = 1;
+    p[3] = (uint32_t)x;
+    p[4] = (uint32_t)y;
+    p[5] = flags | CALIBRATED;
+    p[8] = shim_GetTickCount();
+    uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_INPUT, packet, 36, 0, 0, 0, 0);
+    fprintf(stderr, "zrt: touch: %s at %d,%d%s\n", flags & DOWN ? "down" : "up", x, y, ok ? "" : " (refused)");
+}
+
+static void *run(void *arg) {
+    FILE *f = arg;
+    char line[128];
+    while (fgets(line, sizeof line, f)) {
+        char *c = strchr(line, '#');
+        if (c)
+            *c = 0;
+        int wait, x, y, hold = 80, n = sscanf(line, "%d %d %d %d", &wait, &x, &y, &hold);
+        if (n < 3)
+            continue;
+        wait_ms(wait > 0 ? (unsigned)wait : 0);
+        post(x, y, DOWN);
+        wait_ms(hold > 0 ? (unsigned)hold : 0);
+        post(x, y, UP);
+    }
+    fclose(f);
+    fprintf(stderr, "zrt: touch: the script is done\n");
+    return 0;
+}
+
+/* In services.exe, after the services start. */
+void z_start_taps(void) {
+    static const uint16_t name[] = {'\\', 't', 'a', 'p', 's', '.', 't', 'x', 't', 0};
+    static const uint16_t dev[] = {'Z', 'A', 'M', '0', ':', 0};
+    char path[Z_PATH_MAX];
+    FILE *f = z_host_path(name, path) > 0 ? fopen(path, "r") : 0;
+    if (!f)
+        return;
+    zam = z_open_device(dev, 0, 0);
+    packet = z_alloc(36);
+    uint64_t t;
+    if (!zam || zam == INVALID_HANDLE_VALUE || !packet || z_thread(run, f, &t)) {
+        fprintf(stderr, "zrt: touch: no feeder (ZAM0: 0x%x)\n", zam);
+        fclose(f);
+        return;
+    }
+    fprintf(stderr, "zrt: touch: playing %s\n", path);
+}
