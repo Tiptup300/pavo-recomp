@@ -16,8 +16,8 @@ typedef uint64_t undefined5;   /* 5- to 7-byte values in an 8-byte one */
 typedef uint64_t undefined6;
 typedef uint64_t undefined7;
 typedef uint64_t undefined8;
-typedef int32_t  int3;         /* the CONCAT helpers keep only the bytes that count */
-typedef uint32_t uint3;
+typedef _BitInt(24) int3;      /* 24 bits, as fixc's header rule makes them (FUN_41855a90) */
+typedef unsigned _BitInt(24) uint3;
 typedef int64_t  int5, int6, int7;
 typedef uint64_t uint5, uint6, uint7;
 typedef uint8_t  byte;

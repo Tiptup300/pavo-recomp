@@ -663,7 +663,27 @@ def add_casts(cfile, errs):
             continue
         l1, c1, l2, c2 = ranges[-1]   # the range may span lines (wrapped arguments)
         if INDIRECTION in msg:
-            edits.append((starts[l1 - 1] + c1 - 1, starts[l2 - 1] + c2 - 1, "undefined4 * P32"))
+            # the caret is on the '*'; inside a macro argument (Z_CALL) the range is the
+            # whole macro call, so the operand is read from the text: a group or a name
+            s = starts[ln - 1] + col - 1
+            if text[s:s + 1] != "*":
+                continue
+            s += 1
+            while text[s:s + 1] == " ":
+                s += 1
+            if text[s:s + 1] == "(":
+                depth, e = 0, s
+                while e < len(text):
+                    depth += {"(": 1, ")": -1}.get(text[e], 0)
+                    e += 1
+                    if depth == 0:
+                        break
+            else:
+                m = re.match(r"\w+", text[s:])
+                if not m:
+                    continue
+                e = s + m.end()
+            edits.append((s, e, "undefined4 * P32"))
             continue
         m = CAST_TO.search(msg)
         fixable = "[-Wint-conversion]" in msg or "[-Wincompatible-function-pointer-types]" in msg

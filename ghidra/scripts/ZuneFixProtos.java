@@ -375,12 +375,19 @@ public class ZuneFixProtos extends GhidraScript {
             if (op.getOpcode() != PcodeOp.CALLIND) continue;
             Address a = op.getSeqnum().getTarget();
             int words = stackArgsBefore(a), needed = words > 0 ? 4 + words : setBefore(a) + 1;
-            if (op.getNumInputs() > 1 && op.getNumInputs() - 1 >= needed) continue;
+            int passes = op.getNumInputs() - 1;
+            // more than four only by an earlier override: rewrite it when the stack
+            // arguments it counted aren't there (locals at [sp], FUN_41a34db4)
+            boolean stale = passes > 4 && passes > (words > 0 ? 4 + words : 4);
+            if (!stale && op.getNumInputs() > 1 && passes >= needed) continue;
             out.put(op.getSeqnum().getTarget(), op.getOutput() == null ? 0 : op.getOutput().getSize());
         }
     }
 
     private static final Pattern SP_SLOT = Pattern.compile("\\[sp(?:,#(0x[0-9a-fA-F]+|\\d+))?\\]");
+    // over Instruction.toString(), lower case, spaces removed: "addr1,sp,#0x4"
+    private static final Pattern SP_ADDRESS = Pattern.compile("(add|sub)\\w*r\\d+,sp,.*");
+    private static final Pattern SP_LOAD = Pattern.compile("(ldr\\w*)r\\d+(?:,r\\d+)?,\\[sp(?:,#(0x[0-9a-f]+|\\d+))?\\].*");
 
     /** Words of outgoing stack arguments stored just before the call at a: ARM passes the
      *  fifth argument and on at [sp], [sp, #4], ..., so a str to such a slot back through
@@ -390,6 +397,22 @@ public class ZuneFixProtos extends GhidraScript {
     private int stackArgsBefore(Address a) {
         Instruction call = currentProgram.getListing().getInstructionAt(a);
         if (call == null) return 0;
+        // A function that takes any stack address (add rX, sp, #k: a local buffer or
+        // struct) can keep locals in the outgoing area, so its stores there aren't
+        // evidence (zmedia_serv's FUN_41a34db4); nor is a slot it reads back.
+        Set<Long> local = new HashSet<>();
+        Function f = currentProgram.getFunctionManager().getFunctionContaining(a);
+        if (f != null)
+            for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+                String t = ins.toString().toLowerCase().replace(" ", "");
+                if (SP_ADDRESS.matcher(t).matches()) return 0;
+                Matcher l = SP_LOAD.matcher(t);
+                if (l.matches()) {
+                    long k = l.group(2) == null ? 0 : Long.decode(l.group(2));
+                    local.add(k);
+                    if (l.group(1).startsWith("ldrd")) local.add(k + 4);
+                }
+            }
         int words = 0;
         Instruction cur = call;
         for (int i = 0; i < 32; i++) {
@@ -405,7 +428,8 @@ public class ZuneFixProtos extends GhidraScript {
                 Matcher s = SP_SLOT.matcher(p.getDefaultOperandRepresentation(p.getNumOperands() - 1).replace(" ", ""));
                 if (s.matches()) {
                     long k = s.group(1) == null ? 0 : Long.decode(s.group(1));
-                    if (k < 0x20) words = Math.max(words, (int) (k / 4) + (m.startsWith("strd") ? 2 : 1));
+                    if (k < 0x20 && !local.contains(k))
+                        words = Math.max(words, (int) (k / 4) + (m.startsWith("strd") ? 2 : 1));
                 }
             }
             cur = p;
