@@ -401,7 +401,9 @@ public class ZuneFixProtos extends GhidraScript {
 
     private static final Pattern SP_SLOT = Pattern.compile("\\[sp(?:,#(0x[0-9a-fA-F]+|\\d+))?\\]");
     // over Instruction.toString(), lower case, spaces removed: "addr1,sp,#0x4"
-    private static final Pattern SP_ADDRESS = Pattern.compile("(add|sub)\\w*r\\d+,sp,.*");
+    // a stack address taken: add rX, sp, #k (group 2 = k), or anything else that makes one
+    // from sp (sub, mov/cpy, a register offset: k unknown, taken as 0)
+    private static final Pattern SP_ADDRESS = Pattern.compile("(add|sub|mov|cpy)\\w*r\\d+,sp(?:,#(0x[0-9a-f]+|\\d+)|,.*)?");
     private static final Pattern SP_LOAD = Pattern.compile("(ldr\\w*)r\\d+(?:,r\\d+)?,\\[sp(?:,#(0x[0-9a-f]+|\\d+))?\\].*");
 
     /** Words of outgoing stack arguments stored just before the call at a: ARM passes the
@@ -412,15 +414,20 @@ public class ZuneFixProtos extends GhidraScript {
     private int stackArgsBefore(Address a) {
         Instruction call = currentProgram.getListing().getInstructionAt(a);
         if (call == null) return 0;
-        // A function that takes any stack address (add rX, sp, #k: a local buffer or
-        // struct) can keep locals in the outgoing area, so its stores there aren't
-        // evidence (zmedia_serv's FUN_41a34db4); nor is a slot it reads back.
+        // A function keeps locals in the outgoing area too: a slot at or above the lowest
+        // stack address it takes (add rX, sp, #k: a local buffer or struct) isn't evidence
+        // (zmedia_serv's FUN_41a34db4 takes sp+0), nor is a slot it reads back; slots below
+        // are (zam_serv's FUN_418a0448 passes &local at sp+0xc as a sixth argument at [sp,#4]).
         Set<Long> local = new HashSet<>();
+        long lowest = 0x20;
         Function f = currentProgram.getFunctionManager().getFunctionContaining(a);
         if (f != null)
             for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
                 String t = ins.toString().toLowerCase().replace(" ", "");
-                if (SP_ADDRESS.matcher(t).matches()) return 0;
+                Matcher ad = SP_ADDRESS.matcher(t);
+                if (ad.matches())
+                    lowest = Math.min(lowest, ad.group(1).equals("add") && ad.group(2) != null
+                        ? Long.decode(ad.group(2)) : 0);
                 Matcher l = SP_LOAD.matcher(t);
                 if (l.matches()) {
                     long k = l.group(2) == null ? 0 : Long.decode(l.group(2));
@@ -443,8 +450,9 @@ public class ZuneFixProtos extends GhidraScript {
                 Matcher s = SP_SLOT.matcher(p.getDefaultOperandRepresentation(p.getNumOperands() - 1).replace(" ", ""));
                 if (s.matches()) {
                     long k = s.group(1) == null ? 0 : Long.decode(s.group(1));
-                    if (k < 0x20 && !local.contains(k))
-                        words = Math.max(words, (int) (k / 4) + (m.startsWith("strd") ? 2 : 1));
+                    int n = m.startsWith("strd") ? 2 : 1;
+                    if (k + 4 * n <= lowest && !local.contains(k))
+                        words = Math.max(words, (int) (k / 4) + n);
                 }
             }
             cur = p;

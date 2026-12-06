@@ -10,7 +10,10 @@ SDK = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Android", "Sdk")
 ADB = os.path.join(SDK, "platform-tools", "adb.exe")
 DEVICE = os.environ.get("ZT_DEVICE", "emulator-5584")
 EMULATOR = [os.path.join(SDK, "emulator", "emulator.exe"), "-avd", "headless36", "-no-window", "-no-audio",
-            "-no-boot-anim", "-read-only", "-no-snapshot-save", "-port", "5584"]
+            "-no-boot-anim", "-read-only", "-no-snapshot-save", "-port", "5584",
+            # guest RAM below the AVD's 2048 MB: the PC (13.9 GB, shared with other
+            # programs) ran short with it, and the tests are small
+            "-memory", os.environ.get("ZT_EMU_MEMORY", "1536")]
 
 
 def adb(*args, timeout=None):
