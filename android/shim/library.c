@@ -23,8 +23,9 @@
  *   - the song type's (1) MTP property table (FUN_416f8b30): track number 0x10001
  *     (MTP 0xdc8b), duration 0x10003 (0xdc89, milliseconds).
  * The object's id has its type in the top byte; the service links types 1-5 to their
- * root (FUN_41a22e14). The file path isn't stored yet: playback (step 7) decides how a
- * song finds its file. */
+ * root (FUN_41a22e14). The file path stays here: the media service names a song's file
+ * Content\%04x\%02x\%02x.ext from its id (FUN_41a27324), and the playback graph (dshow.c)
+ * asks z_library_song for the host file behind that id. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,6 +143,21 @@ static uint32_t named(uint32_t type, const char *name, uint32_t artist) {
     return id;
 }
 
+/* Each song's id, host file and duration (ms), for playback. */
+struct song { uint32_t id, ms; char *path; };
+static struct song *songs_by_id;
+static int nsongs, songcap;
+
+const char *z_library_song(uint32_t id, uint32_t *ms) {
+    for (int i = 0; i < nsongs; i++)
+        if (songs_by_id[i].id == id) {
+            if (ms)
+                *ms = songs_by_id[i].ms;
+            return songs_by_id[i].path;
+        }
+    return 0;
+}
+
 void z_library_fill(void) {
     FILE *f = fopen(list_path(), "r");
     if (!f)
@@ -184,6 +200,9 @@ void z_library_fill(void) {
             ask(0x1d, 0x18, 0, s, L_ALBUM, al, 0);
         if (g)
             ask(0x1d, 0x18, 0, s, L_GENRE, g, 0);
+        if (nsongs == songcap)
+            songs_by_id = realloc(songs_by_id, (songcap = songcap ? 2 * songcap : 64) * sizeof *songs_by_id);
+        songs_by_id[nsongs++] = (struct song){s, (uint32_t)atoi(field[6]), strdup(field[7] ? field[7] : "")};
         songs++;
     }
     fclose(f);

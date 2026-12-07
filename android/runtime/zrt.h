@@ -30,6 +30,7 @@ struct z_export { const char *module, *name; uint32_t a; };
 extern const struct z_export z_exports[];
 
 z_fn *z_call(uint32_t address);
+void z_call_log(uint32_t n);   /* log the thread's next n z_call targets */
 const struct z_mod *z_module(uint32_t address);
 _Noreturn void halt_baddata(void);
 

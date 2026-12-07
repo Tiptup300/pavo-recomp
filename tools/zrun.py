@@ -12,9 +12,14 @@
      boot; everything else there is emptied before each run, so each run starts alike,
      with the empty flash volumes Flash and Flash2; --taps puts FILE there as taps.txt,
      the touches to play (android/shim/touch.c: lines of WAIT X Y [HOLD]); --library puts
-     FILE there as library.tsv, the songs to put in the library (android/shim/library.c);
+     FILE there as library.tsv, the songs to put in the library (android/shim/library.c),
+     and pushes each song's file to its path when decomp/link/songs/ has a file of that
+     name (the emulator is wiped at each boot; `ffmpeg -f lavfi -i sine=440:d=20 a.mp3`
+     makes one);
      --trace N logs the draws of gemstone's frame N (android/shim/gles.c) and saves that
-     frame as gemstone-s3-traceN;
+     frame as gemstone-s3-traceN; the environment variable ZRUN_ENV adds settings to the
+     run's (ZRUN_ENV=ZDSHOWTRACE=1: android/shim/dshow.c logs the indirect calls that
+     follow a song's end);
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
@@ -112,7 +117,14 @@ def run_device(timeout, taps=None, library=None, trace=None):
         emu.adb("push", taps, f"{FS}/taps.txt")
     if library:
         emu.adb("push", library, f"{FS}/library.tsv")
+        with open(library, encoding="utf-8") as f:
+            for line in f:
+                field = line.rstrip("\r\n").split("\t")
+                song = os.path.join(OUT, "songs", os.path.basename(field[7])) if len(field) >= 8 else ""
+                if not line.startswith("#") and os.path.isfile(song):
+                    emu.adb("push", song, field[7])
     env = f"ZGLTRACE={trace} " if trace else ""
+    env += os.environ.get("ZRUN_ENV", "") + " " if os.environ.get("ZRUN_ENV") else ""
     cmd = f"cd {DIR} && chmod 755 zrun && {env}ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
     for attempt in range(10):
         text = emu.adb("shell", cmd, timeout=timeout + 60)

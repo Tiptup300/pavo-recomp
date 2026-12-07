@@ -1,8 +1,9 @@
-# play: unlock, music, the Coastal Roads album, its play arrow, look
+# play: unlock, music, the Coastal Roads album (android/library/test.tsv's first), its play arrow, look
 15000 drag 136 420 136 120 500   # swipe the lock screen up
 3000 110 92              # music
-4000 230 360             # the Coastal Roads album
+4000 190 150             # the Coastal Roads album (the first tile's name)
 3000 snap
-500 106 200              # the play arrow beside Coastal Roads
+500 36 160               # the album's play arrow
 3000 snap
-3000 snap
+5000 snap
+10000 snap               # a.mp3 (12 s) has ended: the next song

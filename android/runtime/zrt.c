@@ -15,8 +15,14 @@ const struct z_mod *z_module(uint32_t a) {
 __thread uint32_t z_last[4];
 __thread uint32_t z_last_n;
 
+/* z_call_log(n): log this thread's next n indirect-call targets (a bring-up trace). */
+static __thread uint32_t log_left;
+void z_call_log(uint32_t n) { log_left = n; }
+
 z_fn *z_call(uint32_t a) {
     z_last[z_last_n++ & 3] = a;
+    if (log_left && log_left--)
+        fprintf(stderr, "zrt: call %08x\n", a);
     const struct z_mod *m = z_module(a);
     if (!m)
         z_stop("call to 0x%08x: outside every module", a);

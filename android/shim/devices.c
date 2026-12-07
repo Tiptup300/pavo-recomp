@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <unistd.h>
 #include "shim.h"
 
 #define MAX_SERVICES 32
@@ -93,6 +94,17 @@ static int by_order(const void *a, const void *b) {
 
 void z_library_prepare(void), z_library_fill(void);   /* library.c */
 
+/* The services' boot is done (their Init, then the library): zam_serv starts the shell
+ * from a thread of its own during its Init, and the shell's first database queries in
+ * the middle of the library's fill made the fill's later commands fail "not found"
+ * (0x803a0002, after the shell's command 0x20). On the device the shell comes after
+ * services.exe's boot, so CreateProcessW waits for it (process.c). */
+static int booted;
+void z_wait_booted(void) {
+    for (int i = 0; i < 300 && !__atomic_load_n(&booted, __ATOMIC_ACQUIRE); i++)
+        usleep(100000);
+}
+
 void z_start_services(void) {
     z_library_prepare();
     char key[64], path[96], missing[512] = "";
@@ -130,6 +142,7 @@ void z_start_services(void) {
     if (*missing)
         fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
     z_library_fill();
+    __atomic_store_n(&booted, 1, __ATOMIC_RELEASE);
     z_first_setup();
     z_start_taps();
 }

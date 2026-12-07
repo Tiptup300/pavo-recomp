@@ -299,6 +299,8 @@ void z_create_process(const struct z_mod *m, uint32_t args, uint32_t *h, uint32_
     z_free(box);
 }
 
+void z_wait_booted(void);   /* devices.c */
+
 /* PROCESS_INFORMATION: {hProcess, hThread, dwProcessId, dwThreadId}. The entry gets
  * WinMain's (hInstance, 0, command line, SW_SHOW). */
 uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t tsa, uint32_t inherit, uint32_t flags,
@@ -312,6 +314,7 @@ uint32_t shim_CreateProcessW(uint32_t app, uint32_t cmd, uint32_t psa, uint32_t 
     if (app)
         args = cmd;
     uint32_t h, thread, tid;
+    z_wait_booted();
     z_create_process(m, args, &h, &thread, &tid);
     if (pi) {
         uint32_t v[4] = {h, thread, 0x1000 + tid, tid};

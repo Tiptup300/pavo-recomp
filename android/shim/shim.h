@@ -28,6 +28,8 @@
 #define Z_EGL_LO    0xf5000000u
 /* imaging.c: the methods of COM objects the shim makes (z_mod_host): z_call reaches them */
 #define Z_HOST_LO   0xf6000000u
+/* dshow.c: the filter graph's methods (z_mod_dshow) */
+#define Z_DSHOW_LO  0xf6100000u
 
 /* GetLastError codes */
 #define ERROR_SUCCESS             0u
