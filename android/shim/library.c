@@ -161,6 +161,8 @@ const char *z_library_song(uint32_t id, uint32_t *ms) {
                 *ms = songs_by_id[i].ms;
             return songs_by_id[i].path;
         }
+    fprintf(stderr, "zrt: library: no song 0x%08x of %d (0x%08x to 0x%08x) in %s\n", id, nsongs,
+            nsongs ? songs_by_id[0].id : 0, nsongs ? songs_by_id[nsongs - 1].id : 0, z_proc_name(z_proc));
     return 0;
 }
 

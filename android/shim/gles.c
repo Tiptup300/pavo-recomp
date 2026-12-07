@@ -373,7 +373,11 @@ void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t 
 /* ---- textures ---- */
 
 void shim_glGenTextures(uint32_t n, uint32_t names) { glGenTextures(n, Z_MEM(names)); }
-void shim_glDeleteTextures(uint32_t n, uint32_t names) { glDeleteTextures(n, Z_MEM(names)); }
+void shim_glDeleteTextures(uint32_t n, uint32_t names) {
+    for (uint32_t i = 0; i < n; i++)
+        z_glyph_deleted(U32(names)[i]);
+    glDeleteTextures(n, Z_MEM(names));
+}
 void shim_glBindTexture(uint32_t t, uint32_t tex) { z_gl_binds++; glBindTexture(t, tex); }
 void shim_glTexParameteri(uint32_t t, uint32_t p, uint32_t v) { glTexParameteri(t, p, v); }
 
@@ -433,6 +437,8 @@ static void tell_upload(const char *what, uint32_t fmt, uint32_t type, uint32_t 
 void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, uint32_t h, uint32_t border,
                        uint32_t fmt, uint32_t type, uint32_t px) {
     tell_upload("glTexImage2D", fmt, type, w, h, px);
+    if (type == GL_UNSIGNED_BYTE && z_glyph_image(level, fmt, w, h, px ? Z_MEM(px) : 0, (int)((w + unpack - 1) / unpack * unpack)))
+        return;
     const void *p = convert(&fmt, type, w, h, px);
     glTexImage2D(t, level, fmt, w, h, border, fmt, type, p);
     if (px && p != Z_MEM(px))
@@ -442,6 +448,8 @@ void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, ui
 void shim_glTexSubImage2D(uint32_t t, uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt,
                           uint32_t type, uint32_t px) {
     tell_upload("glTexSubImage2D", fmt, type, w, h, px);
+    if (type == GL_UNSIGNED_BYTE && px && z_glyph_subimage(level, x, y, w, h, fmt, Z_MEM(px), (int)((w + unpack - 1) / unpack * unpack)))
+        return;
     const void *p = convert(&fmt, type, w, h, px);
     glTexSubImage2D(t, level, x, y, w, h, fmt, type, p);
     if (px && p != Z_MEM(px))

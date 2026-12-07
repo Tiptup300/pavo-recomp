@@ -644,6 +644,54 @@ uint32_t shim_GetCharABCWidths(uint32_t dc, uint32_t first, uint32_t last, uint3
     return 1;
 }
 
+/* Text at the drawing scale (glyphs.c): the inked box of what ExtTextOutW just drew, as
+ * xuidll reads it (the low byte), and the same text drawn z_scale times bigger over the
+ * box, blended the same way. */
+static void big(const struct gobj *d, const struct gobj *o, const struct gobj *b, uint32_t x, uint32_t y, uint32_t str,
+                uint32_t n, uint32_t dx, const uint8_t *before) {
+    const uint32_t *px = U32(b->bits);
+    int x0 = (int)b->w, y0 = (int)b->h, x1 = -1, y1 = -1;
+    for (int r = 0; r < (int)b->h; r++)
+        for (int k = 0; k < (int)b->w; k++)
+            if ((uint8_t)px[(size_t)r * b->w + k] != before[(size_t)r * b->w + k]) {
+                if (k < x0) x0 = k;
+                if (k > x1) x1 = k;
+                if (r < y0) y0 = r;
+                if (r > y1) y1 = r;
+            }
+    if (x1 < 0)
+        return;
+    int bw = x1 - x0 + 1, bh = y1 - y0 + 1, hw = (int)ceilf(bw * z_scale) + 1, hh = (int)ceilf(bh * z_scale) + 1;
+    uint8_t *lo = malloc((size_t)bw * bh), *hi = malloc((size_t)hw * hh);
+    struct canvas c = {calloc((size_t)hw * hh + 2, sizeof(float)), hw, hh, {0}};
+    if (!lo || !hi || !c.acc) {
+        free(lo), free(hi), free(c.acc);
+        return;
+    }
+    for (int r = 0; r < bh; r++)
+        for (int k = 0; k < bw; k++)
+            lo[(size_t)r * bw + k] = (uint8_t)px[(size_t)(y0 + r) * b->w + x0 + k];
+    float s = z_scale, pen = (float)(int32_t)x, base = (float)((int32_t)y + o->asc);
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t gl = glyph_of(o->f, W16(str)[i]);
+        int g0, g1, adv;
+        box(o, gl, &g0, &g1, &adv);
+        float m[6] = {o->scale * s, 0, (pen - (float)x0) * s, 0, -o->scale * s, (base - (float)y0) * s};
+        outline(&c, o->f, gl, m, 0);
+        pen += dx ? (float)(int32_t)U32(dx)[i] : (float)adv;
+    }
+    float t = (float)(d->color >> 16 & 0xff), acc = 0;   /* the low byte: COLORREF's blue */
+    for (int r = 0; r < hh; r++)
+        for (int k = 0; k < hw; k++) {
+            acc += c.acc[(size_t)r * hw + k];
+            int lr = y0 + (int)(r / s), lk = x0 + (int)(k / s);
+            float u = lr < (int)b->h && lk < (int)b->w ? before[(size_t)lr * b->w + lk] : 0, cov = fminf(fabsf(acc), 1);
+            hi[(size_t)r * hw + k] = (uint8_t)lroundf(u + (t - u) * cov);
+        }
+    free(c.acc);
+    z_glyph_drawn(lo, bw, bh, hi, hw, hh);
+}
+
 /* Glyphs drawn with the pen at (x, y), the top of the cell (TA_TOP), into the DC's bitmap
  * in its text color, blended over what's there. */
 uint32_t shim_ExtTextOutW(uint32_t dc, uint32_t x, uint32_t y, uint32_t opts, uint32_t rect, uint32_t str, uint32_t n,
@@ -664,6 +712,9 @@ uint32_t shim_ExtTextOutW(uint32_t dc, uint32_t x, uint32_t y, uint32_t opts, ui
         pen += dx ? (float)(int32_t)U32(dx)[i] : (float)adv;
     }
     uint32_t *px = U32(b->bits), col = d->color;
+    uint8_t *before = z_scale != 1 ? malloc((size_t)b->w * b->h) : 0;   /* the low bytes, for big() */
+    for (size_t i = 0; before && i < (size_t)b->w * b->h; i++)
+        before[i] = (uint8_t)px[i];
     float acc = 0;
     for (size_t i = 0; i < (size_t)b->w * b->h; i++) {
         acc += c.acc[i];
@@ -686,5 +737,8 @@ uint32_t shim_ExtTextOutW(uint32_t dc, uint32_t x, uint32_t y, uint32_t opts, ui
                 (int32_t)x, (int32_t)y, inked, b->w, b->h);
     }
     free(c.acc);
+    if (before)
+        big(d, o, b, x, y, str, n, dx, before);
+    free(before);
     return 1;
 }

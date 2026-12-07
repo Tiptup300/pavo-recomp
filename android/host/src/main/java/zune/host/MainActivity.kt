@@ -7,6 +7,7 @@ package zune.host
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
+import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -40,6 +41,7 @@ class MainActivity : Activity() {
         screen = Screen(this, Firmware.screen(this), Firmware.input(this))
         screen.onFirstFrame = { status.visibility = TextView.GONE }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)  // a music player stays lit
+        volumeControlStream = AudioManager.STREAM_MUSIC  // the buttons set the music's volume, playing or not
         setContentView(FrameLayout(this).apply {
             addView(screen)
             addView(status)
@@ -86,8 +88,8 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    /** The Zune's other buttons, to the firmware (volume, play, next, previous) instead of
-     *  Android. Next and previous pass their repeats on too: a held one is a scrub (gemstone
+    /** The Zune's other buttons, to the firmware (play, next, previous) instead of Android.
+     *  Volume stays Android's, with its overlay (the firmware plays at full, ZVOLUME). Next and previous pass their repeats on too: a held one is a scrub (gemstone
      *  fast-forwards or rewinds on a repeat that comes after half a second, FUN_0004f72c). */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         val name = KEYS[code] ?: return super.onKeyDown(code, e)
@@ -103,8 +105,6 @@ class MainActivity : Activity() {
 
     companion object {
         private val KEYS = mapOf(
-            KeyEvent.KEYCODE_VOLUME_UP to "volup",
-            KeyEvent.KEYCODE_VOLUME_DOWN to "voldown",
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
             KeyEvent.KEYCODE_MEDIA_NEXT to "next",
             KeyEvent.KEYCODE_MEDIA_PREVIOUS to "prev",

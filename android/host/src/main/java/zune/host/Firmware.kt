@@ -81,6 +81,7 @@ object Firmware {
                 p.environment()["ZFS"] = root.path
                 p.environment()["ZSCREEN"] = screen(context).path
                 p.environment()["ZINPUT"] = input(context).path
+                p.environment()["ZVOLUME"] = "phone"  // Android's volume buttons and overlay
                 p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
                 val code = p.start().waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")

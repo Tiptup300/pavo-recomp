@@ -137,6 +137,12 @@ int z_window_size(uint32_t h, int *w, int *ht);
 extern float z_scale;
 int z_scaled(int v);
 void z_layer_size(int *w, int *h);
+/* glyphs.c: text at the scale */
+void z_glyph_drawn(uint8_t *lo, int bw, int bh, uint8_t *hi, int hw, int hh);
+int z_glyph_image(uint32_t level, uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *px, int stride);
+int z_glyph_subimage(uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt, const uint8_t *px,
+                     int stride);
+void z_glyph_deleted(uint32_t tex);
 
 /* shaders.c: the GLSL that stands in for one of zd3d's Tegra shader binaries (0 if it isn't
  * one), GL_VERTEX_SHADER or GL_FRAGMENT_SHADER, and the blend it was built for (gles.c). */
