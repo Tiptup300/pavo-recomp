@@ -22,17 +22,24 @@
  *     rows come with its box, e.g. x >= -0.98 and y <= 0.64 under settings' title. A
  *     pixel outside any is dropped.
  *   - fragment types (xuidll's slots, FUN_4180e390 n = type - 1): 1 a solid color
- *     (u_vecSolidColor), 2 a texture, 3 a texture (a variant of 2), 4 text (an alpha
- *     texture in the color u_vecColorFactor, FUN_41814a00), 5 text with a shadow
- *     (u_vecShadowColor), 6 a texture with an effect (u_vecEffectMagnitude, c3), 7 a
- *     texture times the vertex color. u_vecColorFactor (c33) tints everything but 7.
+ *     (u_vecSolidColor), 2 a texture, 3 a radial gradient, 4 text (an alpha texture in
+ *     the color u_vecColorFactor, FUN_41814a00), 5 text with a shadow (u_vecShadowColor),
+ *     6 a texture with an effect (u_vecEffectMagnitude, c3), 7 a texture times the vertex
+ *     color. u_vecColorFactor (c33) tints everything but 7.
+ *   - type 3 is the radial gradient brush's (xuidll FUN_41811004, the brush of
+ *     XuiCreateRadialGradientBrush): its texture is the gradient as a 128 by 1 strip
+ *     (XuiCreateGradientTexture), clamped, and its coordinate is the fill's [0, 1] box less
+ *     0.5 (u_vecTexCoordTrans), so the strip is read at twice the distance from the box's
+ *     centre: the first stop at the centre, the last at the box's edge. The skin's round
+ *     buttons are squares filled this way (the ring and its press glow are the stops); a
+ *     straight texture read made them a smear on one side.
  *   - "blend" is Direct3D's blend state, which Tegra does in the shader (FUN_419390e0
  *     from D3DRS_SRCBLEND and D3DRS_DESTBLEND): 0 ONE/ZERO, 1 SRCALPHA/INVSRCALPHA, 2
  *     SRCALPHA/ONE, 3 BLENDFACTOR/INVSRCALPHA; "alpha" is a separate ONE/INVSRCALPHA for
  *     alpha. gles.c sets them as GL's blend state instead; the GLSL gives the source color.
  *
- * Not from the binaries' code (Tegra's instruction set isn't known here): types 3 and 6
- * are drawn as type 2, and the shadow's offset is a guess; to check against pictures. */
+ * Not from the binaries' code (Tegra's instruction set isn't known here): type 6 is drawn
+ * as type 2, and the shadow's offset is a guess; to check against pictures. */
 #include <GLES2/gl2.h>
 #include <stdio.h>
 #include <string.h>
@@ -108,6 +115,9 @@ static void fragment(int type, int clip) {
     switch (type) {
     case 1:
         add("  gl_FragColor = u_vecSolidColor * u_vecColorFactor;\n");
+        break;
+    case 3:   /* the radial gradient: the strip at twice the distance from the centre */
+        add("  gl_FragColor = texture2D(u_sampTex0, vec2(2.0 * length(v_vecTexCoord0), 0.5)) * u_vecColorFactor;\n");
         break;
     case 4:
         add("  gl_FragColor = vec4(u_vecColorFactor.rgb, u_vecColorFactor.a * texture2D(u_sampTex0, v_vecTexCoord0).a);\n");

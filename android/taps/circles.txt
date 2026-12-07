@@ -1,0 +1,20 @@
+# circles (with android/library/videos.tsv): the round buttons, each a square filled with a
+# radial gradient (shaders.c, type 3): the videos list's play arrows, Now Playing's shuffle,
+# repeat and heart with the controls shown, then the artists list and an artist's page (Smart DJ);
+# each snap saves a frame and logs the next frame's draws (egl.c, gles.c trace_draw)
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 115 165             # videos
+3000 snap
+1500 key back            # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (the first tile's name)
+3000 36 160              # the album's play arrow
+3000 136 240             # Now Playing: a tap shows the controls
+600 snap
+1500 key back            # back to the album
+1500 key back            # back to the music pivot
+2000 snap
+1000 drag 240 240 40 240 300     # the pivot one step left: artists
+2500 snap
+1000 120 155             # the first artist's name (Harbor Lights): the artist page
+3000 snap                # play, add, Smart DJ
