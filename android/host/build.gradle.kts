@@ -18,6 +18,14 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
+    sourceSets["main"].apply {
+        jniLibs.srcDir("build/firmware/jniLibs")      // staged by tools/apk.sh (not in git)
+        assets.srcDir("build/firmware/assets")
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = true     // libzrun.so is a program: unpacked to run
+        jniLibs.keepDebugSymbols += "**/libzrun.so"   // zrun.py symbolizes its frames
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21

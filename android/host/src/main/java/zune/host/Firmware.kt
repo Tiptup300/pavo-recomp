@@ -1,0 +1,66 @@
+// Loads the firmware (PLAN.md step 6): the bring-up program android/runtime/zrun.c, packaged
+// as lib/arm64-v8a/libzrun.so by tools/apk.sh, runs as a child process of the app, as
+// tools/zrun.py runs it under adb. A program of its own keeps the app's address space out of
+// the way: the images need fixed addresses below 4 GB (docs/arena.md), and a new process
+// starts with them free. Its output goes to files/run/zrun.log, its frames (android/shim/
+// egl.c) to files/run.
+package zune.host
+
+import android.content.Context
+import android.util.Log
+import java.io.File
+
+object Firmware {
+    private const val ASSETS = "firmware"
+    // The flash volumes zconfig_serv waits for (HKLM\Software\Microsoft\Zune\Directories):
+    // kept between runs, like the device's flash.
+    private val VOLUMES = listOf("Flash", "Flash2")
+
+    /** Copies the images and the firmware's files out of the APK when they changed. */
+    fun install(context: Context, root: File): File {
+        val dir = File(context.filesDir, "firmware")
+        val stamp = context.assets.open("$ASSETS/stamp").use { it.readBytes() }.decodeToString()
+        val mark = File(dir, "stamp")
+        if (!mark.exists() || mark.readText() != stamp) {
+            dir.deleteRecursively()
+            dir.mkdirs()
+            for (name in listOf("image.txt", "image.bin")) copy(context, "$ASSETS/$name", File(dir, name))
+            val windows = File(root, "Windows")
+            windows.deleteRecursively()
+            windows.mkdirs()
+            val files = context.assets.open("$ASSETS/files.txt").use { it.readBytes() }.decodeToString()
+            for (name in files.lines().filter { it.isNotBlank() }) copy(context, "$ASSETS/Windows/$name", File(windows, name))
+            mark.writeText(stamp)
+            Log.i(MainActivity.TAG, "firmware: installed ${files.lines().count { it.isNotBlank() }} files")
+        }
+        for (v in VOLUMES) File(root, v).mkdirs()
+        return dir
+    }
+
+    private fun copy(context: Context, asset: String, to: File) {
+        context.assets.open(asset).use { input -> to.outputStream().use { input.copyTo(it) } }
+    }
+
+    /** Starts zrun on a thread of its own and logs how it ended; again when the address
+     * range it needs was taken, as zrun.py does (the emulator's ARM translator can sit there). */
+    fun start(context: Context, root: File) {
+        val dir = install(context, root)
+        val run = File(context.filesDir, "run")
+        run.mkdirs()
+        run.listFiles()?.forEach { it.delete() }
+        val program = File(context.applicationInfo.nativeLibraryDir, "libzrun.so")
+        val log = File(run, "zrun.log")
+        Thread {
+            for (attempt in 1..10) {
+                val p = ProcessBuilder(program.path, dir.path)
+                    .directory(run)
+                    .redirectErrorStream(true)
+                    .redirectOutput(log)
+                p.environment()["ZFS"] = root.path
+                val code = p.start().waitFor()
+                Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
+                if (!log.readText().contains("address range taken")) break
+            }
+        }.start()
+    }
+}

@@ -52,7 +52,7 @@ FS = "/data/local/tmp/zfs"
 # (DataPartition), and zconfig_serv waits for both to be mounted.
 VOLUMES = ("Flash", "Flash2")
 WINDOWS = [os.path.join(ROOT, "extracted", part, "files") for part in ("NK", "EXT")]
-FRAME = re.compile(r"^zrun: (pc|lr|at) zrun\+0x([0-9a-f]+) \[([^@\]]+)@([0-9a-f]+)\]$")
+FRAME = re.compile(r"^zrun: (pc|lr|at) (?:lib)?zrun(?:\.so)?\+0x([0-9a-f]+) \[([^@\]]+)@([0-9a-f]+)\]$")
 
 
 def names_by_module():

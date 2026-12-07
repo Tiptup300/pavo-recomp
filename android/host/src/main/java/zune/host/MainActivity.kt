@@ -1,5 +1,5 @@
-// The host app's start (PLAN.md step 6): asks for the music permission, then scans the
-// library into the firmware's file system root. Loading the firmware comes next.
+// The host app's start (PLAN.md step 6): asks for the music permission, scans the library
+// into the firmware's file system root, then starts the firmware (Firmware.kt).
 package zune.host
 
 import android.Manifest
@@ -24,7 +24,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
         if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) scan()
-        else status.text = "No music permission: the library stays empty."
+        else {
+            status.text = "No music permission: the library stays empty."
+            boot(0)
+        }
     }
 
     private fun scan() {
@@ -32,14 +35,21 @@ class MainActivity : Activity() {
         Thread {
             val n = LibraryScan.write(this, root(this))
             Log.i(TAG, "library: $n songs")
-            runOnUiThread { status.text = "Library: $n songs" }
+            runOnUiThread { boot(n) }
         }.start()
+    }
+
+    private fun boot(songs: Int) {
+        if (started.getAndSet(true)) return  // once per process
+        status.text = "Library: $songs songs. Starting the firmware."
+        Thread { Firmware.start(this, root(this)) }.start()
     }
 
     companion object {
         const val TAG = "zune"
         const val PERMISSION = Manifest.permission.READ_MEDIA_AUDIO
         private val scanned = AtomicBoolean()
+        private val started = AtomicBoolean()
 
         /** The firmware's file system root ($ZFS, android/shim/files.c) in the app's files. */
         fun root(activity: Activity) = File(activity.filesDir, "zfs")
