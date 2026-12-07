@@ -1,0 +1,103 @@
+"""scantest: the host app's library scan (android/host, LibraryScan.kt) on the emulator.
+
+    python tools/scantest.py [--keep]
+
+Builds the APK (tools/apk.sh), makes a few tagged test songs with ffmpeg (made-up names,
+one with a disc number, one with an accented title, one not music), starts the headless
+emulator (tools/emu.py), pushes the songs to /sdcard/Music and has MediaStore scan them,
+installs the app with the music permission granted, starts it and prints the library.tsv it
+writes, then checks it against the songs (the image's own songs are left in). The emulator stops again unless --keep or it was
+already running. The file is copied to decomp/link/scan.tsv for tools/zrun.py --library."""
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import emu  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+APK = os.path.join(ROOT, "android", "host", "build", "outputs", "apk", "debug", "zune-host-debug.apk")
+PKG = "zune.host"
+# file, title, artist, album, album artist, genre, track (disc * 1000 + track), seconds
+SONGS = [
+    ("s1.mp3", "Morning Tide", "Harbor Lights", "Coastal Roads", "", "Indie", "1", 3),
+    ("s2.mp3", "Café Lanterns", "Harbor Lights", "Coastal Roads", "", "Indie", "2", 4),
+    ("s3.mp3", "Glass Orchard", "Vera Lund", "North Rooms", "Various", "Folk", "2/12", 5),
+]
+EXPECT = [
+    ["Morning Tide", "Harbor Lights", "Coastal Roads", "", "Indie", "1"],
+    ["Café Lanterns", "Harbor Lights", "Coastal Roads", "", "Indie", "2"],
+    ["Glass Orchard", "Vera Lund", "North Rooms", "Various", "Folk", "2"],
+]
+
+
+def make(folder):
+    for f, title, artist, album, aa, genre, track, secs in SONGS:
+        meta = {"title": title, "artist": artist, "album": album, "genre": genre, "track": track}
+        if aa:
+            meta["album_artist"] = aa
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}",
+               "-c:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "3"]
+        for k, v in meta.items():
+            cmd += ["-metadata", f"{k}={v}"]
+        subprocess.run(cmd + [os.path.join(folder, f)], check=True)
+    # not music: MediaStore's IS_MUSIC leaves out files in a Ringtones folder
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1",
+                    "-c:a", "libmp3lame", "-metadata", "title=Ring", os.path.join(folder, "ring.mp3")], check=True)
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    keep = "--keep" in sys.argv
+    subprocess.run(["sh", os.path.join(ROOT, "tools", "apk.sh")], check=True)
+    folder = tempfile.mkdtemp()
+    make(folder)
+    started = emu.start()
+    try:
+        for _ in range(60):                  # shared storage mounts a little after boot
+            if "emulated;0 mounted" in emu.adb("shell", "sm", "list-volumes"):
+                break
+            time.sleep(2)
+        for f, *_ in SONGS:
+            emu.adb("push", os.path.join(folder, f), f"/sdcard/Music/{f}")
+        emu.adb("shell", "mkdir", "-p", "/sdcard/Ringtones")
+        emu.adb("push", os.path.join(folder, "ring.mp3"), "/sdcard/Ringtones/ring.mp3")
+        print(emu.adb("shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume",
+                      "--arg", "external_primary").strip())
+        print(emu.adb("install", "-r", "-g", APK).strip())
+        emu.adb("logcat", "-c")
+        emu.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+        text = ""
+        for _ in range(30):
+            time.sleep(1)
+            text = emu.adb("shell", "run-as", PKG, "cat", "files/zfs/library.tsv")
+            if "No such file" not in text and text.strip():
+                break
+        print(emu.adb("logcat", "-d", "-s", "zune:I").strip())
+        print(text)
+        out = os.path.join(ROOT, "decomp", "link", "scan.tsv")
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "w", encoding="utf-8", newline="\n") as f:
+            f.write(text.replace("\r\n", "\n"))
+        rows = [line.split("\t") for line in text.replace("\r\n", "\n").split("\n")
+                if line and not line.startswith("#")]
+        # the emulator image has songs of its own (Music/ACTest): only the test's are checked
+        mine = [r for r in rows if r[-1].rsplit("/", 1)[-1] in {f for f, *_ in SONGS} | {"ring.mp3"}]
+        got = sorted(r[:6] for r in mine)
+        bad = [r for r in rows if len(r) != 8 or not r[6].isdigit() or int(r[6]) < 1000
+               or not r[7].startswith("/storage/emulated/0/")]
+        ok = got == sorted(EXPECT) and not bad
+        print("scan:", "ok" if ok else f"differs: got {got}, odd rows {bad}")
+        emu.adb("uninstall", PKG)
+        return 0 if ok else 1
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+        if started and not keep:
+            emu.stop()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

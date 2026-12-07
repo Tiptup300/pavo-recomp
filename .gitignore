@@ -9,3 +9,9 @@ __pycache__/
 ghidra/project/
 ghidra/logs/
 names/*.suggested.csv
+
+# the host app's build output
+android/host/build/
+android/host/.gradle/
+android/host/.kotlin/
+android/host/local.properties
