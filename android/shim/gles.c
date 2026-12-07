@@ -283,22 +283,56 @@ void shim_glStencilMask(uint32_t m) { glStencilMask(m); }
 void shim_glEnable(uint32_t c) { glEnable(c); }
 void shim_glDisable(uint32_t c) { glDisable(c); }
 /* The framebuffer the firmware drew to last: 0 is the window surface, egl.c's, which is
- * z_scale times the window, so rectangles on it grow by that much (a texture the firmware
- * renders to keeps its size). */
+ * z_scale times the window, so rectangles on it grow by that much. A texture the firmware
+ * renders to is made z_scale times bigger too when it is attached (XUI attaches it empty,
+ * right after making it), and that framebuffer's rectangles grow the same way; its quads
+ * sample it by its own size, so it draws as before with z_scale times the detail. */
 static __thread GLuint bound_fb;
+
+struct tex { GLuint name; uint32_t w, h, fmt, type; int big; };
+#define MAX_TEX 4096                         /* by name: glGenTextures counts up */
+static struct tex texs[MAX_TEX];
+struct fb { GLuint name, tex; };
+#define MAX_FB 64
+static struct fb fbs[MAX_FB];
+
+static struct tex *tex_of(GLuint name) {
+    struct tex *t = &texs[name % MAX_TEX];
+    return name && t->name == name ? t : 0;
+}
+
+static GLuint bound_tex(void) {
+    GLint t = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &t);
+    return (GLuint)t;
+}
+
+/* Rectangles on the bound framebuffer are at the drawing scale. */
+static int scaled_now(void) {
+    if (z_scale == 1)
+        return 0;
+    if (!bound_fb)
+        return 1;
+    for (int i = 0; i < MAX_FB; i++)
+        if (fbs[i].name == bound_fb) {
+            struct tex *t = tex_of(fbs[i].tex);
+            return t && t->big;
+        }
+    return 0;
+}
 
 #define SCALED(x, y, w, h) z_scaled((int)(x)), z_scaled((int)(y)), z_scaled((int)((x) + (w))) - z_scaled((int)(x)), \
                            z_scaled((int)((y) + (h))) - z_scaled((int)(y))
 
 void shim_glScissor(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-    if (bound_fb || z_scale == 1)
+    if (!scaled_now())
         glScissor(x, y, w, h);
     else
         glScissor(SCALED(x, y, w, h));
 }
 
 void shim_glViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
-    if (bound_fb || z_scale == 1)
+    if (!scaled_now())
         glViewport(x, y, w, h);
     else
         glViewport(SCALED(x, y, w, h));
@@ -316,13 +350,29 @@ void shim_glBindFramebuffer(uint32_t t, uint32_t f) {
 uint32_t shim_glCheckFramebufferStatus(uint32_t t) { return glCheckFramebufferStatus(t); }
 
 void shim_glFramebufferTexture2D(uint32_t t, uint32_t at, uint32_t tt, uint32_t tex, uint32_t level) {
+    struct tex *x = tex_of(tex);
+    if (z_scale != 1 && x && !x->big && !level) {
+        GLuint was = bound_tex();
+        glBindTexture(GL_TEXTURE_2D, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, x->fmt, z_scaled(x->w), z_scaled(x->h), 0, x->fmt, x->type, 0);
+        glBindTexture(GL_TEXTURE_2D, was);
+        x->big = 1;
+        static int told;
+        if (told++ < 8)
+            fprintf(stderr, "zrt: gl: render target %u, %ux%u drawn %dx%d\n", tex, x->w, x->h, z_scaled(x->w),
+                    z_scaled(x->h));
+    }
+    int i = 0;
+    while (i < MAX_FB - 1 && fbs[i].name && fbs[i].name != bound_fb)
+        i++;
+    fbs[i] = (struct fb){bound_fb, tex};
     glFramebufferTexture2D(t, at, tt, tex, level);
 }
 
 /* RGBA of a rectangle of the firmware's pixels: on the window surface at the drawing scale,
  * read at its size and taken back to the firmware's by the nearest pixel. */
 static void read_rgba(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *rgba) {
-    if (bound_fb || z_scale == 1) {
+    if (!scaled_now()) {
         glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         return;
     }
@@ -341,7 +391,7 @@ static void read_rgba(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *r
 /* GetRenderTargetData reads in the texture's format: BGRA or BGR bytes. */
 void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt, uint32_t type, uint32_t px) {
     if (type != GL_UNSIGNED_BYTE || (fmt != GL_BGRA_EXT && fmt != GL_BGR && fmt != GL_RGBA) ||
-        (fmt == GL_RGBA && (bound_fb || z_scale == 1))) {
+        (fmt == GL_RGBA && !scaled_now())) {
         glReadPixels(x, y, w, h, fmt, type, Z_MEM(px));
         return;
     }
@@ -374,8 +424,12 @@ void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t 
 
 void shim_glGenTextures(uint32_t n, uint32_t names) { glGenTextures(n, Z_MEM(names)); }
 void shim_glDeleteTextures(uint32_t n, uint32_t names) {
-    for (uint32_t i = 0; i < n; i++)
+    for (uint32_t i = 0; i < n; i++) {
         z_glyph_deleted(U32(names)[i]);
+        struct tex *t = tex_of(U32(names)[i]);
+        if (t)
+            memset(t, 0, sizeof *t);
+    }
     glDeleteTextures(n, Z_MEM(names));
 }
 void shim_glBindTexture(uint32_t t, uint32_t tex) { z_gl_binds++; glBindTexture(t, tex); }
@@ -440,9 +494,32 @@ void shim_glTexImage2D(uint32_t t, uint32_t level, uint32_t ifmt, uint32_t w, ui
     if (type == GL_UNSIGNED_BYTE && z_glyph_image(level, fmt, w, h, px ? Z_MEM(px) : 0, (int)((w + unpack - 1) / unpack * unpack)))
         return;
     const void *p = convert(&fmt, type, w, h, px);
-    glTexImage2D(t, level, fmt, w, h, border, fmt, type, p);
+    GLuint name = bound_tex();
+    struct tex *x = &texs[name % MAX_TEX];
+    int big = !level && !px && x->name == name && x->big;   /* a render target made again */
+    if (!level && name)
+        *x = (struct tex){name, w, h, fmt, type, big};
+    if (big)
+        glTexImage2D(t, 0, fmt, z_scaled(w), z_scaled(h), border, fmt, type, 0);
+    else
+        glTexImage2D(t, level, fmt, w, h, border, fmt, type, p);
     if (px && p != Z_MEM(px))
         free((void *)p);
+}
+
+/* A rectangle of pixels k bytes each (rows stride apart) enlarged by the nearest pixel to
+ * the drawing scale, rows packed. */
+static uint8_t *enlarge(const uint8_t *p, uint32_t x, uint32_t y, uint32_t w, uint32_t h, size_t stride, size_t k,
+                        int *bw, int *bh) {
+    int x0 = z_scaled((int)x), y0 = z_scaled((int)y);
+    *bw = z_scaled((int)(x + w)) - x0, *bh = z_scaled((int)(y + h)) - y0;
+    uint8_t *d = malloc((size_t)*bw * *bh * k + 1);
+    for (int r = 0; r < *bh; r++)
+        for (int c = 0; c < *bw; c++) {
+            uint32_t sr = (uint32_t)((r + 0.5f) * h / *bh), sc = (uint32_t)((c + 0.5f) * w / *bw);
+            memcpy(d + ((size_t)r * *bw + c) * k, p + sr * stride + sc * k, k);
+        }
+    return d;
 }
 
 void shim_glTexSubImage2D(uint32_t t, uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt,
@@ -451,7 +528,17 @@ void shim_glTexSubImage2D(uint32_t t, uint32_t level, uint32_t x, uint32_t y, ui
     if (type == GL_UNSIGNED_BYTE && px && z_glyph_subimage(level, x, y, w, h, fmt, Z_MEM(px), (int)((w + unpack - 1) / unpack * unpack)))
         return;
     const void *p = convert(&fmt, type, w, h, px);
-    glTexSubImage2D(t, level, x, y, w, h, fmt, type, p);
+    struct tex *b = tex_of(bound_tex());
+    if (b && b->big && !level && p) {        /* into a render target: at its scale */
+        size_t k = fmt == GL_ALPHA ? 1 : type != GL_UNSIGNED_BYTE ? 2 : fmt == GL_RGB ? 3 : 4;
+        int bw, bh;
+        uint8_t *d = enlarge(p, x, y, w, h, (w * k + unpack - 1) / unpack * unpack, k, &bw, &bh);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexSubImage2D(t, 0, z_scaled((int)x), z_scaled((int)y), bw, bh, fmt, type, d);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, unpack);
+        free(d);
+    } else
+        glTexSubImage2D(t, level, x, y, w, h, fmt, type, p);
     if (px && p != Z_MEM(px))
         free((void *)p);
 }
