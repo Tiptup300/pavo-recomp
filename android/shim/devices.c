@@ -15,9 +15,8 @@
  * with E_NOTIMPL as the service's answer, where the shell's protocol keeps it (offset 4
  * of the request buffer). gemstone's start-up needs ZNE0: to open and answer (request 6,
  * FUN_0007a04c, which reads only the device call's result). Driver channels outside
- * HKLM\Services (touch, display, battery: "ZTP1:", "DSP1:", "BAT1:") stay "no driver"
- * (files.c) until each gets a stand-in of its own. zconfig_serv exports ZCO_Open and
- * ZCO_Close at one address (both return 1).
+ * HKLM\Services (touch, display, battery: "ZTP1:", "DSP1:", "BAT1:") are drivers.c's.
+ * zconfig_serv exports ZCO_Open and ZCO_Close at one address (both return 1).
  *
  * The services run in services.exe (process 0, zrun.c). A channel opened, used or closed
  * from another process runs there, on a thread of its own, with the caller's buffers as
@@ -227,6 +226,11 @@ static uint32_t ioctl_here(void *p) {
 uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
                               uint32_t nret, uint32_t overlapped) {
     struct obj *o = z_hold(h, K_DEVICE);
+    if (!o && (o = z_hold(h, K_DRIVER))) {   /* drivers.c */
+        uint32_t r = z_driver_ioctl(z_data(o), code, in, nin, out, nout, nret);
+        z_drop(o);
+        return r;
+    }
     if (!o) {
         if ((o = z_hold(h, K_FILE))) {       /* a file: no driver behind it */
             z_drop(o);

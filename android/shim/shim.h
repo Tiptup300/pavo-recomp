@@ -68,7 +68,7 @@
  * that kind) and keeps it until z_drop, so a CloseHandle on another thread can't free it
  * while it's in use. */
 enum { K_MUTEX = 1, K_EVENT, K_SEMAPHORE, K_THREAD, K_QUEUE, K_FILE, K_FIND, K_MAPPING, K_KEY, K_DEVICE, K_NOTIFY,
-       K_STORE };
+       K_STORE, K_DRIVER };
 struct obj;
 uint32_t z_handle(int kind, void *data, void (*close)(void *data));
 struct obj *z_hold(uint32_t h, int kind);
@@ -117,6 +117,11 @@ void z_start_services(void);
 uint32_t z_open_device(const uint16_t *name, uint32_t access, uint32_t share);
 uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
                               uint32_t nret, uint32_t overlapped);
+/* drivers.c: the hardware channels "DSP1:", "ZTP1:" and "BAT1:": a handle, or 0 for
+ * another name; and DeviceIoControl on one (1, or 0 with the last error set). */
+uint32_t z_open_driver(const uint16_t *name);
+uint32_t z_driver_ioctl(void *data, uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout,
+                        uint32_t nret);
 /* touch.c: play \taps.txt's taps to zam_serv, as the touch driver would (services.exe). */
 void z_start_taps(void);
 /* setup.c: clear the shell's "never synced" config value, as a first PC sync did (services.exe). */

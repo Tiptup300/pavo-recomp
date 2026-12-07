@@ -251,6 +251,8 @@ uint32_t shim_CreateFileW(uint32_t name, uint32_t access, uint32_t share, uint32
     struct stat st;
     if (name && channel(W16(name))) {
         uint32_t h = z_open_device(W16(name), access, share);
+        if (!h)
+            h = z_open_driver(W16(name));
         if (h)
             return h;
         no_driver(W16(name));

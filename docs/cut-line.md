@@ -47,9 +47,9 @@ the rest need stubs.
 | Channel | Owner | Owner class | Android side | Opened by |
 |---|---|---|---|---|
 | `ACL1:` | zaccelerometer.dll | replace | accelerometer: SensorManager | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
-| `BAT1:` | ? | unknown | battery: BatteryManager | gemstone.exe, zam_serv.dll |
+| `BAT1:` | ? | replace | battery: BatteryManager (`drivers.c` keeps request 0x291404's two bytes) | gemstone.exe, zam_serv.dll |
 | `CPU1:` | zcpu.dll | replace | CPU clock control: stub | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
-| `DSP1:` | zdisplay.dll | replace | display and backlight: window brightness, screen on/off | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
+| `DSP1:` | zdisplay.dll | replace | display and backlight: window brightness, screen on/off (`drivers.c`: the level is kept for it) | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
 | `DWX1:` | DwXfer.dll | replace | DwXfer secrets store: stub | gemstone.exe, zam_serv.dll, zcontent_serv.dll, zhud_serv.dll |
 | `HDR1:` | hdradio.dll | omit | HD Radio (omitted): stub | zmedia_serv.dll |
 | `KEY1:` | keyvault.dll | replace | keyvault device keys: stub | zam_serv.dll, zcontent_serv.dll, zhud_serv.dll |
@@ -62,7 +62,7 @@ the rest need stubs.
 | `ZHD0:` | zhud_serv.dll | keep | in-process call (kept service) | gemstone.exe, zam_serv.dll, zhud_serv.dll |
 | `ZME0:` | zmedia_serv.dll | keep | in-process call (kept service) | gemstone.exe, zam_serv.dll, zhud_serv.dll |
 | `ZNE0:` | znet_serv.dll | omit | network/Marketplace service (omitted): a stub channel (`devices.c`: E_NOTIMPL, but subscription request 82 gets an event that is never set) | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll |
-| `ZTP1:` | ZTouch.dll | replace | touch panel: MotionEvent | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
+| `ZTP1:` | ZTouch.dll | replace | touch panel: MotionEvent (`drivers.c` keeps request 0x103) | gemstone.exe, zam_serv.dll, zhud_serv.dll, zmedia_serv.dll, zsplash.exe |
 
 ## strings, locale and text (58)
 
