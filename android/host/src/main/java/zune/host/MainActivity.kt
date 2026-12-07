@@ -1,29 +1,45 @@
 // The host app's start (PLAN.md step 6): asks for the music permission, scans the library
 // into the firmware's file system root, then starts the firmware (Firmware.kt) and shows
-// its screen (Screen.kt), the status line on top until the first frame.
+// its screen (Screen.kt), the status line on top until the first frame; every few seconds
+// the log and the screen go to Download/Zune (Report.kt).
 package zune.host
 
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
 import android.widget.TextView
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var screen: Screen
+    private val handler = Handler(Looper.getMainLooper())
+    private val reporter = Executors.newSingleThreadExecutor()
+    private val report = object : Runnable {
+        override fun run() {
+            val frame = screen.frame()
+            val log = File(Firmware.run(this@MainActivity), "zrun.log")
+            reporter.execute { Report.write(this@MainActivity, log, frame) }
+            handler.postDelayed(this, REPORT_MS)
+        }
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         status = TextView(this)
         screen = Screen(this, Firmware.screen(this), Firmware.input(this))
         screen.onFirstFrame = { status.visibility = TextView.GONE }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)  // a music player stays lit
         setContentView(FrameLayout(this).apply {
             addView(screen)
             addView(status)
@@ -60,6 +76,16 @@ class MainActivity : Activity() {
         Thread { Firmware.start(this, root(this)) }.start()
     }
 
+    override fun onResume() {
+        super.onResume()
+        handler.postDelayed(report, REPORT_MS)
+    }
+
+    override fun onPause() {
+        handler.removeCallbacks(report)
+        super.onPause()
+    }
+
     /** The Zune's other buttons, to the firmware (volume, play) instead of Android. */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         val name = KEYS[code] ?: return super.onKeyDown(code, e)
@@ -81,6 +107,8 @@ class MainActivity : Activity() {
         )
 
         const val TAG = "zune"
+        /** How often the log and the screen go to Download/Zune (Report.kt). */
+        private const val REPORT_MS = 5000L
         const val PERMISSION = Manifest.permission.READ_MEDIA_AUDIO
         private val scanned = AtomicBoolean()
         private val started = AtomicBoolean()

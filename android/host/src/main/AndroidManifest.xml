@@ -2,8 +2,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
 
-    <application android:label="Zune">
-        <activity android:name=".MainActivity" android:exported="true">
+    <application
+        android:label="Zune"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- the firmware's screen has one size and colours of its own: no restarts for these -->
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="assetsPaths|uiMode|orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation|locale|layoutDirection|fontScale"
+            android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

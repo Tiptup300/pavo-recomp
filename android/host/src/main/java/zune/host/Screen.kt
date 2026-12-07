@@ -120,6 +120,9 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         return true
     }
 
+    /** A copy of the frame shown now, or null before the first. */
+    fun frame(): Bitmap? = bitmap?.let { if (count == 0) null else it.copy(Bitmap.Config.ARGB_8888, false) }
+
     /** A button by touch.c's name (back, home, play, volup, voldown). */
     fun key(name: String, down: Boolean) = send("key $name ${if (down) "down" else "up"}")
 

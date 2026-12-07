@@ -143,6 +143,7 @@ def main():
         print(emu.adb("logcat", "-d", "-s", "zune:I").strip())
         with open(os.path.join(OUT, "app.logcat"), "w", encoding="utf-8", newline="\n") as f:
             f.write(emu.adb("logcat", "-d"))   # all of it, for a run that went wrong
+        print("apptest: Download/Zune:", emu.adb("shell", "ls", "-l", "/sdcard/Download/Zune").strip())  # Report.kt
         names = run_as("ls", "files/run").split()
         emu.adb("shell", "am", "force-stop", PKG)
         log = os.path.join(OUT, "app.log")
