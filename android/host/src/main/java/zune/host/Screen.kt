@@ -18,6 +18,8 @@ import android.system.OsConstants
 import android.util.Log
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowInsets
 import java.io.File
 import java.io.FileDescriptor
 import java.io.RandomAccessFile
@@ -25,6 +27,7 @@ import java.nio.ByteOrder
 import java.nio.MappedByteBuffer
 import java.nio.channels.FileChannel
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 class Screen(context: Context, private val file: File, private val pipe: File) : View(context) {
     private var map: MappedByteBuffer? = null
@@ -138,18 +141,74 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         fun at(word: String, ex: Float, ey: Float, t: Long) {
             val x = ((ex - r.left) * Firmware.WIDTH / r.width()).toInt().coerceIn(0, Firmware.WIDTH - 1)
             val y = ((ey - r.top) * Firmware.HEIGHT / r.height()).toInt().coerceIn(0, Firmware.HEIGHT - 1)
-            send("$word $x $y $t")
+            val line = "$word $x $y $t"
+            held?.add(line) ?: send(line)
+        }
+        fun moved(ex: Float, ey: Float, t: Long) {
+            at("move", ex, ey, t)
+            if (held == null || crossed) return
+            val dx = abs(ex - downX)
+            val dy = abs(ey - downY)
+            when {
+                t - e.downTime > BACK_TIMEOUT -> release()   // Android gave up: a hold
+                dy > dx && dy > backSlop -> release()         // along the edge: a scroll
+                dx > dy && dx > backSlop -> crossed = true    // across: Android's, a cancel follows
+            }
         }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> at("down", e.x, e.y, e.eventTime)
+            MotionEvent.ACTION_DOWN -> {
+                held = if (edge(e.x, e.y)) mutableListOf() else null
+                crossed = false
+                downX = e.x
+                downY = e.y
+                at("down", e.x, e.y, e.eventTime)
+            }
             MotionEvent.ACTION_MOVE -> {
                 // a fast swipe's samples come batched, one event a frame
-                for (h in 0 until e.historySize) at("move", e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalEventTime(h))
-                at("move", e.x, e.y, e.eventTime)
+                for (h in 0 until e.historySize) moved(e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalEventTime(h))
+                moved(e.x, e.y, e.eventTime)
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> at("up", e.x, e.y, e.eventTime)
+            MotionEvent.ACTION_POINTER_DOWN -> if (!crossed) release()   // Android's back is one finger
+            MotionEvent.ACTION_UP -> if (crossed) held = null else {   // gone across: Android's,
+                at("up", e.x, e.y, e.eventTime)                       // its cancel came late
+                release()
+            }
+            // Android took the touch: a held one was its back gesture, and never happened here
+            MotionEvent.ACTION_CANCEL -> if (held != null) held = null else at("up", e.x, e.y, e.eventTime)
         }
         return true
+    }
+
+    /** A touch that starts at a side edge may be Android's back gesture (1024): when Android
+     *  takes it, the app gets a cancel and the back comes through MainActivity's callback, so
+     *  the firmware must not see the swipe as well. Its lines wait here until Android has
+     *  decided, by the rule Android's back gesture keeps (SystemUI's EdgeBackGestureHandler):
+     *  it is a back swipe once it goes farther across than along the edge, past three
+     *  quarters of the touch slop, within 250 ms (then a cancel comes, or the end first when
+     *  Android is slow to take it, as on the emulator: the lines are dropped); it is not one
+     *  once it goes farther along the edge, or moves after the 250 ms first, or ends before
+     *  going across (then the lines go on, with their times). */
+    private var held: MutableList<String>? = null
+    private var crossed = false
+    private var downX = 0f
+    private var downY = 0f
+    private val backSlop = ViewConfiguration.get(context).scaledTouchSlop * 0.75f
+
+    private fun release() {
+        held?.forEach(::send)
+        held = null
+    }
+
+    /** Whether a touch here starts inside the side edges Android's back gesture watches (the
+     *  system gesture insets, above the home gesture's strip at the bottom). */
+    private fun edge(x: Float, y: Float): Boolean {
+        val insets = rootWindowInsets ?: return false
+        val side = insets.getInsets(WindowInsets.Type.systemGestures())
+        val bottom = insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
+        val at = IntArray(2).also { getLocationInWindow(it) }
+        val wx = x + at[0]
+        val wy = y + at[1]
+        return wy < rootView.height - bottom && (wx <= side.left || wx >= rootView.width - side.right)
     }
 
     /** A copy of the frame shown now, or null before the first. */
@@ -173,5 +232,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     companion object {
         private const val MAGIC = 0x5243535a  // "ZSCR"
+        /** Android's back gesture gives up on a touch that hasn't gone across by then. */
+        private val BACK_TIMEOUT = minOf(ViewConfiguration.getLongPressTimeout(), 250).toLong()
     }
 }

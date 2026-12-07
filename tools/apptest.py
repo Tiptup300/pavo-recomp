@@ -1,6 +1,6 @@
 """apptest: the host app (android/host) loads and runs the firmware on the emulator.
 
-    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--keep]
+    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--keep]
 
 Builds the APK (tools/zlink.py first with --link, then tools/apk.sh), starts the headless
 emulator (tools/emu.py), puts scantest's tagged test songs in /sdcard/Music and has
@@ -16,7 +16,10 @@ already running.
 instead: once the app shows the firmware's screen (Screen.kt logs where), each line becomes
 an `input` tap, swipe or key event on the app's window, so the touches take the app's way
 in (Screen.kt, the pipe, touch.c's live()). Before each line, and at the end, a screenshot
-of the emulator goes to decomp/link/frames/live-NN.png."""
+of the emulator goes to decomp/link/frames/live-NN.png.
+
+--gestures turns on Android's gesture navigation first (the phone's: back is a swipe in from
+a side edge, which `input swipe` from x 0 or 271 makes)."""
 import os
 import re
 import shutil
@@ -129,6 +132,10 @@ def main():
         if taps:
             emu.adb("push", taps, "/data/local/tmp/taps.txt")
             print(emu.adb("shell", f"run-as {PKG} sh -c 'mkdir -p files/zfs && cp /data/local/tmp/taps.txt files/zfs/'").strip())
+        if "--gestures" in args:
+            print(emu.adb("shell", "cmd", "overlay", "enable-exclusive", "--category",
+                          "com.android.internal.systemui.navbar.gestural").strip())
+            time.sleep(5)   # SystemUI takes the new navigation a moment after
         emu.adb("logcat", "-c")
         d = os.path.join(OUT, "frames")
         os.makedirs(d, exist_ok=True)

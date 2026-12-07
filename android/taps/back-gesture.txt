@@ -1,0 +1,20 @@
+# 1024, Android's back gesture (apptest.py --live with --gestures): a swipe in from a side
+# edge is Android's back alone; before, the firmware also took the swipe as a drag (it turned
+# the pivot) or a tap. Touches that start at an edge but aren't a back swipe still reach the
+# firmware: a tap, and a drag along the edge. The run's log has the touch and key lines.
+# The waits after each back are long: the emulator's SystemUI takes seconds over its back
+# animation, and a swipe sooner can find it not answering (an ANR, SystemUI restarted).
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+3000 snap                # the music pivot
+1000 drag 0 240 170 240 250      # a swipe in from the left edge: Android's back
+12000 snap               # the main menu
+1000 110 92              # music again
+5000 drag 271 300 90 300 250     # a swipe in from the right edge: back
+12000 snap               # the main menu
+1000 2 92                # a tap at the left edge: music's play arrow, Now Playing
+3000 snap
+1000 drag 2 400 2 200 400        # a drag up along the left edge: the firmware's
+2000 snap
+1000 drag 240 240 40 240 300     # a swipe away from the edges: the next song
+2500 snap
