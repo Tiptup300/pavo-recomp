@@ -282,24 +282,66 @@ void shim_glDepthRangef(float n, float f) { glDepthRangef(n, f); }
 void shim_glStencilMask(uint32_t m) { glStencilMask(m); }
 void shim_glEnable(uint32_t c) { glEnable(c); }
 void shim_glDisable(uint32_t c) { glDisable(c); }
-void shim_glScissor(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { glScissor(x, y, w, h); }
-void shim_glViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) { glViewport(x, y, w, h); }
+/* The framebuffer the firmware drew to last: 0 is the window surface, egl.c's, which is
+ * z_scale times the window, so rectangles on it grow by that much (a texture the firmware
+ * renders to keeps its size). */
+static __thread GLuint bound_fb;
+
+#define SCALED(x, y, w, h) z_scaled((int)(x)), z_scaled((int)(y)), z_scaled((int)((x) + (w))) - z_scaled((int)(x)), \
+                           z_scaled((int)((y) + (h))) - z_scaled((int)(y))
+
+void shim_glScissor(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (bound_fb || z_scale == 1)
+        glScissor(x, y, w, h);
+    else
+        glScissor(SCALED(x, y, w, h));
+}
+
+void shim_glViewport(uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (bound_fb || z_scale == 1)
+        glViewport(x, y, w, h);
+    else
+        glViewport(SCALED(x, y, w, h));
+}
 void shim_glFinish(void) { glFinish(); }
 
 /* ---- framebuffers ---- */
 
 void shim_glGenFramebuffers(uint32_t n, uint32_t names) { glGenFramebuffers(n, Z_MEM(names)); }
 void shim_glDeleteFramebuffers(uint32_t n, uint32_t names) { glDeleteFramebuffers(n, Z_MEM(names)); }
-void shim_glBindFramebuffer(uint32_t t, uint32_t f) { glBindFramebuffer(t, f); }
+void shim_glBindFramebuffer(uint32_t t, uint32_t f) {
+    bound_fb = f;
+    glBindFramebuffer(t, f);
+}
 uint32_t shim_glCheckFramebufferStatus(uint32_t t) { return glCheckFramebufferStatus(t); }
 
 void shim_glFramebufferTexture2D(uint32_t t, uint32_t at, uint32_t tt, uint32_t tex, uint32_t level) {
     glFramebufferTexture2D(t, at, tt, tex, level);
 }
 
+/* RGBA of a rectangle of the firmware's pixels: on the window surface at the drawing scale,
+ * read at its size and taken back to the firmware's by the nearest pixel. */
+static void read_rgba(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint8_t *rgba) {
+    if (bound_fb || z_scale == 1) {
+        glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        return;
+    }
+    int sx = z_scaled((int)x), sy = z_scaled((int)y);
+    int sw = z_scaled((int)(x + w)) - sx, sh = z_scaled((int)(y + h)) - sy;
+    uint32_t *big = malloc((size_t)sw * sh * 4), *to = (uint32_t *)rgba;
+    glReadPixels(sx, sy, sw, sh, GL_RGBA, GL_UNSIGNED_BYTE, big);
+    for (uint32_t r = 0; r < h; r++)
+        for (uint32_t c = 0; c < w; c++) {
+            int br = (int)(((float)r + 0.5f) * sh / h), bc = (int)(((float)c + 0.5f) * sw / w);
+            to[(size_t)r * w + c] = big[(size_t)br * sw + bc];
+        }
+    free(big);
+}
+
 /* GetRenderTargetData reads in the texture's format: BGRA or BGR bytes. */
 void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t fmt, uint32_t type, uint32_t px) {
-    if (type != GL_UNSIGNED_BYTE || (fmt != GL_BGRA_EXT && fmt != GL_BGR)) {
+    if (type != GL_UNSIGNED_BYTE || (fmt != GL_BGRA_EXT && fmt != GL_BGR && fmt != GL_RGBA) ||
+        (fmt == GL_RGBA && (bound_fb || z_scale == 1))) {
         glReadPixels(x, y, w, h, fmt, type, Z_MEM(px));
         return;
     }
@@ -307,8 +349,15 @@ void shim_glReadPixels(uint32_t x, uint32_t y, uint32_t w, uint32_t h, uint32_t 
     GLint align = 4;
     glGetIntegerv(GL_PACK_ALIGNMENT, &align);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(x, y, w, h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    read_rgba(x, y, w, h, rgba);
     glPixelStorei(GL_PACK_ALIGNMENT, align);
+    if (fmt == GL_RGBA) {                    /* a scaled read in the firmware's own format */
+        size_t stride = ((size_t)w * 4 + align - 1) / align * align;
+        for (uint32_t r = 0; r < h; r++)
+            memcpy(out + r * stride, rgba + (size_t)r * w * 4, (size_t)w * 4);
+        free(rgba);
+        return;
+    }
     size_t k = fmt == GL_BGR ? 3 : 4, stride = (w * k + align - 1) / align * align;
     for (uint32_t r = 0; r < h; r++)
         for (uint32_t c = 0; c < w; c++) {

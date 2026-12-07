@@ -336,12 +336,16 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     pthread_mutex_unlock(&p->lock);
     if (dw <= 0 || dh <= 0)
         dx = 0, dy = 0, dw = SCREEN_H, dh = SCREEN_W;
+    int W, H;                                /* the layer: the screen at the drawing scale */
+    z_layer_size(&W, &H);
+    int x0 = z_scaled(dx), y0d = z_scaled(dy);
+    dw = z_scaled(dx + dw) - x0, dh = z_scaled(dy + dh) - y0d, dx = x0, dy = y0d;
     const uint8_t *y0 = b, *u0 = b + (size_t)f->stride * f->rows;
     const uint8_t *v0 = u0 + (size_t)(f->stride / 2) * (f->rows / 2);
     uint32_t *out = z_video_begin();
-    for (int py = 0; py < SCREEN_H; py++)
-        for (int px = 0; px < SCREEN_W; px++) {
-            int lx = right ? py : SCREEN_H - 1 - py, ly = right ? SCREEN_W - 1 - px : px;   /* sideways */
+    for (int py = 0; py < H; py++)
+        for (int px = 0; px < W; px++) {
+            int lx = right ? py : H - 1 - py, ly = right ? W - 1 - px : px;   /* sideways */
             uint32_t c = 0xff000000u;
             if (lx >= dx && lx < dx + dw && ly >= dy && ly < dy + dh) {
                 int sx = (lx - dx) * f->w / dw, sy = (ly - dy) * f->h / dh;
@@ -359,7 +363,7 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
                 bl = bl < 0 ? 0 : bl > 255 ? 255 : bl;
                 c |= (uint32_t)r | (uint32_t)g << 8 | (uint32_t)bl << 16;
             }
-            out[(size_t)py * SCREEN_W + px] = c;
+            out[(size_t)py * W + px] = c;
         }
     z_video_end(1);
 }

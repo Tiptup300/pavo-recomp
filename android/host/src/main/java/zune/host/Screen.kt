@@ -133,12 +133,21 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     override fun onTouchEvent(e: MotionEvent): Boolean {
         val b = bitmap ?: return true
         val r = place(b)
-        val x = ((e.x - r.left) * b.width / r.width()).toInt().coerceIn(0, b.width - 1)
-        val y = ((e.y - r.top) * b.height / r.height()).toInt().coerceIn(0, b.height - 1)
+        // in the firmware's pixels, whatever the scale the frame was drawn at, with the time
+        // the finger was there: the firmware's flicks take their speed from those times
+        fun at(word: String, ex: Float, ey: Float, t: Long) {
+            val x = ((ex - r.left) * Firmware.WIDTH / r.width()).toInt().coerceIn(0, Firmware.WIDTH - 1)
+            val y = ((ey - r.top) * Firmware.HEIGHT / r.height()).toInt().coerceIn(0, Firmware.HEIGHT - 1)
+            send("$word $x $y $t")
+        }
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> send("down $x $y")
-            MotionEvent.ACTION_MOVE -> send("move $x $y")
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> send("up $x $y")
+            MotionEvent.ACTION_DOWN -> at("down", e.x, e.y, e.eventTime)
+            MotionEvent.ACTION_MOVE -> {
+                // a fast swipe's samples come batched, one event a frame
+                for (h in 0 until e.historySize) at("move", e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalEventTime(h))
+                at("move", e.x, e.y, e.eventTime)
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> at("up", e.x, e.y, e.eventTime)
         }
         return true
     }

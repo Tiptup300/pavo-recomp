@@ -151,13 +151,14 @@ uint32_t shim_eglCreateWindowSurface(uint32_t dpy, uint32_t cfg, uint32_t window
         __atomic_store_n(&last_error, EGL_BAD_NATIVE_WINDOW, __ATOMIC_RELAXED);
         return 0;
     }
+    w = z_scaled(w), h = z_scaled(h);        /* at the drawing scale; the firmware's viewport grows in gles.c */
     const EGLint a[] = {EGL_WIDTH, w, EGL_HEIGHT, h, EGL_NONE};
     EGLSurface s = eglCreatePbufferSurface(DPY(dpy), CFG(cfg), a);
     if (s == EGL_NO_SURFACE) {
         fprintf(stderr, "zrt: egl: eglCreatePbufferSurface(%dx%d) failed (0x%x)\n", w, h, eglGetError());
         return 0;
     }
-    fprintf(stderr, "zrt: egl: window 0x%x: a %dx%d pbuffer\n", window, w, h);
+    fprintf(stderr, "zrt: egl: window 0x%x: a %dx%d pbuffer (scale %g)\n", window, w, h, z_scale);
     return put(E_SURFACE, s, w, h);
 }
 
@@ -198,22 +199,40 @@ static uint8_t *last_px;
 static int last_w, last_h;
 static unsigned last_n, last_s;
 
+/* The drawing scale (ZSCALE, the host app's: the phone's width over the device's 272): the
+ * firmware keeps its 272 by 480 screen, while the window surfaces, the screen's viewport
+ * and scissor (gles.c) and the layers are that many times bigger, so a phone shows the
+ * firmware's shapes at its own resolution rather than stretched. */
+float z_scale = 1;
+
+int z_scaled(int v) { return (int)(v * z_scale + 0.5f); }
+
 /* The layers, bottom to top: the picture (opaque), while a video is on; gemstone's last
  * frame; the HUD's last frame (zhud_serv's, in services.exe: the lock screen, the media
- * controllers), which clears to transparent black as gemstone does. RGBA, top row first. */
-#define LAYER_W 272
-#define LAYER_H 480
+ * controllers), which clears to transparent black as gemstone does. RGBA, top row first,
+ * LAYER_W by LAYER_H: the screen at the drawing scale. */
+static int LAYER_W = 272, LAYER_H = 480;
 struct layer {
     pthread_mutex_t lock;
     int on, ui_ok, hud_ok;
-    uint32_t ui[LAYER_W * LAYER_H], video[LAYER_W * LAYER_H], hud[LAYER_W * LAYER_H];
+    uint32_t px[];                           /* ui, video, hud */
 };
 static struct layer *layer;
+#define LAYER_N ((size_t)LAYER_W * LAYER_H)
+#define UI (layer->px)
+#define VIDEO (layer->px + LAYER_N)
+#define HUD (layer->px + 2 * LAYER_N)
 
 __attribute__((constructor)) static void init_layer(void) {
-    layer = z_shalloc(sizeof *layer);
+    const char *s = getenv("ZSCALE");
+    if (s && atof(s) >= 1 && atof(s) <= 8)
+        z_scale = (float)atof(s);
+    LAYER_W = z_scaled(272), LAYER_H = z_scaled(480);
+    layer = z_shalloc(sizeof *layer + 3 * LAYER_N * 4);
     z_shared_mutex(&layer->lock);
 }
+
+void z_layer_size(int *w, int *h) { *w = LAYER_W, *h = LAYER_H; }
 
 /* u (straight alpha) over v (opaque) */
 static uint32_t over(uint32_t u, uint32_t v) {
@@ -230,11 +249,11 @@ static uint32_t over(uint32_t u, uint32_t v) {
 /* the layers into one opaque frame, top row first (layer is locked) */
 static void compose(uint32_t *out) {
     for (int i = 0; i < LAYER_W * LAYER_H; i++) {
-        uint32_t c = layer->on ? layer->video[i] | 0xff000000u : 0xff000000u;
+        uint32_t c = layer->on ? VIDEO[i] | 0xff000000u : 0xff000000u;
         if (layer->ui_ok)
-            c = layer->on ? over(layer->ui[i], c) : layer->ui[i] | 0xff000000u;
+            c = layer->on ? over(UI[i], c) : UI[i] | 0xff000000u;
         if (layer->hud_ok)
-            c = over(layer->hud[i], c);
+            c = over(HUD[i], c);
         out[i] = c | 0xff000000u;
     }
 }
@@ -364,7 +383,7 @@ static void screen_show(const uint8_t *px, int w, int h) {
     }
     pthread_mutex_lock(&layer->lock);
     for (int y = 0; y < h; y++)
-        memcpy(layer->ui + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+        memcpy(UI + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
     layer->ui_ok = 1;
     screen_put();
     pthread_mutex_unlock(&layer->lock);
@@ -376,7 +395,7 @@ static void hud_show(int w, int h) {
     read_frame(px, w, h);
     pthread_mutex_lock(&layer->lock);
     for (int y = 0; y < h; y++)
-        memcpy(layer->hud + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+        memcpy(HUD + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
     layer->hud_ok = 1;
     screen_put();
     pthread_mutex_unlock(&layer->lock);
@@ -387,7 +406,7 @@ static void hud_show(int w, int h) {
  * LAYER_H, RGBA top row first); z_video_end shows it (on) or takes the video away. */
 uint32_t *z_video_begin(void) {
     pthread_mutex_lock(&layer->lock);
-    return layer->video;
+    return VIDEO;
 }
 
 void z_video_end(int on) {
@@ -404,7 +423,7 @@ static void layered(uint8_t *px, int w, int h) {
     uint32_t *top = malloc(4 * (size_t)w * h);
     pthread_mutex_lock(&layer->lock);
     for (int y = 0; y < h; y++)                 /* compose reads the frame from ui */
-        memcpy(layer->ui + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+        memcpy(UI + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
     compose(top);
     pthread_mutex_unlock(&layer->lock);
     for (int y = 0; y < h; y++)

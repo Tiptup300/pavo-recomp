@@ -37,7 +37,10 @@
  *
  * Under the host app (android/host, Firmware.kt) ZINPUT names a pipe the app writes its
  * touches and buttons to as they happen, a line each, read by live():
- *   down X Y | move X Y | up X Y      the finger, in screen pixels
+ *   down X Y [T] | move X Y [T] | up X Y [T]   the finger, in screen pixels, at the app's
+ *                              time T (ms, Android's uptime clock): the packets carry the
+ *                              times the finger was there, taken onto the tick count at
+ *                              each down, so a flick's speed survives the pipe's bunching
  *   key VK down | key VK up           a button, by name as above or a number */
 #include <fcntl.h>
 #include <stdio.h>
@@ -67,7 +70,7 @@ static uint32_t zam;      /* the handle to ZAM0: */
 static uint32_t packet;   /* 36 bytes in the arena, the script's */
 static uint32_t live_packet;   /* and the app's */
 
-static void post_to(uint32_t packet, int x, int y, uint32_t flags) {
+static void post_at(uint32_t packet, int x, int y, uint32_t flags, uint32_t when) {
     uint32_t *p = U32(packet);
     memset(p, 0, 36);
     p[0] = 1;
@@ -76,10 +79,14 @@ static void post_to(uint32_t packet, int x, int y, uint32_t flags) {
     p[3] = (uint32_t)x;
     p[4] = (uint32_t)y;
     p[5] = flags | CALIBRATED;
-    p[8] = shim_GetTickCount();
+    p[8] = when;
     uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_INPUT, packet, 36, 0, 0, 0, 0);
     if (flags != MOVE)
         fprintf(stderr, "zrt: touch: %s at %d,%d%s\n", flags & DOWN ? "down" : "up", x, y, ok ? "" : " (refused)");
+}
+
+static void post_to(uint32_t packet, int x, int y, uint32_t flags) {
+    post_at(packet, x, y, flags, shim_GetTickCount());
 }
 
 static void post(int x, int y, uint32_t flags) {
@@ -190,13 +197,23 @@ static void *live(void *arg) {
     FILE *f = arg;
     char line[64], word[16], what[16];
     int x, y;
+    long long t;
+    uint32_t off = 0;                        /* the tick count less the app's clock, from each down */
     while (fgets(line, sizeof line, f)) {
         if (sscanf(line, "key %15s %15s", word, what) == 2) {
             key_to(live_packet, (unsigned)key_code(word), !strcmp(what, "up") ? KEY_UP : KEY_DOWN);
-        } else if (sscanf(line, "%15s %d %d", word, &x, &y) == 3) {
+        } else {
+            int n = sscanf(line, "%15s %d %d %lld", word, &x, &y, &t);
             uint32_t flags = !strcmp(word, "down") ? DOWN : !strcmp(word, "move") ? MOVE : !strcmp(word, "up") ? UP : 0;
-            if (flags)
+            if (n < 3 || !flags)
+                continue;
+            if (n < 4) {
                 post_to(live_packet, x, y, flags);
+                continue;
+            }
+            if (flags == DOWN)
+                off = shim_GetTickCount() - (uint32_t)t;
+            post_at(live_packet, x, y, flags, (uint32_t)t + off);
         }
     }
     fclose(f);

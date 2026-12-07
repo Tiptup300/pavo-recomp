@@ -1,8 +1,4 @@
-# straight to settings: unlock, scroll the main menu up, tap settings, watch it, then back
-15000 drag 136 420 136 120 500   # swipe the lock screen up
-3000 drag 136 420 136 120 500    # scroll the main menu up
-2000 120 380             # settings, once scrolled
-500 snap
-1000 snap
+# open settings from the main menu
+15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+3000 70 462              # settings (the main menu's last item)
 3000 snap
-4000 key back

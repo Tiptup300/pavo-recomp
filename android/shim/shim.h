@@ -132,6 +132,12 @@ void z_first_setup(void);
 /* gwes.c: a window's client size (1), or 0 when h isn't a window. */
 int z_window_size(uint32_t h, int *w, int *ht);
 
+/* egl.c: the drawing scale (ZSCALE, 1 to 8), a length of the firmware's pixels at it, and
+ * the screen's size at it (the video layer's). */
+extern float z_scale;
+int z_scaled(int v);
+void z_layer_size(int *w, int *h);
+
 /* shaders.c: the GLSL that stands in for one of zd3d's Tegra shader binaries (0 if it isn't
  * one), GL_VERTEX_SHADER or GL_FRAGMENT_SHADER, and the blend it was built for (gles.c). */
 const char *z_glsl(uint32_t binary, uint32_t length, int *kind, int *blend);

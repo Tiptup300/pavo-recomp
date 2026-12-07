@@ -11,6 +11,7 @@ import android.content.Context
 import android.system.Os
 import android.util.Log
 import java.io.File
+import java.util.Locale
 
 object Firmware {
     private const val ASSETS = "firmware"
@@ -22,6 +23,19 @@ object Firmware {
     /** The screen zrun shows ($ZSCREEN) and the pipe its touches come from ($ZINPUT). */
     fun screen(context: Context) = File(run(context), "screen")
     fun input(context: Context) = File(run(context), "input")
+
+    /** The firmware's screen, 272 by 480 (Screen.kt maps touches back to it). */
+    const val WIDTH = 272
+    const val HEIGHT = 480
+
+    /** How many times bigger zrun draws ($ZSCALE, android/shim/egl.c): the screen at the
+     *  phone's own resolution, as large as it fits (a Pixel 7: 1080 / 272, about 3.97). */
+    fun scale(context: Context): Float {
+        val m = context.resources.displayMetrics
+        val w = minOf(m.widthPixels, m.heightPixels).toFloat()
+        val h = maxOf(m.widthPixels, m.heightPixels).toFloat()
+        return minOf(w / WIDTH, h / HEIGHT).coerceIn(1f, 8f)
+    }
 
     /** Copies the images and the firmware's files out of the APK when they changed. */
     fun install(context: Context, root: File): File {
@@ -67,6 +81,7 @@ object Firmware {
                 p.environment()["ZFS"] = root.path
                 p.environment()["ZSCREEN"] = screen(context).path
                 p.environment()["ZINPUT"] = input(context).path
+                p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
                 val code = p.start().waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
                 if (!log.readText().contains("address range taken")) break
