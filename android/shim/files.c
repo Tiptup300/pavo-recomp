@@ -226,9 +226,98 @@ static void put_info(uint8_t *d, const struct stat *st) {
     memcpy(d + 32, &lo, 4);
 }
 
+/* ---- the firmware's own files changed for the phone ---- */
+
+/* Changes made to a firmware file's bytes as ReadFile reads them, each checked against the
+ * bytes it replaces (another firmware's file is left whole, with a log line), as zload.c's
+ * tailor() does for the images. Bytes as hex.
+ *
+ * No send button: it sent a song to a Zune friend through the Zune service, which is gone.
+ * Four scenes in scenes_standard.gem have one, an XuiButton with the id "send" after play
+ * and add: the album's page, the song list's, the song's and the video's. gemstone finds it
+ * by that id (FUN_0002d3d4 and the song and video scenes' twins) and shows it for anything
+ * sendable (FUN_00028da0), and until then the scene shows it. So each change gives the
+ * button its visual's name, "SendButton", as its id (gemstone doesn't find it) and swaps a
+ * 4-byte property it doesn't need (its Position, which its flow panel sets, or the song
+ * page's Column) for four 1-byte ones: Show 0, ClipChildren 0, Hittable 0, DisableFocus 1.
+ * The same size, so nothing else in the file moves. xuidll reads a scene's element
+ * (FUN_41857084) as its class (a string index), flags and, with flag 1, its number of
+ * property values, then per class from XuiElement down (FUN_41856f30) a byte whose low 3
+ * bits count the mask bytes after it, the mask (big-endian, a bit per property) and the
+ * values in property order (FUN_41856b28). XuiElement's properties (xuidll's table from
+ * 0x41873604): Id 0 (a string index), Width 1, Height 2, Position 3 (a vector index),
+ * Show 7, ClipChildren 11, Hittable 12, DisableFocus 13 (a byte each), Column 19. The
+ * offsets are the file's: the package's entry plus the scene's DATA section. Each change
+ * reads: the number of values, the mask's byte, the mask, Id, Width 100, Height 56, then
+ * Position (or Column) becoming the four bytes. */
+struct change { uint32_t at; const char *was, *now; };
+static const struct change scenes_standard[] = {
+    /* LibraryAlbumSongList.xur */
+    {0x9f42, "0005 1c 0000000f 0014 42c80000 42600000 00000005", "0008 34 00003887 0015 42c80000 42600000 00000001"},
+    /* LibrarySong.xur, with a Column 2 after Position */
+    {0x18609, "0006 24 0008000f 0013 42c80000 42600000 00000005 00000002",
+     "0009 3c 0000388f 0014 42c80000 42600000 00000005 00000001"},
+    /* LibrarySongList.xur */
+    {0x192fc, "0005 1c 0000000f 0014 42c80000 42600000 00000005", "0008 34 00003887 0015 42c80000 42600000 00000001"},
+    /* LibraryVideo.xur */
+    {0x1a975, "0005 1c 0000000f 0014 42c80000 42600000 00000005", "0008 34 00003887 0015 42c80000 42600000 00000001"},
+};
+static const struct {
+    const char *name;
+    const struct change *c;
+    int n;
+} changed[] = {{"/Windows/scenes_standard.gem", scenes_standard, sizeof scenes_standard / sizeof *scenes_standard}};
+
+static int changed_file(const char *path) {
+    size_t n = strlen(path);
+    for (int i = 0; i < (int)(sizeof changed / sizeof *changed); i++) {
+        size_t k = strlen(changed[i].name);
+        if (n >= k && !strcasecmp(path + n - k, changed[i].name))
+            return i + 1;
+    }
+    return 0;
+}
+
+/* hex's bytes into out, spaces skipped; returns how many. */
+static int unhex(const char *hex, uint8_t *out, int size) {
+    int n = 0;
+    for (; *hex && n < size; hex++) {
+        if (*hex == ' ')
+            continue;
+        unsigned v;
+        if (sscanf(hex, "%2x", &v) != 1)
+            break;
+        out[n++] = (uint8_t)v;
+        hex++;
+    }
+    return n;
+}
+
+/* Applies file `which`'s changes to the bytes [pos, pos + n) just read into buf. */
+static void change_read(int which, uint64_t pos, uint8_t *buf, uint32_t n) {
+    static char logged[8][16];
+    const struct change *c = changed[which - 1].c;
+    for (int i = 0; i < changed[which - 1].n; i++) {
+        uint8_t was[64], now[64];
+        int k = unhex(c[i].was, was, sizeof was);
+        if (unhex(c[i].now, now, sizeof now) != k)
+            continue;
+        uint64_t lo = c[i].at > pos ? c[i].at : pos, hi = c[i].at + k < pos + n ? c[i].at + k : pos + n;
+        if (lo >= hi)
+            continue;
+        if (memcmp(buf + (lo - pos), was + (lo - c[i].at), hi - lo)) {
+            if (!logged[which - 1][i]++)
+                fprintf(stderr, "zrt: files: %s at 0x%x isn't the one expected; left whole\n", changed[which - 1].name,
+                        c[i].at);
+            continue;
+        }
+        memcpy(buf + (lo - pos), now + (lo - c[i].at), hi - lo);
+    }
+}
+
 /* ---- file handles ---- */
 
-struct file { int fd; char *unlink; };
+struct file { int fd; char *unlink; int changed; };
 
 static void file_close(void *p) {
     struct file *f = p;
@@ -287,6 +376,7 @@ uint32_t shim_CreateFileW(uint32_t name, uint32_t access, uint32_t share, uint32
     }
     struct file *f = calloc(1, sizeof *f);
     f->fd = fd;
+    f->changed = changed_file(p);
     if (flags & FILE_FLAG_DELETE_ON_CLOSE)
         f->unlink = strdup(p);
     uint32_t h = z_handle(K_FILE, f, file_close);
@@ -304,9 +394,12 @@ uint32_t shim_ReadFile(uint32_t h, uint32_t buf, uint32_t n, uint32_t nread, uin
         U32(nread)[0] = 0;
     if (!f)
         return 0;
+    off_t pos = f->changed ? lseek(f->fd, 0, SEEK_CUR) : 0;
     while (done < n && ((r = read(f->fd, (char *)Z_MEM(buf) + done, n - done)) > 0 || (r < 0 && errno == EINTR)))
         done += r > 0 ? r : 0;
     int e = errno;
+    if (f->changed && pos >= 0 && done)
+        change_read(f->changed, (uint64_t)pos, Z_MEM(buf), done);
     z_drop(o);
     if (nread)
         U32(nread)[0] = done;
