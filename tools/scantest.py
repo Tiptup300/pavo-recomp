@@ -3,9 +3,9 @@
     python tools/scantest.py [--keep]
 
 Builds the APK (tools/apk.sh), makes a few tagged test songs with ffmpeg (made-up names,
-one with a disc number, one with an accented title, one not music), starts the headless
+one with a disc number, one with an accented title, one not music, and a video), starts the headless
 emulator (tools/emu.py), pushes the songs to /sdcard/Music and has MediaStore scan them,
-installs the app with the music permission granted, starts it and prints the library.tsv it
+installs the app with the media permissions granted, starts it and prints the library.tsv it
 writes, then checks it against the songs (the image's own songs are left in). The emulator stops again unless --keep or it was
 already running. The file is copied to decomp/link/scan.tsv for tools/zrun.py --library."""
 import os
@@ -27,6 +27,8 @@ SONGS = [
     ("s2.mp3", "Café Lanterns", "Harbor Lights", "Coastal Roads", "", "Indie", "2", 4),
     ("s3.mp3", "Glass Orchard", "Vera Lund", "North Rooms", "Various", "Folk", "2/12", 5),
 ]
+VIDEO = "v1.mp4"   # in /sdcard/Movies/Trips
+EXPECT_VIDEO = ["Harbor at Dusk", "", "Trips", "", "", ""]
 EXPECT = [
     ["Morning Tide", "Harbor Lights", "Coastal Roads", "", "Indie", "1"],
     ["Café Lanterns", "Harbor Lights", "Coastal Roads", "", "Indie", "2"],
@@ -54,6 +56,10 @@ def make(folder):
     # not music: MediaStore's IS_MUSIC leaves out files in a Ringtones folder
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=frequency=880:duration=1",
                     "-c:a", "libmp3lame", "-metadata", "title=Ring", os.path.join(folder, "ring.mp3")], check=True)
+    # a video (LibraryScan's videos(): its folder is the series)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x240:d=3", "-c:v", "libx264",
+                    "-pix_fmt", "yuv420p", "-metadata", "title=Harbor at Dusk", os.path.join(folder, VIDEO)],
+                   check=True)
 
 
 def main():
@@ -72,6 +78,8 @@ def main():
             emu.adb("push", os.path.join(folder, f), f"/sdcard/Music/{f}")
         emu.adb("shell", "mkdir", "-p", "/sdcard/Ringtones")
         emu.adb("push", os.path.join(folder, "ring.mp3"), "/sdcard/Ringtones/ring.mp3")
+        emu.adb("shell", "mkdir", "-p", "/sdcard/Movies/Trips")
+        emu.adb("push", os.path.join(folder, VIDEO), f"/sdcard/Movies/Trips/{VIDEO}")
         print(emu.adb("shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume",
                       "--arg", "external_primary").strip())
         print(emu.adb("install", "-r", "-g", APK).strip())
@@ -92,11 +100,14 @@ def main():
         rows = [line.split("\t") for line in text.replace("\r\n", "\n").split("\n")
                 if line and not line.startswith("#")]
         # the emulator image has songs of its own (Music/ACTest): only the test's are checked
-        mine = [r for r in rows if r[-1].rsplit("/", 1)[-1] in {f for f, *_ in SONGS} | {"ring.mp3"}]
+        mine = [r for r in rows if len(r) != 9 and r[7].rsplit("/", 1)[-1] in {f for f, *_ in SONGS} | {"ring.mp3"}]
         got = sorted(r[:6] for r in mine)
-        bad = [r for r in rows if len(r) != 8 or not r[6].isdigit() or int(r[6]) < 1000
+        videos = [r for r in rows if len(r) == 9 and r[8] == "video"]
+        bad = [r for r in rows if len(r) not in (8, 9, 10) or not r[6].isdigit() or int(r[6]) < 1000
                or not r[7].startswith("/storage/emulated/0/")]
-        ok = got == sorted(EXPECT) and not bad
+        video = [r[:6] for r in videos if r[7].endswith("/Trips/" + VIDEO)]
+        ok = got == sorted(EXPECT) and not bad and video == [EXPECT_VIDEO]
+        print("video:", video)
         print("scan:", "ok" if ok else f"differs: got {got}, odd rows {bad}")
         emu.adb("uninstall", PKG)
         return 0 if ok else 1

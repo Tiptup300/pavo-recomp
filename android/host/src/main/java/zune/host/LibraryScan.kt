@@ -2,6 +2,7 @@
 // scanTracks (data/LibraryIndex.kt): one MediaStore query at start, written as
 // library.tsv in the firmware's file system root for android/shim/library.c to put in the
 // firmware's database. No tag reading, no change detection, no playlists.
+// The videos follow the songs (videos(), with the video permission).
 //
 // Album art: each album's picture from MediaStore (loadThumbnail of the album) as three
 // JPEGs in files/art, ALBUM_ID.jpg (the art, up to 800 pixels) and .thumb.jpg and
@@ -10,11 +11,14 @@
 // without art gets an empty ALBUM_ID.none so it isn't asked again.
 package zune.host
 
+import android.Manifest
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.MediaStore.Audio.Albums
 import android.provider.MediaStore.Audio.Media
+import android.provider.MediaStore.Video
 import android.util.Size
 import java.io.File
 import kotlin.math.roundToInt
@@ -25,7 +29,7 @@ object LibraryScan {
         Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID,
     )
 
-    /** Writes [root]/library.tsv (library.c's format) and returns the number of songs. */
+    /** Writes [root]/library.tsv (library.c's format) and returns the number of songs and videos. */
     fun write(context: Context, root: File): Int {
         val lines = StringBuilder(
             "# title, artist, album, album artist, genre, track, duration ms, path, (video), art\n"
@@ -34,7 +38,8 @@ object LibraryScan {
         val artDir = File(root.parentFile, "art").apply { mkdirs() }  // beside zfs: its folders are volumes
         val scale = Firmware.scale(context)
         val arts = HashMap<Long, String>()
-        context.contentResolver.query(
+        if (context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED)
+            context.contentResolver.query(
             Media.EXTERNAL_CONTENT_URI,
             columns,
             "${Media.IS_MUSIC} AND NOT ${Media.IS_DRM} AND NOT ${Media.IS_TRASHED}",
@@ -60,10 +65,39 @@ object LibraryScan {
                 n++
             }
         }
+        n += videos(context, lines)
         root.mkdirs()
         val tmp = File(root, "library.tsv.tmp")
         tmp.writeText(lines.toString())
         tmp.renameTo(File(root, "library.tsv"))
+        return n
+    }
+
+    /** The phone's videos as library.c's video lines (ninth field "video"): the title, the
+     *  folder as the series (library.c names a series by the album field), the duration
+     *  and the path. None without the video permission. Returns how many. */
+    private fun videos(context: Context, lines: StringBuilder): Int {
+        val cols = arrayOf(Video.Media.TITLE, Video.Media.BUCKET_DISPLAY_NAME, Video.Media.DURATION, Video.Media.DATA)
+        var n = 0
+        try {
+            context.contentResolver.query(
+                Video.Media.EXTERNAL_CONTENT_URI, cols, "NOT ${Video.Media.IS_TRASHED}", null,
+                "${Video.Media._ID} ASC",
+            )?.use { c ->
+                val i = cols.map { c.getColumnIndexOrThrow(it) }
+                while (c.moveToNext()) {
+                    fun text(k: Int) = c.getString(i[k])?.let(::field) ?: ""
+                    val path = text(3)
+                    if (path.isEmpty()) continue
+                    val title = text(0).ifEmpty { File(path).nameWithoutExtension }
+                    val duration = if (c.isNull(i[2])) "0" else c.getLong(i[2]).toString()
+                    lines.append(title).append("\t\t").append(text(1)).append("\t\t\t\t")
+                        .append(duration).append('\t').append(path).append("\tvideo\n")
+                    n++
+                }
+            }
+        } catch (e: SecurityException) {
+        }
         return n
     }
 

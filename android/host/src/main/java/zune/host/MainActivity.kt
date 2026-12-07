@@ -1,4 +1,4 @@
-// The host app's start (PLAN.md step 6): asks for the music permission, scans the library
+// The host app's start (PLAN.md step 6): asks for the music, video and picture permissions, scans the library
 // into the firmware's file system root, then starts the firmware (Firmware.kt) and shows
 // its screen (Screen.kt), the status line on top until the first frame; every few seconds
 // the log and the screen go to Download/Zune (Report.kt).
@@ -51,14 +51,15 @@ class MainActivity : Activity() {
             screen.key("back", true)
             screen.key("back", false)
         }
-        if (checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED) scan()
-        else requestPermissions(arrayOf(PERMISSION), 1)
+        val missing = PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) scan() else requestPermissions(missing.toTypedArray(), 1)
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<String>, results: IntArray) {
-        if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) scan()
+        // each kind the owner allows is scanned (LibraryScan skips the others)
+        if (PERMISSIONS.any { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) scan()
         else {
-            status.text = "No music permission: the library stays empty."
+            status.text = "No media permission: the library stays empty."
             boot(0)
         }
     }
@@ -113,7 +114,11 @@ class MainActivity : Activity() {
         const val TAG = "zune"
         /** How often the log and the screen go to Download/Zune (Report.kt). */
         private const val REPORT_MS = 5000L
-        const val PERMISSION = Manifest.permission.READ_MEDIA_AUDIO
+        val PERMISSIONS = listOf(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_IMAGES,
+        )
         private val scanned = AtomicBoolean()
         private val started = AtomicBoolean()
 
