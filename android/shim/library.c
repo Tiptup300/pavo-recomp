@@ -8,7 +8,9 @@
  *   title, artist, album, album artist, genre, track number, duration (ms), file path,
  * and an optional ninth field, "video" for a video (type 2 rather than 1, zmedia_serv
  * FUN_41a33aa8: a file's content type "audio" is 1, "video" 2, "image" 3; the video queue
- * is type 2, FUN_41a3388c), which gets its name and duration only.
+ * is type 2, FUN_41a3388c), which gets its name and duration only; and an optional tenth,
+ * the album's art: a host path without its ending, for PATH.jpg (the art), PATH.thumb.jpg
+ * and PATH.tiny.jpg (its thumbnails), which the scan writes (below, "Album art").
  * When it is there, zunedb.dat is removed before the services start (z_library_prepare),
  * so the media service creates an empty database (zmedia_serv FUN_41a2105c) and the
  * library is rebuilt from the list at each start (the toy: no change detection).
@@ -28,10 +30,27 @@
  * The object's id has its type in the top byte; the service links types 1-5 to their
  * root (FUN_41a22e14). The file path stays here: the media service names a song's file
  * Content\%04x\%02x\%02x.ext from its id (FUN_41a27324), and the playback graph (dshow.c)
- * asks z_library_song for the host file behind that id. */
+ * asks z_library_song for the host file behind that id.
+ *
+ * Album art, as the PC sync stores it (MtpSvc, after its 0x2000b file writes): the album's
+ * text property 0x2000b names its art file (zmedia_serv FUN_41a222fc: kind 2,
+ * Content\%04x\%02x\art\%02x_art.jpg from the id, FUN_41a27474), the sync writes the JPEG
+ * there and sets number 0x10008 to 1, which ZME request 0x28 answers (FUN_41a1e3d0) and the
+ * shell asks before it makes a thumbnail. The thumbnails are files too: 0x2001a (kind 3,
+ * thumbs\%02x_thumb.bmp) and 0x2001b (kind 4, tiny\%02x_tiny.bmp), read with ZME request
+ * 0x16 (FUN_41a27a80) for media://ID.thumb and .tinythumb; the sync and the shell make them
+ * when missing (MtpSvc FUN_416ef0d0, gemstone FUN_00074a00) with the Imaging encoder,
+ * 100x100 and 24x24, which the scan does instead, as JPEGs at the drawing scale (resolution
+ * stage 3): gemstone's texture loader reads BMPs itself (FUN_0006c03c) and hands anything
+ * else to Imaging (its 0x80300013, then FUN_0006c478), whatever the file's name says, and
+ * the thumbnail's read buffer (40000 bytes) grows when a file is bigger (FUN_00026174 on
+ * 0x8007007a). The picture is drawn at the tile's size, so a bigger one is sharper.
+ * Content is emptied with the database at each start. */
+#include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include "shim.h"
 
@@ -50,6 +69,10 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define P_NAME 0x20001u
 #define P_TRACK 0x10001u
 #define P_DURATION 0x10003u
+#define P_HAS_ART 0x10008u
+#define P_ART_FILE 0x2000bu
+#define P_THUMB_FILE 0x2001au
+#define P_TINY_FILE 0x2001bu
 #define L_ARTIST 0x100001u
 #define L_ALBUM 0x100002u
 #define L_GENRE 0x100003u
@@ -63,6 +86,11 @@ static const char *list_path(void) {
     return list;
 }
 
+static int remove_one(const char *p, const struct stat *st, int flag, struct FTW *f) {
+    (void)st, (void)flag, (void)f;
+    return remove(p);
+}
+
 void z_library_prepare(void) {
     char db[256];
     const char *r = getenv("ZFS");
@@ -71,6 +99,8 @@ void z_library_prepare(void) {
     for (const char *v = "Flash2"; v; v = NULL) {
         snprintf(db, sizeof db, "%s/%s/zunedb.dat", r ? r : ".", v);
         unlink(db);
+        snprintf(db, sizeof db, "%s/%s/Content", r ? r : ".", v);   /* the old ids' art */
+        nftw(db, remove_one, 16, FTW_DEPTH | FTW_PHYS);
     }
 }
 
@@ -79,7 +109,7 @@ static int failures;
 
 /* One request: the command at 0, the service's HRESULT back at 4, arguments from 12. */
 static uint32_t ask(uint16_t cmd, uint32_t size, int out, uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
-    memset(Z_MEM(req), 0, 0x20);
+    memset(Z_MEM(req), 0, 0x40);
     ((uint16_t *)Z_MEM(req))[0] = cmd;
     U32(req)[3] = a, U32(req)[4] = b, U32(req)[5] = c, U32(req)[6] = d;
     uint32_t ok = out ? shim_DeviceIoControl(zme, ZME_DB, 0, 0, req, size, 0, 0)
@@ -115,6 +145,66 @@ static uint32_t text(const char *s) {        /* UTF-8 to a firmware wide string 
     return buf;
 }
 
+/* An object's file path property as a host path (0x0e: id, property, a buffer and its size
+ * in bytes, as MtpSvc FUN_416eeff0 sends it). 0 when there is none. */
+static int file_of(uint32_t id, uint32_t prop, char *out, size_t size) {
+    static uint32_t buf;
+    if (!buf)
+        buf = z_alloc(2 * 260);
+    W16(buf)[0] = 0;
+    if ((int32_t)ask(0x0e, 0x24, 1, id, prop, buf, 2 * 260) < 0 || !W16(buf)[0])
+        return 0;
+    const char *r = getenv("ZFS");
+    size_t n = (size_t)snprintf(out, size, "%s", r ? r : ".");
+    for (const uint16_t *w = W16(buf); *w && n + 2 < size; w++)
+        out[n++] = *w == '\\' ? '/' : *w < 0x80 ? (char)*w : '_';
+    out[n] = 0;
+    return 1;
+}
+
+/* Copies a file, making the folders on the way. */
+static int copy(const char *from, const char *to) {
+    FILE *f = fopen(from, "rb");
+    if (!f)
+        return 0;
+    char dir[512];
+    snprintf(dir, sizeof dir, "%s", to);
+    for (char *p = dir + 1; *p; p++)
+        if (*p == '/') {
+            *p = 0;
+            mkdir(dir, 0755);
+            *p = '/';
+        }
+    FILE *t = fopen(to, "wb");
+    char b[16384];
+    size_t n;
+    while (t && (n = fread(b, 1, sizeof b, f)) > 0)
+        fwrite(b, 1, n, t);
+    fclose(f);
+    return t && !fclose(t);
+}
+
+/* An album's art from the scan, where the service looks for it (above, "Album art"). */
+static int arts;
+
+static void art(uint32_t album, const char *base) {
+    char from[512], to[512];
+    snprintf(from, sizeof from, "%s.jpg", base);
+    if (access(from, R_OK) || !file_of(album, P_ART_FILE, to, sizeof to) || !copy(from, to))
+        return;
+    static const struct { uint32_t prop; const char *end; } thumbs[] = {{P_THUMB_FILE, "thumb.jpg"},
+                                                                      {P_TINY_FILE, "tiny.jpg"}};
+    for (int i = 0; i < 2; i++) {
+        char t[512];
+        snprintf(from, sizeof from, "%s.%s", base, thumbs[i].end);
+        if (file_of(album, thumbs[i].prop, t, sizeof t))
+            copy(from, t);
+    }
+    ask(0x0b, 0x18, 0, album, P_HAS_ART, 1, 0);
+    if (!arts++)
+        fprintf(stderr, "zrt: library: album 0x%08x's art at %s\n", album, to);
+}
+
 static uint32_t create(uint32_t type, const char *name) {
     if ((int32_t)ask(0x1b, 0x18, 1, type, 0, 1, 0) < 0)
         return 0;
@@ -133,7 +223,7 @@ struct named { char *key; uint32_t id; };
 static struct named *names;
 static int nnames, cap;
 
-static uint32_t named(uint32_t type, const char *name, uint32_t artist) {
+static uint32_t named(uint32_t type, const char *name, uint32_t artist, const char *art_base) {
     char key[1100];
     snprintf(key, sizeof key, "%u\t%s\t%u", type, name, type == T_ALBUM ? artist : 0);
     for (int i = 0; i < nnames; i++)
@@ -142,6 +232,8 @@ static uint32_t named(uint32_t type, const char *name, uint32_t artist) {
     uint32_t id = create(type, name);
     if (id && type == T_ALBUM && artist)
         ask(0x1d, 0x18, 0, id, L_ARTIST, artist, 0);
+    if (id && art_base && *art_base)
+        art(id, art_base);
     if (nnames == cap)
         names = realloc(names, (cap = cap ? 2 * cap : 64) * sizeof *names);
     names[nnames].key = strdup(key);
@@ -173,7 +265,7 @@ void z_library_fill(void) {
     uint32_t name = z_alloc(16);
     memcpy(Z_MEM(name), u"ZME0:", 12);
     zme = shim_CreateFileW(name, 0xc0000000u, 3, 0, 3, 0, 0);
-    req = z_alloc(0x20);
+    req = z_alloc(0x40);
     if (zme == 0xffffffffu) {
         fprintf(stderr, "zrt: library: ZME0: doesn't open\n");
         fclose(f);
@@ -183,9 +275,9 @@ void z_library_fill(void) {
     int songs = 0, videos = 0;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        char *field[9] = {0};
+        char *field[10] = {0};
         int n = 0;
-        for (char *p = line; p && n < 9; n++) {
+        for (char *p = line; p && n < 10; n++) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = 0;
@@ -194,10 +286,10 @@ void z_library_fill(void) {
             continue;
         int video = field[8] && !strcmp(field[8], "video");
         const char *artist = *field[1] ? field[1] : "", *album_artist = *field[3] ? field[3] : artist;
-        uint32_t a = *artist && !video ? named(T_ARTIST, artist, 0) : 0;
-        uint32_t aa = *album_artist && !video ? named(T_ARTIST, album_artist, 0) : 0;
-        uint32_t al = *field[2] && !video ? named(T_ALBUM, field[2], aa) : 0;
-        uint32_t g = *field[4] && !video ? named(T_GENRE, field[4], 0) : 0;
+        uint32_t a = *artist && !video ? named(T_ARTIST, artist, 0, 0) : 0;
+        uint32_t aa = *album_artist && !video ? named(T_ARTIST, album_artist, 0, 0) : 0;
+        uint32_t al = *field[2] && !video ? named(T_ALBUM, field[2], aa, field[9]) : 0;
+        uint32_t g = *field[4] && !video ? named(T_GENRE, field[4], 0, 0) : 0;
         uint32_t s = create(video ? T_VIDEO : T_SONG, field[0]);
         if (!s)
             continue;
@@ -205,7 +297,7 @@ void z_library_fill(void) {
             ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
         ask(0x0b, 0x18, 0, s, P_DURATION, (uint32_t)atoi(field[6]), 0);
         if (video) {
-            uint32_t series = named(T_SERIES, *field[2] ? field[2] : field[0], 0);
+            uint32_t series = named(T_SERIES, *field[2] ? field[2] : field[0], 0, 0);
             if (series)
                 ask(0x1d, 0x18, 0, s, L_SERIES, series, 0);
         }
@@ -222,6 +314,6 @@ void z_library_fill(void) {
         videos += video;
     }
     fclose(f);
-    fprintf(stderr, "zrt: library: %d songs, %d videos, %d artists/albums/genres, %d failed commands\n", songs,
-            videos, nnames, failures);
+    fprintf(stderr, "zrt: library: %d songs, %d videos, %d artists/albums/genres, %d with art, %d failed commands\n",
+            songs, videos, nnames, arts, failures);
 }

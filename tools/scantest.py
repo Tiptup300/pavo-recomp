@@ -35,12 +35,19 @@ EXPECT = [
 
 
 def make(folder):
+    # Coastal Roads' songs carry a front cover (the scan's album art, LibraryScan.kt)
+    cover = os.path.join(folder, "cover.jpg")
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=500x500", "-frames:v", "1",
+                    cover], check=True)
     for f, title, artist, album, aa, genre, track, secs in SONGS:
         meta = {"title": title, "artist": artist, "album": album, "genre": genre, "track": track}
         if aa:
             meta["album_artist"] = aa
-        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}",
-               "-c:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "3"]
+        cmd = ["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=frequency=440:duration={secs}"]
+        if album == "Coastal Roads":
+            cmd += ["-i", cover, "-map", "0", "-map", "1", "-c:v", "copy", "-disposition:v", "attached_pic",
+                    "-metadata:s:v", "comment=Cover (front)"]
+        cmd += ["-c:a", "libmp3lame", "-b:a", "64k", "-id3v2_version", "3"]
         for k, v in meta.items():
             cmd += ["-metadata", f"{k}={v}"]
         subprocess.run(cmd + [os.path.join(folder, f)], check=True)

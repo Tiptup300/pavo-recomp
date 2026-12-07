@@ -2,24 +2,38 @@
 // scanTracks (data/LibraryIndex.kt): one MediaStore query at start, written as
 // library.tsv in the firmware's file system root for android/shim/library.c to put in the
 // firmware's database. No tag reading, no change detection, no playlists.
+//
+// Album art: each album's picture from MediaStore (loadThumbnail of the album) as three
+// JPEGs in files/art, ALBUM_ID.jpg (the art, up to 800 pixels) and .thumb.jpg and
+// .tiny.jpg (the firmware's 100 and 24 pixel thumbnails, at the drawing scale), named in
+// the tenth field for library.c to hand to the firmware. Kept between runs; an album
+// without art gets an empty ALBUM_ID.none so it isn't asked again.
 package zune.host
 
+import android.content.ContentUris
 import android.content.Context
+import android.graphics.Bitmap
+import android.provider.MediaStore.Audio.Albums
 import android.provider.MediaStore.Audio.Media
+import android.util.Size
 import java.io.File
+import kotlin.math.roundToInt
 
 object LibraryScan {
     private val columns = arrayOf(
         Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ARTIST, Media.GENRE,
-        Media.TRACK, Media.DURATION, Media.DATA,
+        Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID,
     )
 
     /** Writes [root]/library.tsv (library.c's format) and returns the number of songs. */
     fun write(context: Context, root: File): Int {
         val lines = StringBuilder(
-            "# title, artist, album, album artist, genre, track, duration ms, path\n"
+            "# title, artist, album, album artist, genre, track, duration ms, path, (video), art\n"
         )
         var n = 0
+        val artDir = File(root.parentFile, "art").apply { mkdirs() }  // beside zfs: its folders are volumes
+        val scale = Firmware.scale(context)
+        val arts = HashMap<Long, String>()
         context.contentResolver.query(
             Media.EXTERNAL_CONTENT_URI,
             columns,
@@ -36,7 +50,13 @@ object LibraryScan {
                 lines.append(text(0)).append('\t').append(text(1)).append('\t').append(text(2))
                     .append('\t').append(text(3)).append('\t').append(text(4))
                     .append('\t').append(track).append('\t').append(duration)
-                    .append('\t').append(text(7)).append('\n')
+                    .append('\t').append(text(7))
+                if (!c.isNull(i[8])) {
+                    val album = c.getLong(i[8])
+                    val art = arts.getOrPut(album) { art(context, album, artDir, scale) }
+                    if (art.isNotEmpty()) lines.append("\t\t").append(art)
+                }
+                lines.append('\n')
                 n++
             }
         }
@@ -45,6 +65,35 @@ object LibraryScan {
         tmp.writeText(lines.toString())
         tmp.renameTo(File(root, "library.tsv"))
         return n
+    }
+
+    /** The album's art in [dir] (made when missing) as library.c's path without ending, or "". */
+    private fun art(context: Context, album: Long, dir: File, scale: Float): String {
+        val base = File(dir, album.toString())
+        if (File(dir, "$album.none").exists()) return ""
+        if (File(dir, "$album.tiny.jpg").exists()) return base.path
+        val picture = try {
+            context.contentResolver.loadThumbnail(
+                ContentUris.withAppendedId(Albums.EXTERNAL_CONTENT_URI, album), Size(800, 800), null)
+        } catch (e: Exception) {
+            null
+        }
+        if (picture == null) {
+            File(dir, "$album.none").writeText("")
+            return ""
+        }
+        save(picture, File(dir, "$album.jpg"))
+        for ((end, size) in listOf("thumb" to 100, "tiny" to 24)) {
+            val px = (size * scale).roundToInt()
+            save(Bitmap.createScaledBitmap(picture, px, px, true), File(dir, "$album.$end.jpg"))
+        }
+        return base.path
+    }
+
+    private fun save(picture: Bitmap, to: File) {
+        val tmp = File(to.path + ".tmp")
+        tmp.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+        tmp.renameTo(to)
     }
 
     // One field per column: tabs and line breaks become spaces, ends trimmed (Phocid trims too).

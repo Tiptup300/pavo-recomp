@@ -130,14 +130,21 @@ def run_device(timeout, taps=None, library=None, trace=None):
     if library:
         emu.adb("push", library, f"{FS}/library.tsv")
         sdcard_ready()
+        pushed = set()
         with open(library, encoding="utf-8") as f:
             for line in f:
                 field = line.rstrip("\r\n").split("\t")
                 song = os.path.join(OUT, "songs", os.path.basename(field[7])) if len(field) >= 8 else ""
-                if not line.startswith("#") and os.path.isfile(song):
-                    out = emu.adb("push", song, field[7])
-                    if "pushed" not in out:
-                        print(f"zrun: {field[7]} didn't push: {out.strip()}")
+                files = [(song, field[7] if len(field) >= 8 else "")]
+                if len(field) >= 10 and field[9]:    # the album's art and thumbnails
+                    files += [(os.path.join(OUT, "songs", os.path.basename(field[9]) + end), field[9] + end)
+                              for end in (".jpg", ".thumb.jpg", ".tiny.jpg")]
+                for here, there in files:
+                    if not line.startswith("#") and os.path.isfile(here) and here not in pushed:
+                        pushed.add(here)
+                        out = emu.adb("push", here, there)
+                        if "pushed" not in out:
+                            print(f"zrun: {there} didn't push: {out.strip()}")
     env = f"ZGLTRACE={trace} " if trace else ""
     env += os.environ.get("ZRUN_ENV", "") + " " if os.environ.get("ZRUN_ENV") else ""
     cmd = f"cd {DIR} && chmod 755 zrun && {env}ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
