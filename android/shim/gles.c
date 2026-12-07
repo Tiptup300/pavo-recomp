@@ -159,9 +159,13 @@ static void trace_draw(uint32_t mode, uint32_t n, uint32_t first, uint32_t ix, u
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
     glGetIntegerv(GL_SCISSOR_BOX, sc);
     char line[320];
-    int k = snprintf(line, sizeof line, "zrt: gl: draw mode %u, %u vertices%s, program %d, scissor %s %d,%d %dx%d:", mode, n,
-                     ix ? " (indexed)" : "", prog,
-                     glIsEnabled(GL_SCISSOR_TEST) ? "on" : "off", sc[0], sc[1], sc[2], sc[3]);
+    GLint tex = 0, minf = 0, magf = 0;          /* the texture on unit 0 and its filters */
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
+    if (tex)
+        glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, &minf), glGetTexParameteriv(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, &magf);
+    int k = snprintf(line, sizeof line, "zrt: gl: draw mode %u, %u vertices%s, program %d, scissor %s %d,%d %dx%d, texture %d (0x%x/0x%x):",
+                     mode, n, ix ? " (indexed)" : "", prog,
+                     glIsEnabled(GL_SCISSOR_TEST) ? "on" : "off", sc[0], sc[1], sc[2], sc[3], tex, minf, magf);
     uint32_t vi = ix ? (type == GL_UNSIGNED_SHORT ? ((uint16_t *)Z_MEM(ix))[0] : ((uint8_t *)Z_MEM(ix))[0]) : first;
     for (int a = 0; a < 4 && k < 300; a++) {
         if (!attrib[a].p)

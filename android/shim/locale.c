@@ -220,3 +220,147 @@ uint32_t shim_GetLocaleInfoW(uint32_t lcid, uint32_t type, uint32_t buf, uint32_
         W16(buf)[i] = (uint8_t)v[i];
     return len;
 }
+
+/* ---- GetDateFormatW and GetTimeFormatW, English (United States) ----
+ * The shell labels dates with them (gemstone FUN_00027e10: a picture month's "MMMM yyyy" and
+ * others, FUN_00028048: a time); a failure shows "unknown date". A picture string's letters
+ * repeat for longer forms (d 7, dd 07, ddd Sun, dddd Sunday; M, MM, MMM, MMMM; y 6, yy 06,
+ * yyyy 2006; h, hh, H, HH, m, mm, s, ss, t, tt), 'quoted' text is copied and anything else
+ * is itself. No format: the locale's (LOCALE_SSHORTDATE, LOCALE_SLONGDATE, "MMMM yyyy" for
+ * DATE_YEARMONTH; LOCALE_STIMEFORMAT trimmed by the TIME_ flags). The date is a SYSTEMTIME:
+ * year, month, day of the week, day, hour, minute, second, ms (16 bits each). */
+static const char *const day_names[7] = {"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
+static const char *const month_names[12] = {"January", "February", "March", "April", "May", "June", "July",
+                                            "August", "September", "October", "November", "December"};
+
+struct out { uint16_t *w; uint32_t n, size; };
+
+static void put(struct out *o, const char *s) {
+    for (; *s; s++, o->n++)
+        if (o->w && o->n < o->size)
+            o->w[o->n] = (uint8_t)*s;
+}
+
+static void put_num(struct out *o, unsigned v, int width) {
+    char b[16];
+    snprintf(b, sizeof b, "%0*u", width, v);
+    put(o, b);
+}
+
+/* A date or time picture into o; what is the TIME_ flags' leaving out (seconds 2, the marker 4,
+ * 24 hours 8). */
+static void picture(struct out *o, const uint16_t *f, const uint16_t *st, int time_flags) {
+    unsigned year = st[0], month = st[1], wday = st[2], day = st[3], hour = st[4], minute = st[5], second = st[6];
+    while (*f) {
+        uint16_t c = *f;
+        int k = 1;
+        while (f[k] == c)
+            k++;
+        if (c == '\'') {                     /* quoted text, '' for a quote */
+            f++;
+            while (*f && *f != '\'') {
+                char b[2] = {(char)(*f < 0x80 ? *f : '?'), 0};
+                put(o, b);
+                f++;
+            }
+            if (*f)
+                f++;
+            continue;
+        }
+        f += k;
+        switch (c) {
+        case 'd':
+            if (k <= 2)
+                put_num(o, day, k);
+            else {
+                char b[16];
+                snprintf(b, sizeof b, "%.*s", k == 3 ? 3 : 15, day_names[wday % 7]);
+                put(o, b);
+            }
+            break;
+        case 'M':
+            if (k <= 2)
+                put_num(o, month, k);
+            else {
+                char b[16];
+                snprintf(b, sizeof b, "%.*s", k == 3 ? 3 : 15, month_names[(month + 11) % 12]);
+                put(o, b);
+            }
+            break;
+        case 'y':
+            if (k <= 2)
+                put_num(o, year % 100, k);
+            else
+                put_num(o, year, 4);
+            break;
+        case 'g':                            /* the era: none here */
+            break;
+        case 'h':
+        case 'H': {
+            unsigned h = hour;
+            if (c == 'h' && !(time_flags & 8))
+                h = h % 12 ? h % 12 : 12;
+            put_num(o, h, k >= 2 ? 2 : 1);
+            break;
+        }
+        case 'm':
+            put_num(o, minute, k >= 2 ? 2 : 1);
+            break;
+        case 's':
+            put_num(o, second, k >= 2 ? 2 : 1);
+            break;
+        case 't':
+            if (!(time_flags & 4))
+                put(o, k >= 2 ? (hour < 12 ? "AM" : "PM") : (hour < 12 ? "A" : "P"));
+            break;
+        default: {
+            char b[2] = {(char)(c < 0x80 ? c : '?'), 0};
+            while (k--)
+                put(o, b);
+        }
+        }
+    }
+}
+
+/* The picture as wide text, or a default; the length with its end, or 0 when out is short. */
+static uint32_t format(const uint16_t *f, const char *dflt, uint32_t st, uint32_t buf, uint32_t n, int time_flags) {
+    uint16_t def[64];
+    if (!f) {
+        size_t i = 0;
+        for (; dflt[i] && i < 63; i++)
+            def[i] = (uint8_t)dflt[i];
+        def[i] = 0;
+        f = def;
+    }
+    struct out o = {n ? W16(buf) : 0, 0, n};
+    picture(&o, f, W16(st), time_flags);
+    if (o.w && o.n < n)
+        o.w[o.n] = 0;
+    if (n && o.n + 1 > n) {
+        z_set_error(ERROR_INSUFFICIENT_BUFFER);
+        return 0;
+    }
+    return o.n + 1;
+}
+
+uint32_t shim_GetDateFormatW(uint32_t lcid, uint32_t flags, uint32_t date, uint32_t fmt, uint32_t buf, uint32_t n) {
+    if (!date) {
+        z_set_error(ERROR_INVALID_PARAMETER);   /* "now" isn't asked for here */
+        return 0;
+    }
+    const char *dflt = flags & 2 ? "dddd, MMMM dd, yyyy" : flags & 8 ? "MMMM yyyy" : "M/d/yyyy";
+    return format(fmt ? W16(fmt) : 0, dflt, date, buf, n, 0);
+}
+
+uint32_t shim_GetTimeFormatW(uint32_t lcid, uint32_t flags, uint32_t time, uint32_t fmt, uint32_t buf, uint32_t n) {
+    if (!time) {
+        z_set_error(ERROR_INVALID_PARAMETER);
+        return 0;
+    }
+    /* TIME_NOMINUTESORSECONDS 1, TIME_NOSECONDS 2, TIME_NOTIMEMARKER 4, TIME_FORCE24HOURFORMAT 8 */
+    char dflt[16];
+    snprintf(dflt, sizeof dflt, "%s%s", flags & 8 ? (flags & 1 ? "H" : flags & 2 ? "H:mm" : "H:mm:ss")
+                                                  : (flags & 1 ? "h" : flags & 2 ? "h:mm" : "h:mm:ss"),
+             flags & 0xc ? "" : " tt");
+    return format(fmt ? W16(fmt) : 0, dflt, time, buf, n, (int)(flags & 0xc));
+}

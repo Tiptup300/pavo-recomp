@@ -77,12 +77,21 @@
  * Content\%04x\%02x\%02x.jpg for type 3, FUN_41a27474), a symbolic link to the phone's
  * file here rather than a copy, and so are its thumbnails (0x2001a and 0x2001b, from the
  * scan): the shell's picture grid reads them (ZME request 0x16) and, without them, shows
- * nothing (seen: 0x80070003 and an empty folder). */
+ * nothing (seen: 0x80070003 and an empty folder).
+ *
+ * Pictures by date: an optional eleventh field is a picture's date (milliseconds since 1970,
+ * UTC), set as its 0x30001 (a FILETIME, command 0x11). The shell's By Date list is query
+ * 0x0b, the type 11 objects of index 0x0e by their 0x30001 (zmedia_serv FUN_41a2d9e4,
+ * FUN_41a2c2dc), and a month's pictures those linked to it with 0x100004 (the picture
+ * handler FUN_41a292ec keeps index 0x10 by both). MtpSvc makes them (FUN_416fe4f8): from the
+ * picture's 0x30001, a type 11 object named "%04d_%02d" (year, month), given that date
+ * when it is made, and the picture's link 0x100004 to it. So does picture() here. */
 #include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "shim.h"
 
@@ -96,6 +105,7 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define T_VIDEO 2u
 #define T_PICTURE 3u
 #define T_PICTURE_FOLDER 12u
+#define T_PICTURE_MONTH 11u
 #define T_SERIES 10u
 #define T_ALBUM 6u
 #define T_ARTIST 8u
@@ -113,6 +123,8 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define L_GENRE 0x100003u
 #define L_SERIES 0x100006u
 #define L_FOLDER 0x100005u
+#define L_MONTH 0x100004u
+#define P_DATE 0x30001u
 
 /* A file in $ZFS. */
 static const char *root_file(const char *name) {
@@ -413,16 +425,62 @@ static void video_thumbs(uint32_t video, uint32_t series, const char *base) {
         thumbs(series, base, 1);
 }
 
+/* Command 0x11 (Req20_VVP, zmedia_serv FUN_41a1d5a4): an object's FILETIME property, the
+ * time inline at 0x14 with 1 at 0x1c for "given". */
+static uint32_t set_date(uint32_t id, uint64_t filetime) {
+    memset(Z_MEM(req), 0, 0x40);
+    ((uint16_t *)Z_MEM(req))[0] = 0x11;
+    U32(req)[3] = id, U32(req)[4] = P_DATE, U32(req)[5] = (uint32_t)filetime, U32(req)[6] = (uint32_t)(filetime >> 32);
+    U32(req)[7] = 1;
+    uint32_t ok = shim_DeviceIoControl(zme, ZME_DB, req, 0x20, 0, 0, 0, 0);
+    uint32_t hr = ok ? U32(req)[1] : 0x80004005u;
+    if ((int32_t)hr < 0 && failures++ < 10)
+        fprintf(stderr, "zrt: library: command 0x11 failed, hr 0x%08x\n", hr);
+    return hr;
+}
+
+/* A picture's month (above, "Pictures by date") from its date (ms since 1970): the last
+ * fill's, or made with that date; 0 without a date. The date as a FILETIME in *ft. */
+static uint32_t month_of(const char *ms_text, uint64_t *ft) {
+    long long ms = ms_text ? atoll(ms_text) : 0;
+    if (ms <= 0)
+        return 0;
+    *ft = (uint64_t)(ms + 11644473600000LL) * 10000u;   /* from 1601, in 100 ns */
+    time_t t = (time_t)(ms / 1000);
+    struct tm tm;
+    gmtime_r(&t, &tm);
+    char name[16], key[64];
+    snprintf(name, sizeof name, "%04d_%02d", tm.tm_year + 1900, tm.tm_mon + 1);
+    snprintf(key, sizeof key, "%u\t%s\t0", T_PICTURE_MONTH, name);
+    int fresh = !find(key);
+    uint32_t month = named(T_PICTURE_MONTH, name, 0, 0);
+    if (month && fresh)
+        set_date(month, *ft);
+    return month;
+}
+
+/* A new picture's date and its link to its month. */
+static void picture_date(uint32_t id, const char *ms_text) {
+    uint64_t ft = 0;
+    uint32_t month = month_of(ms_text, &ft);
+    if (ft)
+        set_date(id, ft);
+    if (month)
+        ask(0x1d, 0x18, 0, id, L_MONTH, month, 0);
+}
+
 /* A picture (above, "Pictures"): in its folder, made the first time, and its file linked
  * to the phone's. */
 static int pictures;
 
 static void picture(const char *key, const char *title, const char *folder, const char *path,
-                    const char *thumbs_base) {
+                    const char *thumbs_base, const char *date) {
     uint32_t in = named(T_PICTURE_FOLDER, folder, 0, 0);
     if (!in)
         return;
-    if (reuse(key)) {
+    if (reuse(key)) {   /* kept, with its month */
+        uint64_t ft;
+        month_of(date, &ft);
         pictures++;
         return;
     }
@@ -433,6 +491,7 @@ static void picture(const char *key, const char *title, const char *folder, cons
     keep(key, id, 1);
     made++;
     ask(0x1d, 0x18, 0, id, L_FOLDER, in, 0);
+    picture_date(id, date);
     if (!file_of(id, P_FILE, to, sizeof to))
         return;
     folders_to(to);
@@ -510,9 +569,9 @@ void z_library_fill(void) {
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         snprintf(key, sizeof key, "m\t%s", line);
-        char *field[10] = {0};
+        char *field[11] = {0};
         int n = 0;
-        for (char *p = line; p && n < 10; n++) {
+        for (char *p = line; p && n < 11; n++) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = 0;
@@ -520,7 +579,7 @@ void z_library_fill(void) {
         if (n < 7 || line[0] == '#')
             continue;
         if (field[8] && !strcmp(field[8], "picture")) {
-            picture(key, field[0], *field[2] ? field[2] : "Pictures", field[7] ? field[7] : "", field[9]);
+            picture(key, field[0], *field[2] ? field[2] : "Pictures", field[7] ? field[7] : "", field[9], field[10]);
             continue;
         }
         int video = field[8] && !strcmp(field[8], "video");

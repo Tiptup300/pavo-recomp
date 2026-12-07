@@ -125,10 +125,14 @@ object LibraryScan {
     /** The phone's pictures as library.c's picture lines (ninth field "picture"): the name,
      *  the folder, the path and, in [dir], its thumbnails (made when missing, kept between
      *  runs): ID.thumb.jpg, 160 by 120 at the drawing scale, the size the shell makes for
-     *  a picture (its grid's tiles are 4:3), and ID.tiny.jpg, 24 square. None without the
-     *  picture permission. Returns how many. */
+     *  a picture (its grid's tiles are 4:3), and ID.tiny.jpg, 24 square; then its date (ms
+     *  since 1970: when it was taken, else when the file changed) for By Date. None without
+     *  the picture permission. Returns how many. */
     private fun pictures(context: Context, lines: StringBuilder, dir: File, scale: Float): Int {
-        val cols = arrayOf(Images.Media._ID, Images.Media.TITLE, Images.Media.BUCKET_DISPLAY_NAME, Images.Media.DATA)
+        val cols = arrayOf(
+            Images.Media._ID, Images.Media.TITLE, Images.Media.BUCKET_DISPLAY_NAME, Images.Media.DATA,
+            Images.Media.DATE_TAKEN, Images.Media.DATE_MODIFIED,
+        )
         var n = 0
         try {
             answered(context.contentResolver.query(
@@ -143,8 +147,14 @@ object LibraryScan {
                     val id = c.getLong(i[0])
                     val title = text(1).ifEmpty { File(path).nameWithoutExtension }
                     lines.append(title).append("\t\t").append(text(2)).append("\t\t\t\t0\t").append(path)
-                        .append("\tpicture")
-                    if (thumbs(context, id, dir, scale)) lines.append('\t').append(File(dir, id.toString()).path)
+                        .append("\tpicture\t")
+                    if (thumbs(context, id, dir, scale)) lines.append(File(dir, id.toString()).path)
+                    val date = when {
+                        !c.isNull(i[4]) && c.getLong(i[4]) > 0 -> c.getLong(i[4])
+                        !c.isNull(i[5]) -> c.getLong(i[5]) * 1000  // DATE_MODIFIED is in seconds
+                        else -> 0L
+                    }
+                    if (date > 0) lines.append('\t').append(date)
                     lines.append('\n')
                     n++
                 }
