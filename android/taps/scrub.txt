@@ -1,0 +1,16 @@
+# scrub: play the Coastal Roads album (as play.txt), then on Now Playing hold the next key
+# 1.2 s (fast-forward) and the previous key 1 s (rewind): touch.c repeats a held key's down,
+# and gemstone scrubs on a repeat after half a second (FUN_0004f72c)
+# Needs songs a minute long (decomp/link/songs/a60.mp3, b60.mp3, c60.mp3 as a, b, c.mp3):
+# the 12 s ones end before the scrub lands.
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (the first tile's name)
+3000 36 160              # the album's play arrow
+5000 snap                # Now Playing, a few seconds in
+500 key next 1200        # hold next: fast-forward
+200 snap
+3000 snap                # playing on from further in
+500 key prev 1000        # hold previous: rewind
+200 snap
+3000 snap

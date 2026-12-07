@@ -86,10 +86,12 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
-    /** The Zune's other buttons, to the firmware (volume, play) instead of Android. */
+    /** The Zune's other buttons, to the firmware (volume, play, next, previous) instead of
+     *  Android. Next and previous pass their repeats on too: a held one is a scrub (gemstone
+     *  fast-forwards or rewinds on a repeat that comes after half a second, FUN_0004f72c). */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         val name = KEYS[code] ?: return super.onKeyDown(code, e)
-        if (e.repeatCount == 0) screen.key(name, true)
+        if (e.repeatCount == 0 || name == "next" || name == "prev") screen.key(name, true)
         return true
     }
 
@@ -104,6 +106,8 @@ class MainActivity : Activity() {
             KeyEvent.KEYCODE_VOLUME_UP to "volup",
             KeyEvent.KEYCODE_VOLUME_DOWN to "voldown",
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
+            KeyEvent.KEYCODE_MEDIA_NEXT to "next",
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS to "prev",
         )
 
         const val TAG = "zune"

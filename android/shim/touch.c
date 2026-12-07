@@ -17,7 +17,10 @@
  * source (3 would mean "already an XUI key", which gemstone passes through), [2] the
  * virtual key, [3] flags: 1 down, 2 up. gemstone's FUN_0001fb68 turns the flags into
  * keystroke flags and FUN_0006d41c maps the key: VK_BACK 8 to the XUI back key 0x5801,
- * VK_HOME 0x24 to 0x5803, 0xb3 play/pause, 0xae/0xaf volume.
+ * VK_HOME 0x24 to 0x5803, 0xb3 play/pause, 0xae/0xaf volume, 0xb0/0xb1 next/previous.
+ * A held key repeats its down every KEY_REPEAT ms, as a keyboard driver does: Now Playing
+ * scrubs on a held next or previous (FUN_0004f72c: the first down starts a 500 ms timer, a
+ * down after it fast-forwards or rewinds, FUN_0004f5e8; the up plays on, FUN_0004f4d8).
  *
  * The script is \taps.txt at the root of the file system, read once at boot. Each line
  * starts with the milliseconds to wait after the previous line; '#' starts a comment:
@@ -26,7 +29,8 @@
  *   WAIT drag X Y X2 Y2 [MS [HOLD]]  a drag from one point to the other over MS (default
  *                              300), after the finger rests HOLD ms (default 0) at the start,
  *                              a move every 16 ms
- *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
+ *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown, next, prev or a
+ *                              number, held HOLD ms (repeating)
  *   WAIT snap                  nothing but the frame
  *   WAIT tree                  gemstone prints its element trees (xuitree.c)
  * No file, no taps.
@@ -102,13 +106,16 @@ static void key_to(uint32_t packet, unsigned vk, uint32_t flags) {
     fprintf(stderr, "zrt: touch: key 0x%x %s%s\n", vk, flags & KEY_DOWN ? "down" : "up", ok ? "" : " (refused)");
 }
 
+enum { KEY_REPEAT = 100 };
+
 static void key(unsigned vk, uint32_t flags) {
     key_to(packet, vk, flags);
 }
 
 static int key_code(const char *name) {
     static const struct { const char *name; int vk; } names[] = {
-        {"back", 8}, {"home", 0x24}, {"play", 0xb3}, {"volup", 0xaf}, {"voldown", 0xae}};
+        {"back", 8}, {"home", 0x24}, {"play", 0xb3}, {"volup", 0xaf}, {"voldown", 0xae},
+        {"next", 0xb0}, {"prev", 0xb1}};
     for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
         if (!strcmp(name, names[i].name))
             return names[i].vk;
@@ -156,6 +163,10 @@ static void *run(void *arg) {
             if (sscanf(line + at, "%15s %d", word, &hold) >= 1) {
                 int vk = key_code(word);
                 key((unsigned)vk, KEY_DOWN);
+                for (; hold > KEY_REPEAT; hold -= KEY_REPEAT) {
+                    wait_ms(KEY_REPEAT);
+                    key((unsigned)vk, KEY_DOWN);
+                }
                 wait_ms(hold > 0 ? (unsigned)hold : 0);
                 key((unsigned)vk, KEY_UP);
             }
