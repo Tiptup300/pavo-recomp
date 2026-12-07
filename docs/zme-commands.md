@@ -15,7 +15,7 @@ database lock) and call `Library::Database::CheckReady` on the global database
 | Cmd | Adapter | Handler | Handler calls |
 |---|---|---|---|
 | 0x00 | `Req10_V` | `FUN_41a1c654` | FUN_41a1c584 |
-| 0x01 | `Req18_VP` | `FUN_41a1c65c` | EnterCriticalSection, FUN_41a23720, FUN_41a24434, LeaveCriticalSection, Library::Database::CheckReady |
+| 0x01 | `Reqc_NoArgs` | `FUN_41a1c65c` | EnterCriticalSection, FUN_41a23720, FUN_41a24434, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x02 | `Req14_P` | `FUN_41a1c6bc` | EnterCriticalSection, LeaveCriticalSection |
 | 0x03 | `Req28_PV` | `FUN_41a1c720` | EnterCriticalSection, FUN_41a1f500, FUN_41a1f514, FUN_41a1f528, FUN_41a1f95c, LeaveCriticalSection, Library::Database::CheckReady, __rt_udiv |
 | 0x04 | `Req10_V` | `FUN_41a1c7e4` | EnterCriticalSection, LeaveCriticalSection, Library::Database::CheckReady |
@@ -49,14 +49,14 @@ database lock) and call `Library::Database::CheckReady` on the global database
 | 0x20 | `Req18_VP` | `FUN_41a1e21c` | EnterCriticalSection, FUN_41a220a4, FUN_41a220d4, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x21 | `Req14_P` | `FUN_41a1dc38` | EnterCriticalSection, FUN_41a20e94, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x22 | `Req10_V` | `FUN_41a1dc80` | EnterCriticalSection, FUN_41a21350, LeaveCriticalSection, Library::Database::CheckReady |
-| 0x23 | `Req18_VP` | `FUN_41a1eccc` | EnterCriticalSection, EventModify, FUN_41a23040, FUN_41a25904, LeaveCriticalSection, Library::Database::CheckReady, WaitForSingleObject, __G |
-| 0x24 | `Req18_VP` | `FUN_41a1c4a0` | WaitForSingleObject, __GetUserKData |
-| 0x25 | `Req18_VP` | `FUN_41a1c4ec` | EventModify, __GetUserKData |
+| 0x23 | `Reqc_NoArgs` | `FUN_41a1eccc` | EnterCriticalSection, EventModify, FUN_41a23040, FUN_41a25904, LeaveCriticalSection, Library::Database::CheckReady, WaitForSingleObject, __G |
+| 0x24 | `Reqc_NoArgs` | `FUN_41a1c4a0` | WaitForSingleObject, __GetUserKData |
+| 0x25 | `Reqc_NoArgs` | `FUN_41a1c4ec` | EventModify, __GetUserKData |
 | 0x26 | `Req14_VV` | `FUN_41a1eeb0` | EnterCriticalSection, FUN_41a205e0, FUN_41a24ae0, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x27 | `Req18_VP` | `FUN_41a1ef50` | EnterCriticalSection, FUN_41a1db88, FUN_41a22734, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x28 | `Req18_VP` | `FUN_41a1e3d0` | EnterCriticalSection, FUN_41a1c9c8, LeaveCriticalSection |
-| 0x29 | `Req18_VP` | `FUN_41a1ed90` | EnterCriticalSection, FUN_41a20eb4, LeaveCriticalSection, Library::Database::CheckReady |
-| 0x2a | `Req10_V` | `FUN_41a1edd0` | EnterCriticalSection, FUN_41a21390, LeaveCriticalSection, Library::Database::CheckReady |
+| 0x29 | `Reqc_NoArgs` | `FUN_41a1ed90` | EnterCriticalSection, FUN_41a20eb4, LeaveCriticalSection, Library::Database::CheckReady |
+| 0x2a | `Reqc_NoArgs` | `FUN_41a1edd0` | EnterCriticalSection, FUN_41a21390, LeaveCriticalSection, Library::Database::CheckReady |
 | 0x2b | `Req20_VW10P` | `FUN_41a1b714` | FUN_41a1d9d8, Services::Media::Marshal::CallerBuffer::Close |
 | 0x2c | `Req10_V` | `FUN_41a1dcc8` | EnterCriticalSection, FUN_41a2229c, LeaveCriticalSection |
 | 0x2d | `Req10_V` | `FUN_41a1dd2c` | EnterCriticalSection, FUN_41a2229c, LeaveCriticalSection |

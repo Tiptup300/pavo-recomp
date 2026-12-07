@@ -14,9 +14,11 @@
  * (PATH.thumb.jpg and PATH.tiny.jpg), otherwise
  * the album's art: a host path without its ending, for PATH.jpg (the art), PATH.thumb.jpg
  * and PATH.tiny.jpg (its thumbnails), which the scan writes (below, "Album art").
- * When it is there, zunedb.dat is removed before the services start (z_library_prepare),
- * so the media service creates an empty database (zmedia_serv FUN_41a2105c) and the
- * library is rebuilt from the list at each start (the toy: no change detection).
+ * The database is kept between runs, with what the firmware adds to it (history, play
+ * counts, pins), and only the list's differences are applied ("Kept between runs", below).
+ * The first time, or when the last fill didn't finish, zunedb.dat is removed before the
+ * services start (z_library_prepare), so the media service creates an empty database
+ * (zmedia_serv FUN_41a2105c) and the library is built from the whole list.
  *
  * What MtpSvc.dll does, and so this file (decomp/MtpSvc.dll):
  *   - its request wrappers (FUN_416eedf8 and its neighbours) give the commands: 0x1b
@@ -48,7 +50,17 @@
  * else to Imaging (its 0x80300013, then FUN_0006c478), whatever the file's name says, and
  * the thumbnail's read buffer (40000 bytes) grows when a file is bigger (FUN_00026174 on
  * 0x8007007a). The picture is drawn at the tile's size, so a bigger one is sharper.
- * Content is emptied with the database at each start.
+ * Content is emptied whenever the database is.
+ *
+ * Kept between runs: $ZFS/library.ids records each object the fill made, by a key (a
+ * song, video or picture by its whole list line, an artist, album, genre, series or
+ * picture folder by its type and name), with its id. The next fill reuses the id of a key
+ * it finds again, makes the new ones and deletes the ones gone with command 0x1c (the
+ * object's id and 1 to delete its files too: zmedia_serv FUN_41a1e4dc removes the files of
+ * kinds 1 to 5, FUN_41a27474, then the object, FUN_41a20560), the songs before the albums
+ * they were in. A song whose tags changed is a new line, so a new song. $ZFS/library.busy
+ * is there while a fill runs: one that was stopped half way leaves the record and the
+ * database apart, and the next start begins again from empty.
  *
  * Pictures: a picture is type 3 (MtpSvc FUN_416fb128: MTP format 0x3801, EXIF/JPEG) in a
  * picture folder, type 12: the shell's pictures by folder are list kinds 0x3f and 0x40 of
@@ -98,30 +110,112 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define L_SERIES 0x100006u
 #define L_FOLDER 0x100005u
 
-static char list[256];
-
-static const char *list_path(void) {
+/* A file in $ZFS. */
+static const char *root_file(const char *name) {
+    static char path[4][256];
+    static int next;
     const char *r = getenv("ZFS");
-    snprintf(list, sizeof list, "%s/library.tsv", r ? r : ".");
-    return list;
+    char *p = path[next++ % 4];
+    snprintf(p, sizeof path[0], "%s/%s", r ? r : ".", name);
+    return p;
 }
+
+static const char *list_path(void) { return root_file("library.tsv"); }
 
 static int remove_one(const char *p, const struct stat *st, int flag, struct FTW *f) {
     (void)st, (void)flag, (void)f;
     return remove(p);
 }
 
+/* Keeps the database when its record is whole (above, "Kept between runs"); otherwise
+ * empties it and its files. */
 void z_library_prepare(void) {
-    char db[256];
-    const char *r = getenv("ZFS");
     if (access(list_path(), R_OK))
         return;
-    for (const char *v = "Flash2"; v; v = NULL) {
-        snprintf(db, sizeof db, "%s/%s/zunedb.dat", r ? r : ".", v);
-        unlink(db);
-        snprintf(db, sizeof db, "%s/%s/Content", r ? r : ".", v);   /* the old ids' art */
-        nftw(db, remove_one, 16, FTW_DEPTH | FTW_PHYS);
+    const char *ids = root_file("library.ids"), *busy = root_file("library.busy");
+    const char *db = root_file("Flash2/zunedb.dat");
+    if (!access(db, R_OK) && !access(ids, R_OK) && access(busy, F_OK))
+        return;
+    if (!access(busy, F_OK))
+        fprintf(stderr, "zrt: library: the last fill didn't finish; the library starts again from empty\n");
+    unlink(db);
+    unlink(ids);
+    unlink(busy);
+    nftw(root_file("Flash2/Content"), remove_one, 16, FTW_DEPTH | FTW_PHYS);   /* the old ids' files */
+}
+
+/* The record: each key's id, and whether this fill has used it (a hash table). */
+struct kept { char *key; uint32_t id; int used; };
+static struct kept *kept;
+static unsigned nkept, keptcap;              /* keptcap: a power of 2, or 0 */
+static int reused, made, removed;
+
+static unsigned hash(const char *s) {
+    unsigned h = 2166136261u;
+    while (*s)
+        h = (h ^ (unsigned char)*s++) * 16777619u;
+    return h;
+}
+
+static struct kept *find(const char *key) {
+    if (!keptcap)
+        return 0;
+    for (unsigned i = hash(key) & (keptcap - 1);; i = (i + 1) & (keptcap - 1))
+        if (!kept[i].key || !strcmp(kept[i].key, key))
+            return kept[i].key ? &kept[i] : 0;
+}
+
+static void keep(const char *key, uint32_t id, int used) {
+    if (2 * (nkept + 1) > keptcap) {
+        struct kept *was = kept;
+        unsigned cap = keptcap;
+        keptcap = cap ? 2 * cap : 1024;
+        kept = calloc(keptcap, sizeof *kept);
+        nkept = 0;
+        for (unsigned i = 0; i < cap; i++)
+            if (was[i].key) {
+                unsigned j = hash(was[i].key) & (keptcap - 1);
+                while (kept[j].key)
+                    j = (j + 1) & (keptcap - 1);
+                kept[j] = was[i];
+                nkept++;
+            }
+        free(was);
     }
+    unsigned j = hash(key) & (keptcap - 1);
+    while (kept[j].key && strcmp(kept[j].key, key))
+        j = (j + 1) & (keptcap - 1);
+    if (!kept[j].key)
+        nkept++;
+    else
+        free(kept[j].key);
+    kept[j] = (struct kept){strdup(key), id, used};
+}
+
+/* The last fill's record (lines of ID, a tab, KEY). */
+static void load_kept(void) {
+    FILE *f = fopen(root_file("library.ids"), "r");
+    if (!f)
+        return;
+    char line[2200];
+    while (fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\n")] = 0;
+        char *tab = strchr(line, '\t');
+        if (tab)
+            keep(tab + 1, (uint32_t)strtoul(line, 0, 16), 0);
+    }
+    fclose(f);
+}
+
+/* An id of the last fill for KEY, now used; 0 when there was none. */
+static uint32_t reuse(const char *key) {
+    struct kept *k = find(key);
+    if (!k)
+        return 0;
+    if (!k->used)
+        reused++;
+    k->used = 1;
+    return k->id;
 }
 
 static uint32_t zme, req;                    /* the channel, and a request buffer */
@@ -237,7 +331,8 @@ static int arts;
 static void art(uint32_t album, const char *base) {
     char from[512], to[512];
     snprintf(from, sizeof from, "%s.jpg", base);
-    if (access(from, R_OK) || !file_of(album, P_ART_FILE, to, sizeof to) || !copy(from, to))
+    if (access(from, R_OK) || !file_of(album, P_ART_FILE, to, sizeof to) || !access(to, R_OK)
+        || !copy(from, to))
         return;
     thumbs(album, base, 0);
     ask(0x0b, 0x18, 0, album, P_HAS_ART, 1, 0);
@@ -258,26 +353,33 @@ static uint32_t create(uint32_t type, const char *name) {
     return id;
 }
 
-/* The artists, albums and genres made so far, by name (an album by its name and artist). */
-struct named { char *key; uint32_t id; };
-static struct named *names;
-static int nnames, cap;
+/* The artist, album, genre, series or picture folder of a name (an album by its name and
+ * artist): the last fill's, or made the first time. */
+static int nnames;
 
 static uint32_t named(uint32_t type, const char *name, uint32_t artist, const char *art_base) {
     char key[1100];
     snprintf(key, sizeof key, "%u\t%s\t%u", type, name, type == T_ALBUM ? artist : 0);
-    for (int i = 0; i < nnames; i++)
-        if (!strcmp(names[i].key, key))
-            return names[i].id;
+    struct kept *k = find(key);
+    if (k) {
+        if (!k->used) {
+            nnames++;
+            if (art_base && *art_base)   /* art that came after the album did */
+                art(k->id, art_base);
+        }
+        reuse(key);
+        return k->id;
+    }
     uint32_t id = create(type, name);
     if (id && type == T_ALBUM && artist)
         ask(0x1d, 0x18, 0, id, L_ARTIST, artist, 0);
     if (id && art_base && *art_base)
         art(id, art_base);
-    if (nnames == cap)
-        names = realloc(names, (cap = cap ? 2 * cap : 64) * sizeof *names);
-    names[nnames].key = strdup(key);
-    names[nnames++].id = id;
+    if (id) {
+        keep(key, id, 1);
+        made++;
+    }
+    nnames++;
     return id;
 }
 
@@ -302,23 +404,21 @@ const char *z_library_song(uint32_t id, uint32_t *ms) {
  * to the phone's. */
 static int pictures;
 
-static void picture(const char *title, const char *folder, const char *path, const char *thumbs_base) {
-    static struct { char *name; uint32_t id; } *folders;
-    static int nfolders;
-    uint32_t in = 0;
-    for (int i = 0; i < nfolders && !in; i++)
-        if (!strcmp(folders[i].name, folder))
-            in = folders[i].id;
-    if (!in) {
-        if (!(in = create(T_PICTURE_FOLDER, folder)))
-            return;
-        folders = realloc(folders, (nfolders + 1) * sizeof *folders);
-        folders[nfolders++] = (typeof(*folders)){strdup(folder), in};
+static void picture(const char *key, const char *title, const char *folder, const char *path,
+                    const char *thumbs_base) {
+    uint32_t in = named(T_PICTURE_FOLDER, folder, 0, 0);
+    if (!in)
+        return;
+    if (reuse(key)) {
+        pictures++;
+        return;
     }
     uint32_t id = create(T_PICTURE, title);
     char to[512];
     if (!id)
         return;
+    keep(key, id, 1);
+    made++;
     ask(0x1d, 0x18, 0, id, L_FOLDER, in, 0);
     if (!file_of(id, P_FILE, to, sizeof to))
         return;
@@ -330,6 +430,49 @@ static void picture(const char *title, const char *folder, const char *path, con
         thumbs(id, thumbs_base, 1);
     if (!pictures++)
         fprintf(stderr, "zrt: library: picture 0x%08x in folder 0x%08x at %s\n", id, in, to);
+}
+
+/* Saves the database: command 0x23 (zmedia_serv FUN_41a1eccc) writes zunedb.dat when it
+ * changed (FUN_41a25904, FUN_41a25694 through zunedb.BAK); the service otherwise saves only
+ * when it stops (FUN_41a22f24), which an Android app that is closed never reaches. */
+static uint32_t save(void) { return ask(0x23, 0xc, 1, 0, 0, 0, 0); }   /* Reqc_NoArgs */
+
+/* The history, play counts and pins the shell adds, saved every 15 seconds. */
+static void *saver(void *arg) {
+    (void)arg;
+    for (;;) {
+        sleep(15);
+        save();
+    }
+    return 0;
+}
+
+/* Deletes what the list no longer has (its songs, videos and pictures, then the albums,
+ * genres, series and folders, then the artists), saves the database, writes the record
+ * and ends the fill. */
+static void forget_and_save(void) {
+    for (int pass = 0; pass < 3; pass++)
+        for (unsigned i = 0; i < keptcap; i++) {
+            struct kept *k = &kept[i];
+            int media = k->key && k->key[0] == 'm', artist = k->key && !strncmp(k->key, "8\t", 2);
+            if (!k->key || k->used || pass != (media ? 0 : artist ? 2 : 1))
+                continue;
+            if ((int32_t)ask(0x1c, 0x14, 0, k->id, 1, 0, 0) >= 0)
+                removed++;
+        }
+    if ((int32_t)save() < 0)
+        return;
+    char tmp[300];
+    snprintf(tmp, sizeof tmp, "%s.tmp", root_file("library.ids"));
+    FILE *f = fopen(tmp, "w");
+    if (!f)
+        return;
+    for (unsigned i = 0; i < keptcap; i++)
+        if (kept[i].key && kept[i].used)
+            fprintf(f, "%08x\t%s\n", kept[i].id, kept[i].key);
+    if (fclose(f) || rename(tmp, root_file("library.ids")))
+        return;
+    unlink(root_file("library.busy"));
 }
 
 void z_library_fill(void) {
@@ -345,10 +488,15 @@ void z_library_fill(void) {
         fclose(f);
         return;
     }
-    char line[2048];
+    load_kept();
+    FILE *b = fopen(root_file("library.busy"), "w");
+    if (b)
+        fclose(b);
+    char line[2048], key[2056];
     int songs = 0, videos = 0;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
+        snprintf(key, sizeof key, "m\t%s", line);
         char *field[10] = {0};
         int n = 0;
         for (char *p = line; p && n < 10; n++) {
@@ -359,7 +507,7 @@ void z_library_fill(void) {
         if (n < 7 || line[0] == '#')
             continue;
         if (field[8] && !strcmp(field[8], "picture")) {
-            picture(field[0], *field[2] ? field[2] : "Pictures", field[7] ? field[7] : "", field[9]);
+            picture(key, field[0], *field[2] ? field[2] : "Pictures", field[7] ? field[7] : "", field[9]);
             continue;
         }
         int video = field[8] && !strcmp(field[8], "video");
@@ -368,23 +516,25 @@ void z_library_fill(void) {
         uint32_t aa = *album_artist && !video ? named(T_ARTIST, album_artist, 0, 0) : 0;
         uint32_t al = *field[2] && !video ? named(T_ALBUM, field[2], aa, field[9]) : 0;
         uint32_t g = *field[4] && !video ? named(T_GENRE, field[4], 0, 0) : 0;
-        uint32_t s = create(video ? T_VIDEO : T_SONG, field[0]);
-        if (!s)
-            continue;
-        if (!video)
-            ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
-        ask(0x0b, 0x18, 0, s, P_DURATION, (uint32_t)atoi(field[6]), 0);
-        if (video) {
-            uint32_t series = named(T_SERIES, *field[2] ? field[2] : field[0], 0, 0);
+        uint32_t series = video ? named(T_SERIES, *field[2] ? field[2] : field[0], 0, 0) : 0;
+        uint32_t s = reuse(key);
+        if (!s) {
+            if (!(s = create(video ? T_VIDEO : T_SONG, field[0])))
+                continue;
+            keep(key, s, 1);
+            made++;
+            if (!video)
+                ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
+            ask(0x0b, 0x18, 0, s, P_DURATION, (uint32_t)atoi(field[6]), 0);
             if (series)
                 ask(0x1d, 0x18, 0, s, L_SERIES, series, 0);
+            if (a)
+                ask(0x1d, 0x18, 0, s, L_ARTIST, a, 0);
+            if (al)
+                ask(0x1d, 0x18, 0, s, L_ALBUM, al, 0);
+            if (g)
+                ask(0x1d, 0x18, 0, s, L_GENRE, g, 0);
         }
-        if (a)
-            ask(0x1d, 0x18, 0, s, L_ARTIST, a, 0);
-        if (al)
-            ask(0x1d, 0x18, 0, s, L_ALBUM, al, 0);
-        if (g)
-            ask(0x1d, 0x18, 0, s, L_GENRE, g, 0);
         if (nsongs == songcap)
             songs_by_id = realloc(songs_by_id, (songcap = songcap ? 2 * songcap : 64) * sizeof *songs_by_id);
         songs_by_id[nsongs++] = (struct song){s, (uint32_t)atoi(field[6]), strdup(field[7] ? field[7] : "")};
@@ -392,6 +542,11 @@ void z_library_fill(void) {
         videos += video;
     }
     fclose(f);
+    forget_and_save();
+    uint64_t t;
+    if (z_thread(saver, 0, &t))
+        fprintf(stderr, "zrt: library: no saver thread; the history is not saved\n");
     fprintf(stderr, "zrt: library: %d songs, %d videos, %d pictures, %d artists/albums/genres, %d with art, "
-            "%d failed commands\n", songs, videos, pictures, nnames, arts, failures);
+            "%d failed commands; %d kept, %d new, %d removed\n", songs, videos, pictures, nnames, arts, failures,
+            reused, made, removed);
 }

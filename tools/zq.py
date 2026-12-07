@@ -1182,11 +1182,11 @@ def switch_cases(w, key):
             gm = re.search(r"goto (LAB_[0-9a-f]{8});", body)
             handler = pm.group(1) if pm else None
             seg = body if not gm else text[labels.get(gm.group(1), 0):]
-            am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+\)", seg)
+            am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+(?:\s*,[^()]*)?\)", seg)
             if not am and pm and not gm:
                 # "pcVar = handler; break;": the adapter call follows the switch
                 tail_start = cases[-1].end() if cases else 0
-                am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+\)", text[tail_start:])
+                am = re.search(fn + r"\(\(int \*\)&local_\w+,\s*pcVar\d+(?:\s*,[^()]*)?\)", text[tail_start:])
             adapter = am.group(1) if am else None
         out.append((int(cm.group(1), 0), k(adapter), k(handler)))
     return out

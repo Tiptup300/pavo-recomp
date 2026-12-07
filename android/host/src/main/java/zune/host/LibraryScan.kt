@@ -15,11 +15,13 @@ import android.Manifest
 import android.content.ContentUris
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.provider.MediaStore.Audio.Albums
 import android.provider.MediaStore.Audio.Media
 import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
+import android.util.Log
 import android.util.Size
 import java.io.File
 import kotlin.math.roundToInt
@@ -30,23 +32,26 @@ object LibraryScan {
         Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID,
     )
 
-    /** Writes [root]/library.tsv (library.c's format) and returns the number of songs and videos. */
+    /** Writes [root]/library.tsv (library.c's format) and returns the number of songs and videos.
+     *  When MediaStore doesn't answer a query (a null cursor) the last list stays: library.c
+     *  deletes what a new list leaves out, and the firmware's history with it. */
     fun write(context: Context, root: File): Int {
         val lines = StringBuilder(
             "# title, artist, album, album artist, genre, track, duration ms, path, (video), art\n"
         )
         var n = 0
+        unanswered = false
         val artDir = File(root.parentFile, "art").apply { mkdirs() }  // beside zfs: its folders are volumes
         val scale = Firmware.scale(context)
         val arts = HashMap<Long, String>()
         if (context.checkSelfPermission(Manifest.permission.READ_MEDIA_AUDIO) == PackageManager.PERMISSION_GRANTED)
-            context.contentResolver.query(
+            answered(context.contentResolver.query(
             Media.EXTERNAL_CONTENT_URI,
             columns,
             "${Media.IS_MUSIC} AND NOT ${Media.IS_DRM} AND NOT ${Media.IS_TRASHED}",
             null,
             "${Media._ID} ASC",
-        )?.use { c ->
+        ))?.use { c ->
             val i = columns.map { c.getColumnIndexOrThrow(it) }
             while (c.moveToNext()) {
                 fun text(k: Int) = c.getString(i[k])?.let(::field) ?: ""
@@ -68,6 +73,10 @@ object LibraryScan {
         }
         n += videos(context, lines)
         n += pictures(context, lines, File(root.parentFile, "thumbs").apply { mkdirs() }, scale)
+        if (unanswered && File(root, "library.tsv").exists()) {
+            Log.w(MainActivity.TAG, "library: MediaStore didn't answer; the last list stays")
+            return n
+        }
         root.mkdirs()
         val tmp = File(root, "library.tsv.tmp")
         tmp.writeText(lines.toString())
@@ -82,10 +91,10 @@ object LibraryScan {
         val cols = arrayOf(Video.Media.TITLE, Video.Media.BUCKET_DISPLAY_NAME, Video.Media.DURATION, Video.Media.DATA)
         var n = 0
         try {
-            context.contentResolver.query(
+            answered(context.contentResolver.query(
                 Video.Media.EXTERNAL_CONTENT_URI, cols, "NOT ${Video.Media.IS_TRASHED}", null,
                 "${Video.Media._ID} ASC",
-            )?.use { c ->
+            ))?.use { c ->
                 val i = cols.map { c.getColumnIndexOrThrow(it) }
                 while (c.moveToNext()) {
                     fun text(k: Int) = c.getString(i[k])?.let(::field) ?: ""
@@ -112,10 +121,10 @@ object LibraryScan {
         val cols = arrayOf(Images.Media._ID, Images.Media.TITLE, Images.Media.BUCKET_DISPLAY_NAME, Images.Media.DATA)
         var n = 0
         try {
-            context.contentResolver.query(
+            answered(context.contentResolver.query(
                 Images.Media.EXTERNAL_CONTENT_URI, cols, "NOT ${Images.Media.IS_TRASHED}", null,
                 "${Images.Media._ID} ASC",
-            )?.use { c ->
+            ))?.use { c ->
                 val i = cols.map { c.getColumnIndexOrThrow(it) }
                 while (c.moveToNext()) {
                     fun text(k: Int) = c.getString(i[k])?.let(::field) ?: ""
@@ -193,6 +202,14 @@ object LibraryScan {
         val tmp = File(to.path + ".tmp")
         tmp.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 90, it) }
         tmp.renameTo(to)
+    }
+
+    /** Set when a query of this scan got no cursor (MediaStore not answering). */
+    private var unanswered = false
+
+    private fun answered(c: Cursor?): Cursor? {
+        if (c == null) unanswered = true
+        return c
     }
 
     // One field per column: tabs and line breaks become spaces, ends trimmed (Phocid trims too).

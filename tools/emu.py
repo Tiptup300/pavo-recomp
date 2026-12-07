@@ -1,4 +1,5 @@
-"""The headless Android emulator (docs/testing.md): start it if it isn't running, stop it.
+"""The headless Android emulator (docs/testing.md): start it if it isn't running, stop it
+(python tools/emu.py start|stop).
 
 Start it only after the builds: builds and the emulator never share the PC's memory
 (NEXT.md's memory rules)."""
@@ -45,3 +46,13 @@ def start(say=print):
 def stop(say=print):
     adb("emu", "kill")
     say("emulator stopped")
+
+
+if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["stop"]:
+        stop()
+    elif sys.argv[1:] == ["start"]:
+        start()
+    else:
+        print("usage: python tools/emu.py start|stop")

@@ -1,6 +1,6 @@
 """zrun: run the linked first slice on the Android emulator (bring-up, PLAN.md step 7).
 
-    python tools/zrun.py [--no-link] [--timeout SECONDS] [--keep] [--taps FILE] [--library FILE] [--trace N]
+    python tools/zrun.py [--no-link] [--timeout SECONDS] [--keep] [--taps FILE] [--library FILE] [--trace N] [--again]
 
   1. tools/zlink.py (unless --no-link): links decomp/link/zrun and writes the images;
   2. starts the headless emulator if it isn't running (tools/emu.py), after the build;
@@ -17,6 +17,8 @@
      name, once /sdcard takes files (some time after a fresh boot; the emulator is wiped
      at each boot; `ffmpeg -f lavfi -i sine=440:d=20 a.mp3`
      makes one);
+     --again keeps everything there from the last run (its database, library.ids: a
+     second start, as the app's next start on the phone);
      --trace N logs the draws of gemstone's frame N (android/shim/gles.c) and saves that
      frame as gemstone-s3-traceN; the environment variable ZRUN_ENV adds settings to the
      run's (ZRUN_ENV=ZDSHOWTRACE=1: android/shim/dshow.c logs the indirect calls that
@@ -118,13 +120,16 @@ def sdcard_ready(tries=60):
     print("zrun: /sdcard never took a file")
 
 
-def run_device(timeout, taps=None, library=None, trace=None):
+def run_device(timeout, taps=None, library=None, trace=None, again=False):
     emu.adb("shell", f"rm -rf {DIR} && mkdir -p {DIR}")
     for name in ("zrun", "image.txt", "image.bin"):
         emu.adb("push", os.path.join(OUT, name), f"{DIR}/{name}")
     push_windows()
-    emu.adb("shell", f"find {FS} -mindepth 1 -maxdepth 1 ! -name Windows -exec rm -rf {{}} +"
-            f" && mkdir -p {' '.join(FS + '/' + v for v in VOLUMES)}")
+    if again:
+        emu.adb("shell", f"rm -f {FS}/taps.txt")
+    else:
+        emu.adb("shell", f"find {FS} -mindepth 1 -maxdepth 1 ! -name Windows -exec rm -rf {{}} +"
+                f" && mkdir -p {' '.join(FS + '/' + v for v in VOLUMES)}")
     if taps:
         emu.adb("push", taps, f"{FS}/taps.txt")
     if library:
@@ -214,7 +219,7 @@ def main():
         taps = args[args.index("--taps") + 1] if "--taps" in args else None
         library = args[args.index("--library") + 1] if "--library" in args else None
         trace = args[args.index("--trace") + 1] if "--trace" in args else None
-        lines, launches = run_device(timeout, taps, library, trace)
+        lines, launches = run_device(timeout, taps, library, trace, "--again" in args)
         frames = fetch_frames()
     finally:
         if started and "--keep" not in args:
