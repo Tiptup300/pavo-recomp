@@ -1,0 +1,8 @@
+# songs: unlock, tap music, look, then tree dumps and a few snaps
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+500 snap
+3000 snap
+0 tree
+3000 snap
+0 tree

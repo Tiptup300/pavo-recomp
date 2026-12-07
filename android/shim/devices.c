@@ -92,7 +92,10 @@ static int by_order(const void *a, const void *b) {
     return x->order < y->order ? -1 : x->order > y->order;
 }
 
+void z_library_prepare(void), z_library_fill(void);   /* library.c */
+
 void z_start_services(void) {
+    z_library_prepare();
     char key[64], path[96], missing[512] = "";
     for (unsigned i = 0; *nservices < MAX_SERVICES && z_reg_subkey("Services", i, key, sizeof key); i++) {
         struct service *s = &services[*nservices];
@@ -127,6 +130,7 @@ void z_start_services(void) {
     }
     if (*missing)
         fprintf(stderr, "zrt: services: not in the build: %s\n", missing);
+    z_library_fill();
     z_first_setup();
     z_start_taps();
 }

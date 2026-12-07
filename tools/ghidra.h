@@ -92,6 +92,8 @@ struct z_u24 { uint32_t v : 24; } __attribute__((packed));
 #define CONCAT24(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xffff) << 32) | Z_RAW32(b)))
 #define CONCAT34(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xffffff) << 32) | Z_RAW32(b)))
 #define CONCAT44(a, b) ((uint64_t)(((uint64_t)Z_RAW32(a) << 32) | Z_RAW32(b)))
+/* gemstone's FUN_0005bd8c passes a double to L"%lf" as two stack bytes over six */
+#define CONCAT26(a, b) ((uint64_t)(((uint64_t)(Z_RAW32(a) & 0xffff) << 48) | (Z_RAW64(b) & 0xffffffffffffull)))
 #define SUB41(x, n) ((uint8_t)(Z_RAW32(x) >> ((n) * 8)))
 #define SUB42(x, n) ((uint16_t)(Z_RAW32(x) >> ((n) * 8)))
 #define SUB81(x, n) ((uint8_t)(Z_RAW64(x) >> ((n) * 8)))

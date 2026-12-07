@@ -32,7 +32,8 @@
 //     "movs r1, r3" and calls a virtual free(this, r1) from a one-parameter function. Calls
 //     already overridden or decompiled with fewer arguments than that are widened too.
 //  F. Formats: a call to a printf-family import (StringCchPrintfW, _snwprintf_s, ...) whose
-//     format is a literal gets a call-site override with the arguments that format takes
+//     format is a literal (or a copy of one, or a read-only literal-pool word holding its
+//     address) gets a call-site override with the arguments that format takes
 //     on the Zune: a 32-bit word per conversion (and per * width or precision), an 8-byte
 //     integer for doubles and %I64 (an aligned register pair or stack slot, as the Zune's
 //     compiler passed them). The decompiler counts variadic arguments by the registers it
@@ -124,6 +125,7 @@ import ghidra.program.model.listing.Program;
 import ghidra.program.model.listing.ReturnParameterImpl;
 import ghidra.program.model.listing.VariableStorage;
 import ghidra.program.model.mem.MemoryAccessException;
+import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.pcode.FunctionPrototype;
 import ghidra.program.model.pcode.HighFunction;
 import ghidra.program.model.pcode.HighFunctionDBUtil;
@@ -584,6 +586,35 @@ public class ZuneFixProtos extends GhidraScript {
         return null;
     }
 
+    /** A format's address when the call's input isn't a plain constant: a copy of one (the
+     *  temporaries zmedia_serv's FUN_41a27324 passes its three formats in), or the word a
+     *  literal-pool load reads (a read-only memory word, as itself or as a LOAD from a
+     *  constant address); -1 for anything else. */
+    private long poolWord(Varnode v) {
+        Address a = null;
+        for (int depth = 0; depth < 4 && a == null; depth++) {
+            if (v.isConstant()) return v.getOffset();
+            if (v.isAddress()) {
+                a = v.getAddress();
+                break;
+            }
+            PcodeOp d = v.getDef();
+            if (d == null) return -1;
+            if (d.getOpcode() == PcodeOp.COPY || d.getOpcode() == PcodeOp.CAST) v = d.getInput(0);
+            else if (d.getOpcode() == PcodeOp.LOAD && d.getInput(1).isConstant())
+                a = currentProgram.getAddressFactory().getDefaultAddressSpace().getAddress(d.getInput(1).getOffset());
+            else return -1;
+        }
+        if (a == null || v.getSize() != 4) return -1;
+        MemoryBlock b = currentProgram.getMemory().getBlock(a);
+        if (b == null || b.isWrite() || !b.isInitialized()) return -1;
+        try {
+            return currentProgram.getMemory().getInt(a) & 0xffffffffL;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
     /** CALLs in hf to a printf-family import with a literal format: (call address ->
      *  the signature that format asks for). */
     private void formatCalls(HighFunction hf, Map<Address, FunctionDefinitionDataType> out) {
@@ -596,12 +627,14 @@ public class ZuneFixProtos extends GhidraScript {
             int[] spec = FORMATS.get(callee.getName());
             if (spec == null || callee.getParameterCount() != spec[0] + 1 || op.getNumInputs() < spec[0] + 2) continue;
             Varnode v = op.getInput(spec[0] + 1);
-            if (!v.isConstant()) continue;
-            String fmt = readString(toAddr(v.getOffset()), spec[1]);
+            long at;
+            if (v.isConstant()) at = v.getOffset();
+            else if ((at = poolWord(v)) < 0) continue;
+            String fmt = readString(toAddr(at), spec[1]);
             List<Integer> words = fmt == null ? null : formatWords(fmt);
             if (words == null) {
                 println("ZuneFixProtos: " + callee.getName() + " at " + op.getSeqnum().getTarget()
-                    + ": format at 0x" + Long.toHexString(v.getOffset()) + " not read");
+                    + ": format at 0x" + Long.toHexString(at) + " not read");
                 continue;
             }
             StringBuilder name = new StringBuilder("z_fmt_" + callee.getName() + "_");
