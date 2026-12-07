@@ -1,0 +1,18 @@
+# 1025: the main menu's quickplay side (playing, pins, history: left of the menu) and back
+# again: its text was sharp the first time and aliased after going to the menu and back (the
+# owner, on the phone). Each snap saves a frame; run at the phone's scale (ZRUN_ENV=ZSCALE=4).
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (the first tile's name)
+3000 36 160              # its play arrow: a song plays, and goes into the history
+4000 key home            # the main menu
+3000 snap
+1000 drag 40 240 240 240 300     # to quickplay
+3000 snap
+1000 drag 240 240 40 240 300     # back to the menu
+3000 snap
+1000 drag 40 240 240 240 300     # to quickplay again
+3000 snap
+1000 drag 240 240 40 240 300     # the menu
+2000 drag 40 240 240 240 300     # quickplay a third time
+3000 snap
