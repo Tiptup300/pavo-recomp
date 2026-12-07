@@ -317,6 +317,11 @@ static void picture(int fd, off_t size, uint32_t *w, uint32_t *h) {
  * Android's decoder (AMediaCodec, into memory) gives each picture with its time; the thread
  * shows it when the sound's position reaches that time (the sound is the clock), or at
  * once for the first picture after a load or a seek, so a paused video shows where it is.
+ * A seek starts the pictures at the key frame at or before the time asked for: Android's
+ * player starts a video's sound there too (its seek goes to the picture track's previous key
+ * frame and the sound follows; OpenSL ES's accurate mode isn't kept), and pictures from the
+ * time asked for waited, frozen, until the sound caught up (seconds, for a test video's
+ * 8-10 s between key frames), and the end came that much later than the bar showed.
  * A picture goes into the video layer (egl.c) scaled into IBasicVideo's destination, which
  * the media service gives in the sideways screen's pixels (480 by 272, FUN_41a47a38: the
  * work area's width and height swapped), and turned onto the upright screen by the angle
@@ -388,10 +393,11 @@ static void *video(void *arg) {
         pthread_mutex_unlock(&p->lock);
         if (!run)
             break;
-        if (seek >= 0) {
+        if (seek >= 0) {   /* from the key frame before, where Android's player starts the sound */
             AMediaExtractor_seekTo(x, seek, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
             AMediaCodec_flush(c);
-            from = seek, first = 1, in_done = 0;
+            int64_t key = AMediaExtractor_getSampleTime(x);
+            from = key >= 0 ? key : seek, first = 1, in_done = 0;
         }
         if (!in_done) {
             ssize_t i = AMediaCodec_dequeueInputBuffer(c, 2000);
@@ -433,7 +439,7 @@ static void *video(void *arg) {
             continue;
         }
         /* wait for the sound to reach the picture's time, unless it's the first */
-        int stale = 0;
+        int stale = 0, waited = 0;
         while (!first) {
             pthread_mutex_lock(&p->lock);
             SLmillisecond at = 0;
@@ -444,6 +450,9 @@ static void *video(void *arg) {
             pthread_mutex_unlock(&p->lock);
             if (stale || done || (running && (int64_t)at * 1000 >= info.presentationTimeUs))
                 break;
+            if (running && (waited += 4) % 1000 == 0)   /* a picture held back a second while playing */
+                fprintf(stderr, "zrt: dshow: the picture at %lld ms waits for the sound, at %u ms\n",
+                        (long long)(info.presentationTimeUs / 1000), (unsigned)at);
             nap(running ? 4 : 20);
         }
         if (!stale) {
@@ -585,8 +594,11 @@ static uint32_t set_state(uint32_t self, uint32_t s) {
             (*p->seek)->SetPosition(p->seek, 0, SL_SEEKMODE_ACCURATE), p->complete = 0, p->vseek = 0;
         (*p->play)->SetPlayState(p->play, s == 2 ? SL_PLAYSTATE_PLAYING : SL_PLAYSTATE_PAUSED);
     }
+    int was = (int)p->state;
     p->state = s;
     pthread_mutex_unlock(&p->lock);
+    if ((int)s != was)
+        fprintf(stderr, "zrt: dshow: %s\n", s == 2 ? "run" : s == 1 ? "pause" : "stop");
     return 0;
 }
 
@@ -692,7 +704,8 @@ static uint32_t s_setpositions(uint32_t self, uint32_t cur, uint32_t flags, uint
         (*p->seek)->SetPosition(p->seek, (SLmillisecond)(t / 10000), SL_SEEKMODE_ACCURATE);
     if (p->vc)
         p->vseek = t / 10;
-    fprintf(stderr, "zrt: dshow: seek to %lld ms (flags 0x%x)%s\n", (long long)(t / 10000), flags, p->seek ? "" : ", no song");
+    fprintf(stderr, "zrt: dshow: seek to %lld ms (flags 0x%x)%s\n", (long long)(t / 10000), flags,
+            p->seek ? "" : ", no song");
     p->complete = 0;
     pthread_mutex_unlock(&p->lock);
     return 0;

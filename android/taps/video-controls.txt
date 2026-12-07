@@ -1,0 +1,30 @@
+# video controls (with android/library/videos.tsv): pause and play, the scrub bar, a video's
+# end. MediaControllerVideo (zhud_serv's scene 5) is drawn sideways over the picture: pause in
+# the middle (146,238), skip back and forward above and below it (146,125 and 146,350), volume
+# - and + (65,238 and 226,238), back at the top right (248,30), and the scrub bar along the
+# left edge (x 13, from y about 118 to the bottom); it hides 3 s after a tap
+15000 drag 136 420 136 120 500   # swipe the lock screen up (HudScreenLockScene)
+3000 115 165             # videos
+3000 60 195              # the first series (Harbor at Dusk)
+3000 60 195              # its play arrow: the episode plays
+6000 100 400             # a tap on the picture, away from the buttons: the controls
+600 snap
+300 146 238              # pause
+1000 snap
+3000 snap                # still paused: the same picture and time
+500 100 400              # the controls again, if they hid
+600 snap
+300 146 238              # play
+3000 snap
+500 100 400              # the controls
+500 drag 13 160 13 300 600       # along the scrub bar: about 0:48
+1500 snap
+2000 snap
+500 100 400              # the controls
+500 drag 13 300 13 470 600       # near the end: about 1:32
+1500 snap
+5000 snap
+3000 snap
+5000 snap                # the end (the seek lands on the key frame before: 83.3 s here)
+3000 snap                # after the end: the series again, or the next episode?
+3000 snap
