@@ -14,7 +14,8 @@
      the touches to play (android/shim/touch.c: lines of WAIT X Y [HOLD]); --library puts
      FILE there as library.tsv, the songs to put in the library (android/shim/library.c),
      and pushes each song's file to its path when decomp/link/songs/ has a file of that
-     name (the emulator is wiped at each boot; `ffmpeg -f lavfi -i sine=440:d=20 a.mp3`
+     name, once /sdcard takes files (some time after a fresh boot; the emulator is wiped
+     at each boot; `ffmpeg -f lavfi -i sine=440:d=20 a.mp3`
      makes one);
      --trace N logs the draws of gemstone's frame N (android/shim/gles.c) and saves that
      frame as gemstone-s3-traceN; the environment variable ZRUN_ENV adds settings to the
@@ -34,6 +35,7 @@ import re
 import struct
 import subprocess
 import sys
+import time
 import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -106,6 +108,16 @@ def push_windows():
     print(f"zrun: pushed the Windows folder ({mark})")
 
 
+def sdcard_ready(tries=60):
+    """Wait until shared storage takes files: on a fresh boot /sdcard is mounted some time
+    after sys.boot_completed, and a push before that fails (the songs then don't open)."""
+    for _ in range(tries):
+        if emu.adb("shell", "mkdir -p /sdcard/Music && touch /sdcard/Music/.zrun && echo ok").strip().endswith("ok"):
+            return
+        time.sleep(2)
+    print("zrun: /sdcard never took a file")
+
+
 def run_device(timeout, taps=None, library=None, trace=None):
     emu.adb("shell", f"rm -rf {DIR} && mkdir -p {DIR}")
     for name in ("zrun", "image.txt", "image.bin"):
@@ -117,12 +129,15 @@ def run_device(timeout, taps=None, library=None, trace=None):
         emu.adb("push", taps, f"{FS}/taps.txt")
     if library:
         emu.adb("push", library, f"{FS}/library.tsv")
+        sdcard_ready()
         with open(library, encoding="utf-8") as f:
             for line in f:
                 field = line.rstrip("\r\n").split("\t")
                 song = os.path.join(OUT, "songs", os.path.basename(field[7])) if len(field) >= 8 else ""
                 if not line.startswith("#") and os.path.isfile(song):
-                    emu.adb("push", song, field[7])
+                    out = emu.adb("push", song, field[7])
+                    if "pushed" not in out:
+                        print(f"zrun: {field[7]} didn't push: {out.strip()}")
     env = f"ZGLTRACE={trace} " if trace else ""
     env += os.environ.get("ZRUN_ENV", "") + " " if os.environ.get("ZRUN_ENV") else ""
     cmd = f"cd {DIR} && chmod 755 zrun && {env}ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"

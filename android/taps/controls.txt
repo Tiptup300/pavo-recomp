@@ -1,0 +1,28 @@
+# controls: play the Coastal Roads album (as play.txt), then on Now Playing a tap shows the
+# controls (the art, its timeline, shuffle, repeat, the heart), then pause (a tap on the art,
+# the play key), a swipe, a held drag along the timeline, a hold on the art, and last the
+# volume (zhud's overlay, in services' frames, which takes the touches while it shows)
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (the first tile's name)
+3000 36 160              # the album's play arrow
+3000 snap                # Now Playing
+1000 136 240             # a tap: the controls
+700 snap
+800 100 245              # the art's middle: pause
+700 snap
+2000 key play            # the play/pause button: play
+1000 snap
+1500 drag 20 301 120 301 600   # a swipe to the right: the previous song (here: the start)
+700 snap
+1000 136 240             # the controls again
+700 drag 20 301 120 301 600 1000   # rest on the timeline, then along it
+700 snap
+1000 150 225 1500        # hold the art's right side
+700 snap
+1500 snap
+1000 key volup
+300 key volup
+500 snap
+500 key voldown
+1000 snap

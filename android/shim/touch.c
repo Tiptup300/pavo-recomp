@@ -23,7 +23,8 @@
  * starts with the milliseconds to wait after the previous line; '#' starts a comment:
  *   WAIT X Y [HOLD]            a tap at a point in screen pixels (272 x 480), the finger
  *                              down for HOLD ms (default 80)
- *   WAIT drag X Y X2 Y2 [MS]   a drag from one point to the other over MS (default 300),
+ *   WAIT drag X Y X2 Y2 [MS [HOLD]]  a drag from one point to the other over MS (default
+ *                              300), after the finger rests HOLD ms (default 0) at the start,
  *                              a move every 16 ms
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
  *   WAIT snap                  nothing but the frame
@@ -98,8 +99,10 @@ static int key_code(const char *name) {
     return (int)strtol(name, 0, 0);
 }
 
-static void drag(int x, int y, int x2, int y2, int ms) {
+static void drag(int x, int y, int x2, int y2, int ms, int hold) {
     post(x, y, DOWN);
+    if (hold > 0)
+        wait_ms((unsigned)hold);
     int steps = ms / 16 > 1 ? ms / 16 : 1;
     for (int i = 1; i <= steps; i++) {
         wait_ms(16);
@@ -128,8 +131,9 @@ static void *run(void *arg) {
         if (!strcmp(word, "snap"))
             continue;
         if (!strcmp(word, "drag")) {
-            if (sscanf(line + at, "%d %d %d %d %d", &x, &y, &x2, &y2, &ms) >= 4)
-                drag(x, y, x2, y2, ms);
+            int rest = 0;
+            if (sscanf(line + at, "%d %d %d %d %d %d", &x, &y, &x2, &y2, &ms, &rest) >= 4)
+                drag(x, y, x2, y2, ms, rest);
             continue;
         }
         if (!strcmp(word, "key")) {

@@ -98,7 +98,9 @@ void z_library_prepare(void), z_library_fill(void);   /* library.c */
  * from a thread of its own during its Init, and the shell's first database queries in
  * the middle of the library's fill made the fill's later commands fail "not found"
  * (0x803a0002, after the shell's command 0x20). On the device the shell comes after
- * services.exe's boot, so CreateProcessW waits for it (process.c). */
+ * services.exe's boot, so CreateProcessW waits for it (process.c). (The failures were
+ * zmedia_serv's record heap telling its index the wrong record had moved, fixed by
+ * ZuneFixProtos' rule V: a shell started mid-fill now leaves the fill whole.) */
 static int booted;
 void z_wait_booted(void) {
     for (int i = 0; i < 300 && !__atomic_load_n(&booted, __ATOMIC_ACQUIRE); i++)

@@ -16,7 +16,10 @@
  * service's Content\%04x\%02x\%02x.ext, FUN_41a27324) and plays the host file the library
  * list gave for it (library.c); a name of another form is opened as a path under $ZFS.
  * Times are DirectShow's 100 ns units, volumes its hundredths of a dB (OpenSL ES's
- * millibels: the same).
+ * millibels: the same). A song plays at IBasicAudio's volume plus the device's
+ * (waveOutSetVolume, wave.c: zam_serv's volume buttons, FUN_4189e544), set again whenever
+ * either changes; the device's is checked whenever the position is read, as Now Playing
+ * does every second, since it may change in another process.
  *
  * Every object lives in the region: [0] reference count, [1] kind, [2..3] a host pointer
  * (the graph's player; the renderer's and the enumerator's graph is [2]), then its
@@ -37,6 +40,7 @@ uint32_t shim_PostMessageW(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp
 uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint32_t name);
 uint32_t shim_EventModify(uint32_t h, uint32_t fn);
 const char *z_library_song(uint32_t id, uint32_t *ms);
+int32_t z_wave_volume(void);
 
 #define S_FALSE        1u
 #define E_NOTIMPL      0x80004001u
@@ -86,6 +90,7 @@ struct player {
     uint32_t hwnd, msg, instance, event;     /* SetNotifyWindow, GetEventHandle */
     int complete;                            /* an EC_COMPLETE not yet read */
     int32_t volume;                          /* IBasicAudio's, kept for the next song */
+    int32_t level;                           /* the level set on the player */
 };
 
 static SLObjectItf engine_obj, mix;
@@ -128,6 +133,17 @@ static uint32_t make(int kind, int n, uint32_t graph) {
     for (int k = 0; k < n; k++)
         U32(iface(o, k))[0] = vts[kind][k], U32(iface(o, k))[1] = o;
     return o;
+}
+
+static void set_level(struct player *p, int force) {   /* p is locked */
+    int32_t mb = p->volume + z_wave_volume();
+    if (mb < SL_MILLIBEL_MIN)
+        mb = SL_MILLIBEL_MIN;
+    if (p->vol && (force || mb != p->level)) {
+        (*p->vol)->SetVolumeLevel(p->vol, (SLmillibel)mb);
+        fprintf(stderr, "zrt: dshow: volume %d mB\n", (int)mb);
+    }
+    p->level = mb;
 }
 
 static void unload(struct player *p) {       /* the song's player, if any; p is locked */
@@ -287,7 +303,7 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     if (r == SL_RESULT_SUCCESS) {
         (*p->play)->RegisterCallback(p->play, on_play, p);
         (*p->play)->SetCallbackEventsMask(p->play, SL_PLAYEVENT_HEADATEND);
-        (*p->vol)->SetVolumeLevel(p->vol, (SLmillibel)p->volume);
+        set_level(p, 1);
         (*p->play)->SetPlayState(p->play, SL_PLAYSTATE_PAUSED);   /* load it, as a graph's pause does */
         SLmillisecond d = SL_TIME_UNKNOWN;
         (*p->play)->GetDuration(p->play, &d);
@@ -383,6 +399,7 @@ static uint32_t s_duration(uint32_t self, uint32_t out) {
 static uint64_t position(struct player *p) {     /* 100 ns; p is locked */
     SLmillisecond at = 0;
     length(p);
+    set_level(p, 0);
     if (p->play)
         (*p->play)->GetPosition(p->play, &at);
     if (p->complete || (p->ms && at > p->ms))
@@ -416,6 +433,7 @@ static uint32_t s_setpositions(uint32_t self, uint32_t cur, uint32_t flags, uint
         t = 0;
     if (p->seek)
         (*p->seek)->SetPosition(p->seek, (SLmillisecond)(t / 10000), SL_SEEKMODE_ACCURATE);
+    fprintf(stderr, "zrt: dshow: seek to %lld ms (flags 0x%x)%s\n", (long long)(t / 10000), flags, p->seek ? "" : ", no song");
     p->complete = 0;
     pthread_mutex_unlock(&p->lock);
     return 0;
@@ -528,8 +546,7 @@ static uint32_t a_putvolume(uint32_t self, uint32_t v) {
     struct player *p = P(graph_of(self));
     pthread_mutex_lock(&p->lock);
     p->volume = mb;
-    if (p->vol)
-        (*p->vol)->SetVolumeLevel(p->vol, (SLmillibel)(mb < SL_MILLIBEL_MIN ? SL_MILLIBEL_MIN : mb));
+    set_level(p, 0);
     pthread_mutex_unlock(&p->lock);
     return 0;
 }
