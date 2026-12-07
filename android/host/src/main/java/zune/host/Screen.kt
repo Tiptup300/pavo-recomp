@@ -1,0 +1,142 @@
+// The firmware's screen in the app's window, and the app's touches and buttons back to it
+// (PLAN.md step 6). zrun writes each frame gemstone shows into the file Firmware.SCREEN
+// names (android/shim/egl.c, screen_show): four words (magic "ZSCR", width, height, a count
+// bumped after each frame), then the frame, RGBA top row first. The view maps the file,
+// copies a frame whenever the count moves, and draws it scaled to fit. Touches go down the
+// pipe Firmware.INPUT names as lines touch.c's live() reads: "down X Y", "move X Y",
+// "up X Y" in the firmware's screen pixels, "key NAME down|up".
+package zune.host
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.system.Os
+import android.system.OsConstants
+import android.util.Log
+import android.view.MotionEvent
+import android.view.View
+import java.io.File
+import java.io.FileDescriptor
+import java.io.RandomAccessFile
+import java.nio.ByteOrder
+import java.nio.MappedByteBuffer
+import java.nio.channels.FileChannel
+import java.util.concurrent.Executors
+
+class Screen(context: Context, private val file: File, private val pipe: File) : View(context) {
+    private var map: MappedByteBuffer? = null
+    private var bitmap: Bitmap? = null
+    private var count = 0
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val dest = Rect()
+    private val writer = Executors.newSingleThreadExecutor()
+    private var fd: FileDescriptor? = null
+    /** Called once, when the first frame is drawn. */
+    var onFirstFrame: (() -> Unit)? = null
+
+    private val tick = object : Runnable {
+        override fun run() {
+            if (poll()) invalidate()
+            postOnAnimation(this)
+        }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        postOnAnimation(tick)
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(tick)
+        super.onDetachedFromWindow()
+    }
+
+    /** True when a new frame came. */
+    private fun poll(): Boolean {
+        val m = map ?: open() ?: return false
+        val n = m.getInt(12)
+        if (n == count) return false
+        count = n
+        val b = bitmap ?: return false
+        m.position(16)
+        b.copyPixelsFromBuffer(m.slice())
+        if (onFirstFrame != null) {
+            val at = IntArray(2).also { getLocationOnScreen(it) }
+            val r = place(b)
+            // tools/apptest.py aims its taps with this
+            Log.i(MainActivity.TAG, "screen: shown at ${at[0] + r.left} ${at[1] + r.top} ${r.width()} ${r.height()}")
+            onFirstFrame?.invoke()
+            onFirstFrame = null
+        }
+        return true
+    }
+
+    private fun open(): MappedByteBuffer? {
+        if (file.length() < 16) return null
+        RandomAccessFile(file, "r").use { f ->
+            val head = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, 16).order(ByteOrder.LITTLE_ENDIAN)
+            if (head.getInt(0) != MAGIC) return null
+            val w = head.getInt(4)
+            val h = head.getInt(8)
+            val size = 16L + w.toLong() * h * 4
+            if (w <= 0 || h <= 0 || f.length() < size) return null
+            val m = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, size)
+            m.order(ByteOrder.LITTLE_ENDIAN)
+            bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            map = m
+            Log.i(MainActivity.TAG, "screen: ${w}x$h from ${file.path}")
+            return m
+        }
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        canvas.drawColor(Color.BLACK)
+        val b = bitmap ?: return
+        canvas.drawBitmap(b, null, place(b), paint)
+    }
+
+    /** The frame scaled to fit the view, centred. */
+    private fun place(b: Bitmap): Rect {
+        val scale = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
+        val w = (b.width * scale).toInt()
+        val h = (b.height * scale).toInt()
+        dest.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        return dest
+    }
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        val b = bitmap ?: return true
+        val r = place(b)
+        val x = ((e.x - r.left) * b.width / r.width()).toInt().coerceIn(0, b.width - 1)
+        val y = ((e.y - r.top) * b.height / r.height()).toInt().coerceIn(0, b.height - 1)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> send("down $x $y")
+            MotionEvent.ACTION_MOVE -> send("move $x $y")
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> send("up $x $y")
+        }
+        return true
+    }
+
+    /** A button by touch.c's name (back, home, play, volup, voldown). */
+    fun key(name: String, down: Boolean) = send("key $name ${if (down) "down" else "up"}")
+
+    /** A line down the pipe, off the UI thread (opened read-write: never waits for zrun). */
+    private fun send(line: String) {
+        writer.execute {
+            try {
+                val f = fd ?: Os.open(pipe.path, OsConstants.O_RDWR, 0).also { fd = it }
+                val bytes = "$line\n".toByteArray()
+                Os.write(f, bytes, 0, bytes.size)
+            } catch (e: Exception) {
+                Log.w(MainActivity.TAG, "screen: input: $e")
+            }
+        }
+    }
+
+    companion object {
+        private const val MAGIC = 0x5243535a  // "ZSCR"
+    }
+}

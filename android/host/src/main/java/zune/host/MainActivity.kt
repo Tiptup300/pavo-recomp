@@ -1,5 +1,6 @@
 // The host app's start (PLAN.md step 6): asks for the music permission, scans the library
-// into the firmware's file system root, then starts the firmware (Firmware.kt).
+// into the firmware's file system root, then starts the firmware (Firmware.kt) and shows
+// its screen (Screen.kt), the status line on top until the first frame.
 package zune.host
 
 import android.Manifest
@@ -7,17 +8,31 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.util.Log
+import android.view.KeyEvent
+import android.window.OnBackInvokedDispatcher
+import android.widget.FrameLayout
 import android.widget.TextView
 import java.io.File
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var screen: Screen
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         status = TextView(this)
-        setContentView(status)
+        screen = Screen(this, Firmware.screen(this), Firmware.input(this))
+        screen.onFirstFrame = { status.visibility = TextView.GONE }
+        setContentView(FrameLayout(this).apply {
+            addView(screen)
+            addView(status)
+        })
+        // Back comes this way on Android 16, not as a key: a press and release for the firmware
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            screen.key("back", true)
+            screen.key("back", false)
+        }
         if (checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED) scan()
         else requestPermissions(arrayOf(PERMISSION), 1)
     }
@@ -45,7 +60,26 @@ class MainActivity : Activity() {
         Thread { Firmware.start(this, root(this)) }.start()
     }
 
+    /** The Zune's other buttons, to the firmware (volume, play) instead of Android. */
+    override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
+        val name = KEYS[code] ?: return super.onKeyDown(code, e)
+        if (e.repeatCount == 0) screen.key(name, true)
+        return true
+    }
+
+    override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
+        val name = KEYS[code] ?: return super.onKeyUp(code, e)
+        screen.key(name, false)
+        return true
+    }
+
     companion object {
+        private val KEYS = mapOf(
+            KeyEvent.KEYCODE_VOLUME_UP to "volup",
+            KeyEvent.KEYCODE_VOLUME_DOWN to "voldown",
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
+        )
+
         const val TAG = "zune"
         const val PERMISSION = Manifest.permission.READ_MEDIA_AUDIO
         private val scanned = AtomicBoolean()

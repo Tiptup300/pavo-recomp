@@ -8,8 +8,14 @@
  * surface is a pbuffer of the window's client size, and eglSwapBuffers reads the frame back
  * and writes some of them as PPM pictures into the working folder, per process P (gemstone,
  * services) and window surface S: P-sS-NNNN.ppm for frames 1, 2, 4, 8, ... and P-sS-last.ppm
- * every 32 frames, which tools/zrun.py fetches. */
+ * every 32 frames, which tools/zrun.py fetches.
+ *
+ * Under the host app (android/host, Firmware.kt) ZSCREEN names a file the app maps too:
+ * each gemstone frame goes there (screen_show), and the app draws it in its window. */
 #include <EGL/egl.h>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <GLES2/gl2.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -244,6 +250,40 @@ void z_snap_poll(void) {
     fprintf(stderr, "zrt: egl: before script line %u: no frame since frame %u, saved as %s\n", step, last_n, name);
 }
 
+/* The screen file: a header of four words (magic "ZSCR", width, height, a count the app
+ * watches, bumped after each frame) and the frame, RGBA top row first, opaque. */
+#define SCREEN_MAGIC 0x5243535au
+static uint32_t *screen;
+
+static void screen_show(const uint8_t *px, int w, int h) {
+    static int tried;
+    if (!tried) {
+        tried = 1;
+        const char *path = getenv("ZSCREEN");
+        size_t n = 16 + (size_t)w * h * 4;
+        int fd = path ? open(path, O_RDWR | O_CREAT, 0600) : -1;
+        if (fd >= 0 && !ftruncate(fd, (off_t)n)) {
+            void *m = mmap(NULL, n, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+            if (m != MAP_FAILED) {
+                screen = m;
+                screen[0] = SCREEN_MAGIC, screen[1] = (uint32_t)w, screen[2] = (uint32_t)h;
+                fprintf(stderr, "zrt: egl: the screen goes to %s (%dx%d)\n", path, w, h);
+            }
+        }
+        if (fd >= 0)
+            close(fd);
+    }
+    if (!screen || screen[1] != (uint32_t)w || screen[2] != (uint32_t)h)
+        return;
+    uint32_t *to = screen + 4;
+    for (int y = 0; y < h; y++) {
+        const uint32_t *row = (const uint32_t *)px + (size_t)(h - 1 - y) * w;
+        for (int x = 0; x < w; x++)
+            *to++ = row[x] | 0xff000000u;
+    }
+    __atomic_add_fetch(&screen[3], 1, __ATOMIC_RELEASE);
+}
+
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     z_last_swap = shim_GetTickCount();
     uint32_t i = s - Z_EGL_LO - 1;
@@ -301,6 +341,7 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         }
         read_frame(last_px, w, h);
         last_n = n, last_s = i + 1;
+        screen_show(last_px, w, h);
     }
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);

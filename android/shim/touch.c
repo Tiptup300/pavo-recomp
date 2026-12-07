@@ -29,11 +29,18 @@
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown or a number
  *   WAIT snap                  nothing but the frame
  *   WAIT tree                  gemstone prints its element trees (xuitree.c)
- * No file, no taps. */
+ * No file, no taps.
+ *
+ * Under the host app (android/host, Firmware.kt) ZINPUT names a pipe the app writes its
+ * touches and buttons to as they happen, a line each, read by live():
+ *   down X Y | move X Y | up X Y      the finger, in screen pixels
+ *   key VK down | key VK up           a button, by name as above or a number */
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 #include "shim.h"
 
 #define IOCTL_ZAM_INPUT 0x207u
@@ -53,9 +60,10 @@ static void wait_ms(unsigned ms) {
 }
 
 static uint32_t zam;      /* the handle to ZAM0: */
-static uint32_t packet;   /* 36 bytes in the arena */
+static uint32_t packet;   /* 36 bytes in the arena, the script's */
+static uint32_t live_packet;   /* and the app's */
 
-static void post(int x, int y, uint32_t flags) {
+static void post_to(uint32_t packet, int x, int y, uint32_t flags) {
     uint32_t *p = U32(packet);
     memset(p, 0, 36);
     p[0] = 1;
@@ -70,6 +78,10 @@ static void post(int x, int y, uint32_t flags) {
         fprintf(stderr, "zrt: touch: %s at %d,%d%s\n", flags & DOWN ? "down" : "up", x, y, ok ? "" : " (refused)");
 }
 
+static void post(int x, int y, uint32_t flags) {
+    post_to(packet, x, y, flags);
+}
+
 extern unsigned *z_snap_step;   /* egl.c */
 extern unsigned *z_tree_step;   /* xuitree.c */
 
@@ -79,7 +91,7 @@ static void snap(void) {
     wait_ms(100);
 }
 
-static void key(unsigned vk, uint32_t flags) {
+static void key_to(uint32_t packet, unsigned vk, uint32_t flags) {
     uint32_t *p = U32(packet);
     memset(p, 0, 36);
     p[0] = 2;
@@ -88,6 +100,10 @@ static void key(unsigned vk, uint32_t flags) {
     p[3] = flags;
     uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_INPUT, packet, 36, 0, 0, 0, 0);
     fprintf(stderr, "zrt: touch: key 0x%x %s%s\n", vk, flags & KEY_DOWN ? "down" : "up", ok ? "" : " (refused)");
+}
+
+static void key(unsigned vk, uint32_t flags) {
+    key_to(packet, vk, flags);
 }
 
 static int key_code(const char *name) {
@@ -158,18 +174,62 @@ static void *run(void *arg) {
     return 0;
 }
 
+/* The app's touches and buttons, as they come (ZINPUT). */
+static void *live(void *arg) {
+    FILE *f = arg;
+    char line[64], word[16], what[16];
+    int x, y;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, "key %15s %15s", word, what) == 2) {
+            key_to(live_packet, (unsigned)key_code(word), !strcmp(what, "up") ? KEY_UP : KEY_DOWN);
+        } else if (sscanf(line, "%15s %d %d", word, &x, &y) == 3) {
+            uint32_t flags = !strcmp(word, "down") ? DOWN : !strcmp(word, "move") ? MOVE : !strcmp(word, "up") ? UP : 0;
+            if (flags)
+                post_to(live_packet, x, y, flags);
+        }
+    }
+    fclose(f);
+    fprintf(stderr, "zrt: touch: the app's input ended\n");
+    return 0;
+}
+
+static int open_zam(void) {
+    static const uint16_t dev[] = {'Z', 'A', 'M', '0', ':', 0};
+    if (!zam)
+        zam = z_open_device(dev, 0, 0);
+    return zam && zam != INVALID_HANDLE_VALUE;
+}
+
+/* The pipe is opened for writing too, so it never reads as ended between the app's writes. */
+static void start_live(void) {
+    const char *path = getenv("ZINPUT");
+    if (!path)
+        return;
+    int fd = open(path, O_RDWR);
+    FILE *f = fd >= 0 ? fdopen(fd, "r") : 0;
+    uint64_t t;
+    if (!f || !open_zam() || !(live_packet = z_alloc(36)) || z_thread(live, f, &t)) {
+        fprintf(stderr, "zrt: touch: no input from the app (%s, ZAM0: 0x%x)\n", path, zam);
+        if (f)
+            fclose(f);
+        else if (fd >= 0)
+            close(fd);
+        return;
+    }
+    fprintf(stderr, "zrt: touch: input from %s\n", path);
+}
+
 /* In services.exe, after the services start. */
 void z_start_taps(void) {
     static const uint16_t name[] = {'\\', 't', 'a', 'p', 's', '.', 't', 'x', 't', 0};
-    static const uint16_t dev[] = {'Z', 'A', 'M', '0', ':', 0};
     char path[Z_PATH_MAX];
+    start_live();
     FILE *f = z_host_path(name, path) > 0 ? fopen(path, "r") : 0;
     if (!f)
         return;
-    zam = z_open_device(dev, 0, 0);
     packet = z_alloc(36);
     uint64_t t;
-    if (!zam || zam == INVALID_HANDLE_VALUE || !packet || z_thread(run, f, &t)) {
+    if (!open_zam() || !packet || z_thread(run, f, &t)) {
         fprintf(stderr, "zrt: touch: no feeder (ZAM0: 0x%x)\n", zam);
         fclose(f);
         return;

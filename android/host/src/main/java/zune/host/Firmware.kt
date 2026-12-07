@@ -3,10 +3,12 @@
 // tools/zrun.py runs it under adb. A program of its own keeps the app's address space out of
 // the way: the images need fixed addresses below 4 GB (docs/arena.md), and a new process
 // starts with them free. Its output goes to files/run/zrun.log, its frames (android/shim/
-// egl.c) to files/run.
+// egl.c) to files/run; the screen it shows to files/run/screen and its touches come from the
+// pipe files/run/input (Screen.kt).
 package zune.host
 
 import android.content.Context
+import android.system.Os
 import android.util.Log
 import java.io.File
 
@@ -15,6 +17,11 @@ object Firmware {
     // The flash volumes zconfig_serv waits for (HKLM\Software\Microsoft\Zune\Directories):
     // kept between runs, like the device's flash.
     private val VOLUMES = listOf("Flash", "Flash2")
+
+    fun run(context: Context) = File(context.filesDir, "run")
+    /** The screen zrun shows ($ZSCREEN) and the pipe its touches come from ($ZINPUT). */
+    fun screen(context: Context) = File(run(context), "screen")
+    fun input(context: Context) = File(run(context), "input")
 
     /** Copies the images and the firmware's files out of the APK when they changed. */
     fun install(context: Context, root: File): File {
@@ -45,9 +52,10 @@ object Firmware {
      * range it needs was taken, as zrun.py does (the emulator's ARM translator can sit there). */
     fun start(context: Context, root: File) {
         val dir = install(context, root)
-        val run = File(context.filesDir, "run")
+        val run = run(context)
         run.mkdirs()
         run.listFiles()?.forEach { it.delete() }
+        Os.mkfifo(input(context).path, 384)  // 0600
         val program = File(context.applicationInfo.nativeLibraryDir, "libzrun.so")
         val log = File(run, "zrun.log")
         Thread {
@@ -57,6 +65,8 @@ object Firmware {
                     .redirectErrorStream(true)
                     .redirectOutput(log)
                 p.environment()["ZFS"] = root.path
+                p.environment()["ZSCREEN"] = screen(context).path
+                p.environment()["ZINPUT"] = input(context).path
                 val code = p.start().waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
                 if (!log.readText().contains("address range taken")) break

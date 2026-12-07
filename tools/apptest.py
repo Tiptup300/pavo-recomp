@@ -1,6 +1,6 @@
 """apptest: the host app (android/host) loads and runs the firmware on the emulator.
 
-    python tools/apptest.py [--link] [--seconds N] [--taps FILE] [--keep]
+    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--keep]
 
 Builds the APK (tools/zlink.py first with --link, then tools/apk.sh), starts the headless
 emulator (tools/emu.py), puts scantest's tagged test songs in /sdcard/Music and has
@@ -10,8 +10,15 @@ app, which scans the library and starts zrun (Firmware.kt), waits N seconds (def
 and reads the run's output (files/run/zrun.log) and frames back with run-as: the output
 to decomp/link/app.log with a summary as tools/zrun.py prints it, the frames to
 decomp/link/frames/ as PNG pictures. The emulator stops again unless --keep or it was
-already running."""
+already running.
+
+--live FILE plays a tap script (android/taps/, the format touch.c reads) through Android
+instead: once the app shows the firmware's screen (Screen.kt logs where), each line becomes
+an `input` tap, swipe or key event on the app's window, so the touches take the app's way
+in (Screen.kt, the pipe, touch.c's live()). Before each line, and at the end, a screenshot
+of the emulator goes to decomp/link/frames/live-NN.png."""
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -39,6 +46,59 @@ def pull(name, local):
                        stdout=f, check=False)
 
 
+KEYEVENTS = {"back": "KEYCODE_BACK", "play": "KEYCODE_MEDIA_PLAY_PAUSE", "volup": "KEYCODE_VOLUME_UP",
+             "voldown": "KEYCODE_VOLUME_DOWN"}
+
+
+def screenshot(path):
+    with open(path, "wb") as f:
+        subprocess.run([emu.ADB, "-s", emu.DEVICE, "exec-out", "screencap", "-p"], stdout=f, check=False)
+
+
+def live(script, seconds, d):
+    """Plays SCRIPT through `input` on the app's window, once it shows the screen."""
+    at = None
+    for _ in range(seconds):
+        m = re.search(r"screen: shown at (\d+) (\d+) (\d+) (\d+)", emu.adb("logcat", "-d", "-s", "zune:I"))
+        if m:
+            at = [int(v) for v in m.groups()]
+            break
+        time.sleep(1)
+    if not at:
+        print("apptest: the app never showed the screen")
+        return []
+    left, top, w, h = at
+    print(f"apptest: the screen is at {left},{top}, {w}x{h}")
+
+    def pt(x, y):
+        return str(left + int(x) * w // 272), str(top + int(y) * h // 480)
+
+    shots = []
+    with open(script, encoding="utf-8") as f:
+        for line in f:
+            words = line.split("#")[0].split()
+            if len(words) < 2:
+                continue
+            time.sleep(int(words[0]) / 1000)
+            name = f"live-{len(shots) + 1:02d}.png"
+            screenshot(os.path.join(d, name))
+            shots.append(name)
+            what, rest = words[1], words[2:]
+            if what == "snap" or what == "tree":
+                continue
+            if what == "drag":
+                ms = rest[4] if len(rest) > 4 else "300"
+                emu.adb("shell", "input", "swipe", *pt(rest[0], rest[1]), *pt(rest[2], rest[3]), ms)
+            elif what == "key":
+                emu.adb("shell", "input", "keyevent", KEYEVENTS.get(rest[0], rest[0]))
+            else:
+                emu.adb("shell", "input", "tap", *pt(what, rest[0]))
+    time.sleep(3)
+    name = f"live-{len(shots) + 1:02d}.png"
+    screenshot(os.path.join(d, name))
+    return shots + [name]
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
@@ -47,6 +107,7 @@ def main():
         return 0
     seconds = int(args[args.index("--seconds") + 1]) if "--seconds" in args else 90
     taps = args[args.index("--taps") + 1] if "--taps" in args else None
+    script = args[args.index("--live") + 1] if "--live" in args else None
     if "--link" in args:
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "zlink.py")], check=True,
                        stdout=subprocess.DEVNULL)
@@ -69,18 +130,23 @@ def main():
             emu.adb("push", taps, "/data/local/tmp/taps.txt")
             print(emu.adb("shell", f"run-as {PKG} sh -c 'mkdir -p files/zfs && cp /data/local/tmp/taps.txt files/zfs/'").strip())
         emu.adb("logcat", "-c")
-        emu.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
-        time.sleep(seconds)
-        print(emu.adb("logcat", "-d", "-s", "zune:I").strip())
-        names = run_as("ls", "files/run").split()
-        emu.adb("shell", "am", "force-stop", PKG)
-        log = os.path.join(OUT, "app.log")
-        pull("zrun.log", log)
         d = os.path.join(OUT, "frames")
         os.makedirs(d, exist_ok=True)
         for old in os.listdir(d):
             os.remove(os.path.join(d, old))
-        frames = []
+        emu.adb("shell", "svc", "power", "stayon", "true")   # the display sleeps after a minute
+        emu.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        emu.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+        frames = live(script, seconds, d) if script else []
+        if not script:
+            time.sleep(seconds)
+        print(emu.adb("logcat", "-d", "-s", "zune:I").strip())
+        with open(os.path.join(OUT, "app.logcat"), "w", encoding="utf-8", newline="\n") as f:
+            f.write(emu.adb("logcat", "-d"))   # all of it, for a run that went wrong
+        names = run_as("ls", "files/run").split()
+        emu.adb("shell", "am", "force-stop", PKG)
+        log = os.path.join(OUT, "app.log")
+        pull("zrun.log", log)
         for n in sorted(n for n in names if n.endswith(".ppm")):
             local = os.path.join(d, n)
             pull(n, local)
