@@ -10,10 +10,14 @@
  * FUN_41a33aa8: a file's content type "audio" is 1, "video" 2, "image" 3; the video queue
  * is type 2, FUN_41a3388c), which gets its name and duration only, or "picture" for a
  * picture (below, "Pictures"), which gets its name, its folder (the album field) and its
- * file; and an optional tenth, for a picture its thumbnails' path without ending
+ * file; and an optional tenth, for a picture or a video its thumbnails' path without ending
  * (PATH.thumb.jpg and PATH.tiny.jpg), otherwise
  * the album's art: a host path without its ending, for PATH.jpg (the art), PATH.thumb.jpg
  * and PATH.tiny.jpg (its thumbnails), which the scan writes (below, "Album art").
+ * The videos screen's tiles ask for the thumbnails of each video and of its series (ZME
+ * request 0x16 for 0x02... and 0x0a... ids, seen); the shell's own maker would make them
+ * 100 and 24 square from art (gemstone FUN_00074a00), which videos don't have, so the scan
+ * makes them that size from the video and a series shows its first episode's.
  * The database is kept between runs, with what the firmware adds to it (history, play
  * counts, pins), and only the list's differences are applied ("Kept between runs", below).
  * The first time, or when the last fill didn't finish, zunedb.dat is removed before the
@@ -400,6 +404,15 @@ const char *z_library_song(uint32_t id, uint32_t *ms) {
     return 0;
 }
 
+/* A video's thumbnails from the scan, and its series' when it has none yet: the series'
+ * tile shows its first episode's (above, the tenth field). */
+static void video_thumbs(uint32_t video, uint32_t series, const char *base) {
+    char to[512];
+    thumbs(video, base, 1);
+    if (series && file_of(series, P_THUMB_FILE, to, sizeof to) && access(to, R_OK))
+        thumbs(series, base, 1);
+}
+
 /* A picture (above, "Pictures"): in its folder, made the first time, and its file linked
  * to the phone's. */
 static int pictures;
@@ -521,6 +534,8 @@ void z_library_fill(void) {
         if (!s) {
             if (!(s = create(video ? T_VIDEO : T_SONG, field[0])))
                 continue;
+            if (video && field[9] && *field[9])
+                video_thumbs(s, series, field[9]);
             keep(key, s, 1);
             made++;
             if (!video)

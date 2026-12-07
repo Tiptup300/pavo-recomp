@@ -2,7 +2,8 @@
 // scanTracks (data/LibraryIndex.kt): one MediaStore query at start, written as
 // library.tsv in the firmware's file system root for android/shim/library.c to put in the
 // firmware's database. No tag reading, no change detection, no playlists.
-// The videos and pictures follow the songs (videos() and pictures(), each with its permission).
+// The videos and pictures follow the songs (videos() and pictures(), each with its permission),
+// with their thumbnails in files/thumbs.
 //
 // Album art: each album's picture from MediaStore (loadThumbnail of the album) as three
 // JPEGs in files/art, ALBUM_ID.jpg (the art, up to 800 pixels) and .thumb.jpg and
@@ -71,8 +72,9 @@ object LibraryScan {
                 n++
             }
         }
-        n += videos(context, lines)
-        n += pictures(context, lines, File(root.parentFile, "thumbs").apply { mkdirs() }, scale)
+        val thumbDir = File(root.parentFile, "thumbs").apply { mkdirs() }
+        n += videos(context, lines, thumbDir, scale)
+        n += pictures(context, lines, thumbDir, scale)
         if (unanswered && File(root, "library.tsv").exists()) {
             Log.w(MainActivity.TAG, "library: MediaStore didn't answer; the last list stays")
             return n
@@ -85,10 +87,15 @@ object LibraryScan {
     }
 
     /** The phone's videos as library.c's video lines (ninth field "video"): the title, the
-     *  folder as the series (library.c names a series by the album field), the duration
-     *  and the path. None without the video permission. Returns how many. */
-    private fun videos(context: Context, lines: StringBuilder): Int {
-        val cols = arrayOf(Video.Media.TITLE, Video.Media.BUCKET_DISPLAY_NAME, Video.Media.DURATION, Video.Media.DATA)
+     *  folder as the series (library.c names a series by the album field), the duration,
+     *  the path and, in [dir], its thumbnails (made when missing, kept between runs):
+     *  vID.thumb.jpg and vID.tiny.jpg, 100 and 24 square at the drawing scale, the sizes the
+     *  shell makes for a video (gemstone FUN_00074a00). None without the video permission.
+     *  Returns how many. */
+    private fun videos(context: Context, lines: StringBuilder, dir: File, scale: Float): Int {
+        val cols = arrayOf(
+            Video.Media.TITLE, Video.Media.BUCKET_DISPLAY_NAME, Video.Media.DURATION, Video.Media.DATA, Video.Media._ID,
+        )
         var n = 0
         try {
             answered(context.contentResolver.query(
@@ -103,7 +110,10 @@ object LibraryScan {
                     val title = text(0).ifEmpty { File(path).nameWithoutExtension }
                     val duration = if (c.isNull(i[2])) "0" else c.getLong(i[2]).toString()
                     lines.append(title).append("\t\t").append(text(1)).append("\t\t\t\t")
-                        .append(duration).append('\t').append(path).append("\tvideo\n")
+                        .append(duration).append('\t').append(path).append("\tvideo")
+                    val id = c.getLong(i[4])
+                    if (videoThumbs(context, id, dir, scale)) lines.append('\t').append(File(dir, "v$id").path)
+                    lines.append('\n')
                     n++
                 }
             }
@@ -163,6 +173,27 @@ object LibraryScan {
         save(crop(picture, w, h), File(dir, "$id.thumb.jpg"))
         val t = (24 * scale).roundToInt()
         save(crop(picture, t, t), File(dir, "$id.tiny.jpg"))
+        return true
+    }
+
+    /** A video's thumbnails in [dir], made from MediaStore's when missing; false when it has none. */
+    private fun videoThumbs(context: Context, id: Long, dir: File, scale: Float): Boolean {
+        if (File(dir, "v$id.tiny.jpg").exists()) return true
+        if (File(dir, "v$id.none").exists()) return false
+        val w = (100 * scale).roundToInt()
+        val picture = try {
+            context.contentResolver.loadThumbnail(
+                ContentUris.withAppendedId(Video.Media.EXTERNAL_CONTENT_URI, id), Size(w, w), null)
+        } catch (e: Exception) {
+            null
+        }
+        if (picture == null) {
+            File(dir, "v$id.none").writeText("")
+            return false
+        }
+        save(crop(picture, w, w), File(dir, "v$id.thumb.jpg"))
+        val t = (24 * scale).roundToInt()
+        save(crop(picture, t, t), File(dir, "v$id.tiny.jpg"))
         return true
     }
 

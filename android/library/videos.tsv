@@ -1,6 +1,6 @@
-# test songs and videos (made up): title, artist, album, album artist, genre, track, duration ms, path, kind
+# test songs and videos (made up): title, artist, album, album artist, genre, track, duration ms, path, kind, thumbnails
 Morning Tide	Harbor Lights	Coastal Roads		Indie	1	214000	/sdcard/Music/a.mp3
 Paper Lanterns	Harbor Lights	Coastal Roads		Indie	2	187000	/sdcard/Music/b.mp3
 Northbound	Harbor Lights	Coastal Roads		Indie	3	242000	/sdcard/Music/c.mp3
-Harbor at Dusk						95000	/sdcard/Movies/v1.mp4	video
-The Lantern Walk						61000	/sdcard/Movies/v2.mp4	video
+Harbor at Dusk						95000	/sdcard/Movies/v1.mp4	video	/sdcard/Movies/v1t
+The Lantern Walk						61000	/sdcard/Movies/v2.mp4	video	/sdcard/Movies/v2t
