@@ -78,6 +78,7 @@ static const guid IID_IFilterGraph = DSG(0x56a8689f), IID_IGraphBuilder = DSG(0x
                   IID_IBaseFilter = DSG(0x56a86895), IID_IMediaFilter = DSG(0x56a86899);
 static const guid IID_IVideoWindow = DSG(0x56a868b4), IID_IBasicVideo = DSG(0x56a868b5);
 static const guid IID_IBasicVideo2 = G(0x329bb360, 0xf6ea, 0x11d1, 0x90, 0x38, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x98);
+static const guid IID_IKsPropertySet = G(0x31efac30, 0x515c, 0x11d0, 0xa9, 0xaa, 0x00, 0xaa, 0x00, 0x61, 0xbe, 0x93);
 static const guid IID_IMediaSeeking = G(0x36b73880, 0xc2c8, 0x11cf, 0x8b, 0x46, 0x00, 0x80, 0x5f, 0x6c, 0xef, 0x60);
 static const guid TIME_FORMAT_MEDIA_TIME = G(0x7b785574, 0x8c82, 0x11cf, 0xbc, 0x0c, 0x00, 0xaa, 0x00, 0xac, 0x74, 0xf6);
 
@@ -85,7 +86,7 @@ enum { GRAPH = 1, RENDERER, ENUM };
 /* each kind's interfaces, in order (the first also answers IUnknown) */
 static const guid *const ifaces[][5] = {
     [GRAPH] = {&IID_IGraphBuilder, &IID_IMediaControl, &IID_IMediaSeeking, &IID_IMediaEventEx, &IID_IVideoWindow},
-    [RENDERER] = {&IID_IBaseFilter, &IID_IBasicAudio, &IID_IBasicVideo},
+    [RENDERER] = {&IID_IBaseFilter, &IID_IBasicAudio, &IID_IBasicVideo, &IID_IKsPropertySet},
 };
 static uint32_t vts[4][5];                   /* each kind's interfaces' vtables */
 
@@ -111,6 +112,8 @@ struct player {
     pthread_t vt;
     int vrun, vfd;
     int64_t vseek;                           /* a seek for the pictures (us), -1 none */
+    uint32_t rotate;                         /* the renderer's property 5: degrees, 0 unset */
+    uint32_t owner, drain, visible;          /* IVideoWindow's put_Owner, put_MessageDrain, put_Visible */
 };
 
 static SLObjectItf engine_obj, mix;
@@ -316,9 +319,11 @@ static void picture(int fd, off_t size, uint32_t *w, uint32_t *h) {
  * once for the first picture after a load or a seek, so a paused video shows where it is.
  * A picture goes into the video layer (egl.c) scaled into IBasicVideo's destination, which
  * the media service gives in the sideways screen's pixels (480 by 272, FUN_41a47a38: the
- * work area's width and height swapped), and turned onto the upright screen. Which way it
- * turns is a guess until the firmware's own controls show over a picture: Android's
- * landscape (the phone turned to the left), so the picture's top is the screen's left. */
+ * work area's width and height swapped), and turned onto the upright screen by the angle
+ * the service sets as the renderer's property 5 (IKsPropertySet, FUN_41a47dec: 270 on the
+ * device, 0x10e, unless FUN_41a4c084 says 3). 270 puts the picture's top at the screen's
+ * right, as the HUD's video controls (MediaControllerVideo, drawn sideways over the picture)
+ * have theirs; 90 at its left. */
 #define SCREEN_W 272
 #define SCREEN_H 480
 
@@ -327,6 +332,7 @@ struct yuv { int format, w, h, stride, rows; };   /* the decoder's output: 19 pl
 static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     pthread_mutex_lock(&p->lock);
     int dx = (int)p->dest[0], dy = (int)p->dest[1], dw = (int)p->dest[2], dh = (int)p->dest[3];
+    int right = p->rotate == 270;
     pthread_mutex_unlock(&p->lock);
     if (dw <= 0 || dh <= 0)
         dx = 0, dy = 0, dw = SCREEN_H, dh = SCREEN_W;
@@ -335,7 +341,7 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     uint32_t *out = z_video_begin();
     for (int py = 0; py < SCREEN_H; py++)
         for (int px = 0; px < SCREEN_W; px++) {
-            int lx = SCREEN_H - 1 - py, ly = px;      /* the sideways screen's pixel */
+            int lx = right ? py : SCREEN_H - 1 - py, ly = right ? SCREEN_W - 1 - px : px;   /* sideways */
             uint32_t c = 0xff000000u;
             if (lx >= dx && lx < dx + dw && ly >= dy && ly < dy + dh) {
                 int sx = (lx - dx) * f->w / dw, sy = (ly - dy) * f->h / dh;
@@ -880,13 +886,50 @@ static uint32_t v_getsource(uint32_t self, uint32_t x, uint32_t y, uint32_t w, u
     return rect_get(r, x, y, w, h);
 }
 
+/* put_Visible 19, put_Owner 29, put_MessageDrain 31: kept, for the touches on a picture */
+static uint32_t w_put(uint32_t self, uint32_t *at, const char *what, uint32_t v) {
+    struct player *p = P(graph_of(self));
+    pthread_mutex_lock(&p->lock);
+    *at = v;
+    pthread_mutex_unlock(&p->lock);
+    fprintf(stderr, "zrt: dshow: video window %s 0x%x\n", what, v);
+    return 0;
+}
+static uint32_t w_visible(uint32_t self, uint32_t v) { return w_put(self, &P(graph_of(self))->visible, "visible", v); }
+static uint32_t w_owner(uint32_t self, uint32_t v) { return w_put(self, &P(graph_of(self))->owner, "owner", v); }
+static uint32_t w_drain(uint32_t self, uint32_t v) { return w_put(self, &P(graph_of(self))->drain, "message drain", v); }
+
+/* ---- IKsPropertySet (the renderer's): Set(set, id, instance, its size, data, its size) of
+ * the video renderer's set (zmedia_serv's 41a15af8); id 5 is the picture's turn ---- */
+static uint32_t k_set(uint32_t self, uint32_t set, uint32_t id, uint32_t inst, uint32_t ninst, uint32_t data, uint32_t n) {
+    if (!set || !data)
+        return E_POINTER;
+    const uint8_t *g = Z_MEM(set);
+    uint32_t v = n >= 4 ? *U32(data) : n ? *(const uint8_t *)Z_MEM(data) : 0;
+    struct player *p = P(graph_of(self));
+    if (id == 5) {
+        pthread_mutex_lock(&p->lock);
+        p->rotate = v;
+        pthread_mutex_unlock(&p->lock);
+    }
+    fprintf(stderr, "zrt: dshow: renderer property %02x%02x%02x%02x %u = %u (%u bytes)\n", g[3], g[2], g[1], g[0], id, v, n);
+    return 0;
+}
+
+static uint32_t k_supported(uint32_t self, uint32_t set, uint32_t id, uint32_t out) {
+    if (!out)
+        return E_POINTER;
+    *U32(out) = 2;                           /* KSPROPERTY_SUPPORT_SET */
+    return 0;
+}
+
 /* ---- IEnumFilters: the renderer, then the end ([3] after the interface: the next one) ---- */
 static uint32_t n_next(uint32_t self, uint32_t n, uint32_t out, uint32_t got) {
     uint32_t e = base(self), g = O(e)[2], done = 0;
     if (!out)
         return E_POINTER;
     if (n && O(e)[3] == 0) {
-        uint32_t f = make(RENDERER, 3, g);
+        uint32_t f = make(RENDERER, 4, g);
         if (!f)
             return E_OUTOFMEMORY;
         m_addref(iface(g, 0));
@@ -915,7 +958,8 @@ enum {
     QI, ADDREF, RELEASE, NOTIMPL, OK, G_ENUM, G_FIND, G_RENDER, C_RUN, C_PAUSE, C_STOP, C_STATE, C_RENDER, S_CAPS,
     S_CHECK, S_ISFMT, S_GETFMT, S_SETFMT, S_DUR, S_CUR, S_SETPOS, S_POS, S_AVAIL, S_GETRATE, S_ZERO64, E_HANDLE, E_GET,
     E_WAIT, E_NOTIFY, E_GETFLAGS, F_STATE, A_PUTVOL, A_GETVOL, A_GETBAL, N_NEXT, N_SKIP, N_RESET, ZERO, W_SETPOS,
-    W_GETPOS, V_SETDEST, V_GETDEST, V_WIDTH, V_HEIGHT, V_SIZE, V_GETSRC, NMETHODS
+    W_GETPOS, V_SETDEST, V_GETDEST, V_WIDTH, V_HEIGHT, V_SIZE, V_GETSRC, W_VISIBLE, W_OWNER, W_DRAIN, K_SET,
+    K_SUPPORTED, NMETHODS
 };
 #define AT(i) (Z_DSHOW_LO + 16u * (i))
 #define E(i, f) {AT(i), (z_fn *)f}
@@ -931,7 +975,8 @@ static const struct z_ent tab[] = {
     E(A_PUTVOL, a_putvolume), E(A_GETVOL, a_getvolume), E(A_GETBAL, a_getbalance), E(N_NEXT, n_next),
     E(N_SKIP, n_skip), E(N_RESET, n_reset), E(ZERO, m_zero), E(W_SETPOS, w_setpos), E(W_GETPOS, w_getpos),
     E(V_SETDEST, v_setdest), E(V_GETDEST, v_getdest), E(V_WIDTH, v_width), E(V_HEIGHT, v_height), E(V_SIZE, v_size),
-    E(V_GETSRC, v_getsource),
+    E(V_GETSRC, v_getsource), E(W_VISIBLE, w_visible), E(W_OWNER, w_owner), E(W_DRAIN, w_drain), E(K_SET, k_set),
+    E(K_SUPPORTED, k_supported),
 };
 const struct z_mod z_mod_dshow = {"dshow", Z_DSHOW_LO, AT(NMETHODS), 0, tab, sizeof tab / sizeof tab[0], 0};
 
@@ -983,7 +1028,7 @@ static void init(void) {
      * 41, GetMaxIdealImageSize 42, GetRestorePosition 43, HideCursor 44, IsCursorHidden 45 */
     int vw[40][2], nvw = 0;
     for (int i = 7; i <= 31; i++)
-        vw[nvw][0] = i, vw[nvw++][1] = i & 1 ? OK : ZERO;
+        vw[nvw][0] = i, vw[nvw++][1] = i == 19 ? W_VISIBLE : i == 29 ? W_OWNER : i == 31 ? W_DRAIN : i & 1 ? OK : ZERO;
     static const int vw_rest[][2] = {{32, ZERO}, {33, ZERO}, {34, OK}, {35, ZERO}, {36, OK}, {37, OK}, {38, OK},
                                      {39, W_SETPOS}, {40, W_GETPOS}, {43, W_GETPOS}, {44, OK}, {45, ZERO}};
     for (unsigned i = 0; i < sizeof vw_rest / sizeof *vw_rest; i++)
@@ -1003,11 +1048,14 @@ static void init(void) {
                                      {34, V_SIZE}, {37, OK}, {38, OK}, {39, V_SIZE}};
     for (unsigned i = 0; i < sizeof bv_rest / sizeof *bv_rest; i++)
         bv[nbv][0] = bv_rest[i][0], bv[nbv++][1] = bv_rest[i][1];
+    /* IKsPropertySet: Set 3, Get 4, QuerySupported 5 */
+    static const int ks[][2] = {{3, K_SET}, {5, K_SUPPORTED}};
     /* IEnumFilters: Next 3, Skip 4, Reset 5 */
     static const int ef[][2] = {{3, N_NEXT}, {4, N_SKIP}, {5, N_RESET}};
     vts[GRAPH][0] = VT(18, gb), vts[GRAPH][1] = VT(16, mc), vts[GRAPH][2] = VT(20, ms), vts[GRAPH][3] = VT(16, me);
     vts[GRAPH][4] = vtable(46, (const int (*)[2])vw, nvw);
     vts[RENDERER][0] = VT(15, bf), vts[RENDERER][1] = VT(11, ba), vts[RENDERER][2] = vtable(40, (const int (*)[2])bv, nbv);
+    vts[RENDERER][3] = VT(6, ks);
     vts[ENUM][0] = VT(7, ef);
 }
 

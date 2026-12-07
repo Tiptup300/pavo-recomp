@@ -186,14 +186,15 @@ static uint8_t *last_px;
 static int last_w, last_h;
 static unsigned last_n, last_s;
 
-/* The video layer: gemstone's last frame (RGBA top row first, as gemstone left it) and the
- * picture (opaque), while a video is on. */
+/* The layers, bottom to top: the picture (opaque), while a video is on; gemstone's last
+ * frame; the HUD's last frame (zhud_serv's, in services.exe: the lock screen, the media
+ * controllers), which clears to transparent black as gemstone does. RGBA, top row first. */
 #define LAYER_W 272
 #define LAYER_H 480
 struct layer {
     pthread_mutex_t lock;
-    int on, ui_ok;
-    uint32_t ui[LAYER_W * LAYER_H], video[LAYER_W * LAYER_H];
+    int on, ui_ok, hud_ok;
+    uint32_t ui[LAYER_W * LAYER_H], video[LAYER_W * LAYER_H], hud[LAYER_W * LAYER_H];
 };
 static struct layer *layer;
 
@@ -202,22 +203,31 @@ __attribute__((constructor)) static void init_layer(void) {
     z_shared_mutex(&layer->lock);
 }
 
-/* gemstone's frame over the picture, top row first (layer is locked) */
+/* u (straight alpha) over v (opaque) */
+static uint32_t over(uint32_t u, uint32_t v) {
+    uint32_t a = u >> 24, r = 0;
+    if (a == 255)
+        return u;
+    if (a == 0)
+        return v;
+    for (int c = 0; c < 24; c += 8)
+        r |= (((u >> c & 255) * a + (v >> c & 255) * (255 - a)) / 255) << c;
+    return r | 0xff000000u;
+}
+
+/* the layers into one opaque frame, top row first (layer is locked) */
 static void compose(uint32_t *out) {
     for (int i = 0; i < LAYER_W * LAYER_H; i++) {
-        uint32_t u = layer->ui[i], a = u >> 24;
-        if (!layer->on || a == 255) {
-            out[i] = u | 0xff000000u;
-            continue;
-        }
-        uint32_t v = layer->video[i], r = 0;
-        for (int c = 0; c < 24; c += 8)
-            r |= (((u >> c & 255) * a + (v >> c & 255) * (255 - a)) / 255) << c;
-        out[i] = r | 0xff000000u;
+        uint32_t c = layer->on ? layer->video[i] | 0xff000000u : 0xff000000u;
+        if (layer->ui_ok)
+            c = layer->on ? over(layer->ui[i], c) : layer->ui[i] | 0xff000000u;
+        if (layer->hud_ok)
+            c = over(layer->hud[i], c);
+        out[i] = c | 0xff000000u;
     }
 }
 
-static void under_video(uint8_t *px, int w, int h);
+static void layered(uint8_t *px, int w, int h);
 
 static void write_ppm(const char *name, const uint8_t *px, int w, int h) {
     uint8_t *row = malloc((size_t)w * 3);
@@ -288,7 +298,7 @@ void z_snap_poll(void) {
     snprintf(name, sizeof name, "gemstone-s%u-step%02u.ppm", last_s, step);
     uint8_t *px = malloc((size_t)last_w * last_h * 4);
     memcpy(px, last_px, (size_t)last_w * last_h * 4);
-    under_video(px, last_w, last_h);
+    layered(px, last_w, last_h);
     write_ppm(name, px, last_w, last_h);
     free(px);
     fprintf(stderr, "zrt: egl: before script line %u: no frame since frame %u, saved as %s\n", step, last_n, name);
@@ -348,6 +358,19 @@ static void screen_show(const uint8_t *px, int w, int h) {
     pthread_mutex_unlock(&layer->lock);
 }
 
+/* the HUD's frame about to be shown into the layer and the screen file */
+static void hud_show(int w, int h) {
+    uint8_t *px = malloc((size_t)w * h * 4);
+    read_frame(px, w, h);
+    pthread_mutex_lock(&layer->lock);
+    for (int y = 0; y < h; y++)
+        memcpy(layer->hud + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+    layer->hud_ok = 1;
+    screen_put();
+    pthread_mutex_unlock(&layer->lock);
+    free(px);
+}
+
 /* dshow.c's side: z_video_begin locks the layer and gives the picture to fill (LAYER_W by
  * LAYER_H, RGBA top row first); z_video_end shows it (on) or takes the video away. */
 uint32_t *z_video_begin(void) {
@@ -361,9 +384,10 @@ void z_video_end(int on) {
     pthread_mutex_unlock(&layer->lock);
 }
 
-/* px (RGBA, bottom row first, gemstone's) with the picture under it while a video is on */
-static void under_video(uint8_t *px, int w, int h) {
-    if (w != LAYER_W || h != LAYER_H || !layer->on)
+/* px (RGBA, bottom row first, gemstone's) with the picture under it while a video is on and
+ * the HUD's frame over it */
+static void layered(uint8_t *px, int w, int h) {
+    if (w != LAYER_W || h != LAYER_H || (!layer->on && !layer->hud_ok))
         return;
     uint32_t *top = malloc(4 * (size_t)w * h);
     pthread_mutex_lock(&layer->lock);
@@ -421,7 +445,7 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         snprintf(name, sizeof name, "%s-s%u-step%02u.ppm", who, i + 1, step);
         uint8_t *px = malloc((size_t)w * h * 4);
         read_frame(px, w, h);
-        under_video(px, w, h);
+        layered(px, w, h);
         write_ppm(name, px, w, h);
         free(px);
         fprintf(stderr, "zrt: egl: before script line %u: frame %u saved as %s\n", step, n, name);
@@ -439,6 +463,8 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         last_n = n, last_s = i + 1;
         screen_show(last_px, w, h);
     }
+    if (w == LAYER_W && h == LAYER_H && !strcmp(who, "services"))
+        hud_show(w, h);
     if (w && n % 32 == 0) {
         snprintf(name, sizeof name, "%s-s%u-last.ppm", who, i + 1);
         save(name, w, h);

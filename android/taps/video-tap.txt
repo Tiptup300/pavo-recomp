@@ -1,0 +1,10 @@
+# play a video, then tap the picture (the controls?) and press play/pause
+15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+3000 115 165             # videos
+3000 60 195              # the first series (Harbor at Dusk)
+3000 60 195              # its play arrow: the episode plays
+6000 snap
+1000 136 240             # a tap on the picture
+800 snap
+3000 snap
+4000 snap                # after the controls' 3 s timer
