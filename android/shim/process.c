@@ -75,6 +75,117 @@ uint32_t shim_LoadLibraryW(uint32_t name) {
 
 uint32_t shim_LoadLibraryExW(uint32_t name, uint32_t file, uint32_t flags) { return shim_LoadLibraryW(name); }
 
+/* Modules of the build stay loaded for the whole run. */
+uint32_t shim_FreeLibrary(uint32_t module) { return 1; }
+
+static const struct z_mod *mod_at(uint32_t h) {
+    for (const struct z_mod *const *m = z_mods; *m; m++)
+        if ((*m)->lo == h)
+            return *m;
+    return 0;
+}
+
+/* An export by name, from the module's PE export table (z_exports); no ordinals. */
+uint32_t shim_GetProcAddressW(uint32_t module, uint32_t name) {
+    const struct z_mod *m = mod_at(module);
+    if (m && name >= 0x10000)
+        for (const struct z_export *e = z_exports; e->module; e++) {
+            if (strcmp(e->module, m->name))
+                continue;
+            const uint16_t *w = W16(name);
+            uint32_t i = 0;
+            while (w[i] && w[i] == (uint8_t)e->name[i])
+                i++;
+            if (!w[i] && !e->name[i])
+                return e->a;
+        }
+    z_set_error(ERROR_PROC_NOT_FOUND);
+    return 0;
+}
+
+/* WinCE's KernelIoControl: the OEM's HAL calls. 0x1011020 fills the firmware version
+ * (0x6c bytes): gemstone's About text (strings.gem, "%1!d!.%2!d! (%3!d!%4!s!)%5!s!%6!s!
+ * \r\nBootloader %7!d!.%8!d! (%9!d!%10!s!)", built in FUN_0005a964 from words 1-4
+ * and 9-12) gives words 1-3 as major, minor and build, 4 a QFE (".%d" when not 0),
+ * 9-12 the bootloader's. This firmware is 4.5 build 109 (PLAN.md); the bootloader's
+ * version isn't known, so it stays 0. zam_serv keeps the record in Flash\zver.dat. */
+uint32_t shim_KernelIoControl(uint32_t code, uint32_t in, uint32_t nin, uint32_t out, uint32_t nout, uint32_t ret) {
+    if (code == 0x1011020 && out && nout >= 0x6c) {
+        uint32_t *v = U32(out);
+        memset(v + 1, 0, 0x68);
+        v[1] = 4, v[2] = 5, v[3] = 109;
+        if (ret)
+            U32(ret)[0] = 0x6c;
+        return 1;
+    }
+    fprintf(stderr, "zrt: KernelIoControl(0x%x): not supported\n", code);
+    z_set_error(ERROR_NOT_SUPPORTED);
+    return 0;
+}
+
+/* ---- resources: a module's image keeps its PE header and resource section, so the
+ * directory is read where it lies (data directory 2). ---- */
+
+#define RT_STRING 6
+
+/* The entry for id under a directory (any entry when id is 0), as its offset field. */
+static uint32_t res_entry(uint32_t base, uint32_t dir, uint32_t id) {
+    const uint16_t *d = (const uint16_t *)Z_MEM(dir);
+    uint32_t n = d[6] + d[7];
+    const uint32_t *e = U32(dir + 16);
+    for (uint32_t i = 0; i < n; i++)
+        if (!id || e[2 * i] == id)
+            return e[2 * i + 1];
+    return 0;
+}
+
+/* String id of module h: its address (a count word, then the characters), or 0. A
+ * table holds 16 strings, table id/16 + 1, each counted; the first language is used. */
+static uint32_t res_string(uint32_t h, uint32_t id) {
+    const struct z_mod *m = h ? mod_at(h) : exe();
+    if (!m || W16(m->lo)[0] != 0x5a4d)
+        return 0;
+    uint32_t pe = m->lo + U32(m->lo + 0x3c)[0], rva = U32(pe + 24 + 96 + 2 * 8)[0];
+    if (!rva)
+        return 0;
+    uint32_t base = m->lo + rva, o;
+    if (!(o = res_entry(base, base, RT_STRING)) || !(o & 0x80000000u))
+        return 0;
+    if (!(o = res_entry(base, base + (o & 0x7fffffffu), id / 16 + 1)) || !(o & 0x80000000u))
+        return 0;
+    if (!(o = res_entry(base, base + (o & 0x7fffffffu), 0)) || (o & 0x80000000u))
+        return 0;
+    uint32_t s = m->lo + U32(base + o)[0];
+    for (uint32_t i = 0; i < id % 16; i++)
+        s += 2 + 2 * W16(s)[0];
+    return W16(s)[0] ? s : 0;
+}
+
+/* LoadStringW: with no buffer, WinCE answers the string itself (its count is the word
+ * before it; zmedia_serv's FUN_41a26d14 reads it there). The firmware's strings were
+ * built with their NUL, which the count includes (zmedia_serv's 0x2008 is "the ;an ;a ;
+ * [;(;';", the prefixes sorting skips). */
+uint32_t shim_LoadStringW(uint32_t h, uint32_t id, uint32_t buf, uint32_t n) {
+    uint32_t s = res_string(h, id);
+    if (!s) {
+        fprintf(stderr, "zrt: LoadStringW(0x%x, 0x%x): no such string\n", h, id);
+        z_set_error(ERROR_RESOURCE_NAME_NOT_FOUND);
+        return 0;
+    }
+    uint32_t len = W16(s)[0];
+    if (!W16(s + 2)[len - 1])
+        len--;
+    if (!buf)
+        return s + 2;
+    if (!n)
+        return 0;
+    if (len > n - 1)
+        len = n - 1;
+    memcpy(W16(buf), W16(s + 2), 2 * len);
+    W16(buf)[len] = 0;
+    return len;
+}
+
 uint32_t shim_DisableThreadLibraryCalls(uint32_t module) { return 1; }
 
 uint32_t shim_TerminateProcess(uint32_t process, uint32_t code) {

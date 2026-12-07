@@ -294,8 +294,10 @@ static void init(void) {
     O(factory)[0] = vt_factory, O(factory)[1] = 1, O(factory)[2] = FACTORY;
 }
 
-/* CoCreateInstance: the Imaging factory; any other class is logged and gets the old stub's
- * answer (S_OK, *ppv left alone), so nothing else changes for now. */
+/* CoCreateInstance: the Imaging factory. Any other class isn't registered, as on a WinCE
+ * device without it: REGDB_E_CLASSNOTREG and no object. The slice's others are the
+ * DirectShow filter graph (e436ebb3-..., zmedia_serv's playback, step 7), gemstone's
+ * 3c374a40-... and zmedia_serv's 94297043-... and badec1c7-...; each is logged. */
 uint32_t shim_CoCreateInstance(uint32_t clsid, uint32_t outer, uint32_t ctx, uint32_t iid, uint32_t ppv) {
     static pthread_once_t once = PTHREAD_ONCE_INIT;
     if (clsid && memcmp(U32(clsid), CLSID_ImagingFactory, 16) == 0) {
@@ -313,5 +315,7 @@ uint32_t shim_CoCreateInstance(uint32_t clsid, uint32_t outer, uint32_t ctx, uin
         fprintf(stderr, "zrt: CoCreateInstance: class %08x-%04x-%04x-... isn't here\n", c ? c[0] : 0,
                 c ? c[1] & 0xffff : 0, c ? c[1] >> 16 : 0);
     }
-    return 0;
+    if (ppv)
+        *U32(ppv) = 0;
+    return 0x80040154u;
 }

@@ -114,6 +114,7 @@ static struct win {
     int32_t x, y, w, h;
     int owner;                               /* the process */
     uint8_t *extra;
+    uint16_t text[64];                       /* the title (CreateWindowExW's name) */
 } *wins;
 
 static uint32_t hwnd_of(int i) { return Z_HWND_LO + 4 * i; }
@@ -189,6 +190,8 @@ uint32_t shim_CreateWindowExW(uint32_t ex, uint32_t cls, uint32_t name, uint32_t
     o->h = w == CW_USEDEFAULT ? SCREEN_H : (int32_t)h;
     o->nextra = classes[c].wnd_extra;
     o->extra = z_shalloc(o->nextra + 4);
+    for (int k = 0; name >= 0x10000 && k < 63 && (o->text[k] = W16(name)[k]); k++)
+        ;
     uint32_t hwnd = hwnd_of(i), cs = z_calloc(48);
     char cname[64];
     for (int k = 0; k < 63 && (cname[k] = (char)classes[c].name[k]); k++)
@@ -235,6 +238,33 @@ uint32_t shim_DestroyWindow(uint32_t h) {
     }
     pthread_mutex_unlock(glock);
     return 1;
+}
+
+/* Top-level windows of every process, in creation-slot order, until the callback answers
+ * 0. zam_serv's FUN_418954b8 broadcasts power messages to the titled ones this way. */
+uint32_t shim_EnumWindows(uint32_t proc, uint32_t lp) {
+    for (int i = 1; i < WINDOWS; i++) {
+        pthread_mutex_lock(glock);
+        int top = wins[i].used && !wins[i].parent;
+        pthread_mutex_unlock(glock);
+        if (top && !z_call(proc)(hwnd_of(i), lp))
+            break;
+    }
+    return 1;
+}
+
+/* GetWindowTextW in WinCE's direct form: the title, cut to n - 1 characters. */
+uint32_t shim_GetWindowTextWDirect(uint32_t h, uint32_t buf, uint32_t n) {
+    pthread_mutex_lock(glock);
+    struct win *o = win(h);
+    uint32_t i = 0;
+    if (o && n)
+        for (; i < n - 1 && o->text[i]; i++)
+            W16(buf)[i] = o->text[i];
+    if (o && n)
+        W16(buf)[i] = 0;
+    pthread_mutex_unlock(glock);
+    return i;
 }
 
 uint32_t shim_DefWindowProcW(uint32_t h, uint32_t msg, uint32_t wp, uint32_t lp) {

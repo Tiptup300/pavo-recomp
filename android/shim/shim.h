@@ -46,6 +46,7 @@
 #define ERROR_INSUFFICIENT_BUFFER 122u
 #define ERROR_INVALID_NAME        123u
 #define ERROR_MOD_NOT_FOUND       126u
+#define ERROR_PROC_NOT_FOUND      127u
 #define ERROR_NEGATIVE_SEEK       131u
 #define ERROR_DIR_NOT_EMPTY       145u
 #define ERROR_ALREADY_EXISTS      183u
@@ -53,6 +54,7 @@
 #define ERROR_PIPE_NOT_CONNECTED  233u
 #define ERROR_NOT_OWNER           288u
 #define ERROR_FILE_INVALID        1006u
+#define ERROR_RESOURCE_NAME_NOT_FOUND 1814u
 #define ERROR_TIMEOUT             1460u
 
 #define WAIT_TIMEOUT 0x102u

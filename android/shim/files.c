@@ -954,6 +954,9 @@ uint32_t shim_FindFirstPartition(uint32_t store, uint32_t info) {
 uint32_t shim_FindNextPartition(uint32_t search, uint32_t info) { return stores_more(search, info); }
 uint32_t shim_FindClosePartition(uint32_t search) { return shim_CloseHandle(search); }
 
+/* Partitions aren't opened: gemstone's FUN_0008b900 and zhud_serv's twin open one only to
+ * dismount, format and remount it (the reset, a dropped feature, docs/conflicts.md 13),
+ * which here would erase a $ZFS folder. They fail, and the reset reports E_FAIL. */
 uint32_t shim_OpenPartition(uint32_t store, uint32_t name) {
     z_set_error(ERROR_INVALID_HANDLE);
     return INVALID_HANDLE_VALUE;
