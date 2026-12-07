@@ -33,7 +33,9 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dest = Rect()
     private val writer = Executors.newSingleThreadExecutor()
-    private var fd: FileDescriptor? = null
+    @Volatile private var fd: FileDescriptor? = null
+    private var screenInode = -1L
+    @Volatile private var pipeInode = -1L
     /** Called once, when the first frame is drawn. */
     var onFirstFrame: (() -> Unit)? = null
 
@@ -56,6 +58,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     /** True when a new frame came. */
     private fun poll(): Boolean {
+        stale()
         val m = map ?: open() ?: return false
         val n = m.getInt(12)
         if (n == count) return false
@@ -74,8 +77,28 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         return true
     }
 
+    /** A reopened app finds the last run's screen and pipe until Firmware.start makes new
+     *  ones: when the files change under the view, it lets go of the old ones (a frozen
+     *  frame, and touches into a pipe no zrun reads). */
+    private fun stale() {
+        if (map != null && inode(file) != screenInode) {
+            map = null
+            count = 0
+        }
+        val f = fd ?: return
+        if (inode(pipe) != pipeInode) writer.execute {
+            if (fd === f) {
+                fd = null
+                try { Os.close(f) } catch (e: Exception) {}
+            }
+        }
+    }
+
+    private fun inode(f: File): Long = try { Os.stat(f.path).st_ino } catch (e: Exception) { -1 }
+
     private fun open(): MappedByteBuffer? {
         if (file.length() < 16) return null
+        screenInode = inode(file)
         RandomAccessFile(file, "r").use { f ->
             val head = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, 16).order(ByteOrder.LITTLE_ENDIAN)
             if (head.getInt(0) != MAGIC) return null
@@ -130,7 +153,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private fun send(line: String) {
         writer.execute {
             try {
-                val f = fd ?: Os.open(pipe.path, OsConstants.O_RDWR, 0).also { fd = it }
+                val f = fd ?: Os.open(pipe.path, OsConstants.O_RDWR, 0).also { fd = it; pipeInode = Os.fstat(it).st_ino }
                 val bytes = "$line\n".toByteArray()
                 Os.write(f, bytes, 0, bytes.size)
             } catch (e: Exception) {

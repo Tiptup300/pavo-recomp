@@ -112,14 +112,18 @@ uint32_t shim_eglGetError(void) {
     return e != EGL_SUCCESS ? e : h;
 }
 
-/* The firmware's attribute list, with the surface type a pbuffer instead of a window. */
+/* The firmware's attribute list, with the surface type a pbuffer instead of a window and
+ * 8 bits of alpha at least: the layers (compose) go over each other by the alpha read back,
+ * and without it a phone's GPU may give a config whose reads are opaque, so that the HUD's
+ * clear (0x00000000) covered everything in black on a Pixel 7. */
 uint32_t shim_eglChooseConfig(uint32_t dpy, uint32_t attribs, uint32_t configs, uint32_t size, uint32_t count) {
     EGLint a[64], n = 0, got = 0;
     const uint32_t *f = attribs ? U32(attribs) : 0;
-    for (int i = 0; f && f[i] != EGL_NONE && n < 60; i += 2)
-        if (f[i] != EGL_SURFACE_TYPE)
+    for (int i = 0; f && f[i] != EGL_NONE && n < 58; i += 2)
+        if (f[i] != EGL_SURFACE_TYPE && f[i] != EGL_ALPHA_SIZE)
             a[n++] = f[i], a[n++] = f[i + 1];
-    a[n++] = EGL_SURFACE_TYPE, a[n++] = EGL_PBUFFER_BIT, a[n] = EGL_NONE;
+    a[n++] = EGL_SURFACE_TYPE, a[n++] = EGL_PBUFFER_BIT;
+    a[n++] = EGL_ALPHA_SIZE, a[n++] = 8, a[n] = EGL_NONE;
     EGLConfig c[16];
     EGLint want = size < 16 ? (EGLint)size : 16;
     if (!eglChooseConfig(DPY(dpy), a, configs ? c : 0, configs ? want : 0, &got)) {
@@ -128,6 +132,14 @@ uint32_t shim_eglChooseConfig(uint32_t dpy, uint32_t attribs, uint32_t configs, 
     }
     for (int i = 0; configs && i < got; i++)
         U32(configs)[i] = put(E_CONFIG, c[i], 0, 0);
+    if (configs && got) {
+        EGLint r = 0, g = 0, b = 0, al = 0;
+        eglGetConfigAttrib(DPY(dpy), c[0], EGL_RED_SIZE, &r);
+        eglGetConfigAttrib(DPY(dpy), c[0], EGL_GREEN_SIZE, &g);
+        eglGetConfigAttrib(DPY(dpy), c[0], EGL_BLUE_SIZE, &b);
+        eglGetConfigAttrib(DPY(dpy), c[0], EGL_ALPHA_SIZE, &al);
+        fprintf(stderr, "zrt: egl: config %d of %d: red %d green %d blue %d alpha %d\n", 1, got, r, g, b, al);
+    }
     if (count)
         U32(count)[0] = got;
     return 1;
