@@ -45,7 +45,8 @@
 //     parameter. When every call to it in the module sets r1 up to rN just before, and it
 //     writes none of them up to its indirect call, it gets N+1 parameters and that call
 //     passes them on (an override as in V). A function with no direct calls (a virtual
-//     method) passes on every one of r1-r3 it doesn't write.
+//     method) passes on every one of r1-r3 it doesn't write. Registers it writes below
+//     the untouched ones are arguments it computes (a callback that swaps r0 and r1).
 //  T. Results passed through: a function decompiled as void where some return leaves in r0
 //     the result of a call to a function that returns a value, or tail-calls one ("b X"),
 //     returns that value (xuidll's XuiLookupStringTableByIndex ends in "b FUN_418606dc",
@@ -474,7 +475,8 @@ public class ZuneFixProtos extends GhidraScript {
      *  straight path from it), a register of r1-r3 that holds one of the function's own
      *  parameters and isn't written on the way still has it at the call, so it counts too
      *  (zhud_serv's UI__Shared__ObjectProc(a, msg, obj) calls obj's vtable with (obj, msg)
-     *  by leaving r1 alone). */
+     *  by leaving r1 alone). When the walk stops at a join instead, such a register still
+     *  counts if nothing before the call can have changed it (untouchedBefore). */
     private int setBefore(Address a) {
         return setBefore(a, true);
     }
@@ -530,12 +532,32 @@ public class ZuneFixProtos extends GhidraScript {
             }
             cur = p;
         }
-        int own = fromEntry && passThrough ? Math.max(f.getParameterCount(), callersSet(f) + 1) : 0;
-        if (fromEntry && passThrough)
-            for (int k = 1; k <= 3 && k < own; k++)
-                if (!written.contains(k) && !target.contains(currentProgram.getRegister("r" + k)))
-                    high = Math.max(high, k);
+        if (f == null || !passThrough) return high;
+        int own = Math.max(f.getParameterCount(), callersSet(f) + 1);
+        for (int k = 1; k <= 3 && k < own; k++)
+            if (!target.contains(currentProgram.getRegister("r" + k))
+                && (fromEntry ? !written.contains(k) : untouchedBefore(f, call, k)))
+                high = Math.max(high, k);
         return high;
+    }
+
+    /** Whether rk still holds its value from f's entry at the call, where the walk back
+     *  stopped at a join: no instruction before the call writes rk or calls anything, and
+     *  none after it branches back to before it. zmedia_serv's FUN_41a1f33c(heap, at, range,
+     *  delta) shifts its pins in a loop, then tells the heap's owner (vtable +4) with r2 and
+     *  r3 untouched; without them the database's index moved the wrong record when a song's
+     *  record grew at the end of a song. */
+    private boolean untouchedBefore(Function f, Instruction call, int k) {
+        Address at = call.getAddress();
+        for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+            if (ins.getAddress().compareTo(at) < 0) {
+                if (ins.getFlowType().isCall() || writes(ins, "r" + k)) return false;
+            } else if (ins.getAddress().compareTo(at) > 0) {
+                for (Address t : ins.getFlows())
+                    if (t.compareTo(at) <= 0 && f.getBody().contains(t)) return false;
+            }
+        }
+        return true;
     }
 
     // ---- F. printf-family calls with a literal format -------------------------------------
@@ -710,8 +732,12 @@ public class ZuneFixProtos extends GhidraScript {
         // the method takes. All three pass on, as on the Zune: zmedia_serv's FUN_41a3cd58
         // hands (r1, r2) to its member's method +0x34, and its one parameter left the
         // inner call a leftover pointer to write through.
+        // Only the registers beyond f's own parameters pass through untouched; one f writes
+        // below them is an argument it computes (zmedia_serv's FUN_41a3c0dc(a, b) calls
+        // (b+4)->method(b+4, a, r2, r3): the playlist's song-end callback, which got a
+        // leftover event code without r2 and r3).
         while (k > 0 && written.contains("r" + k)) k--;
-        for (int r = 1; r <= k; r++) if (written.contains("r" + r)) return 0;
+        for (int r = Math.max(1, f.getParameterCount()); r <= k; r++) if (written.contains("r" + r)) return 0;
         if (k <= f.getParameterCount() - 1) return 0;
         callAt[0] = call.getAddress();
         return k;
