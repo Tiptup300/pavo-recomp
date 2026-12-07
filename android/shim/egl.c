@@ -227,7 +227,9 @@ __attribute__((constructor)) static void init_layer(void) {
     const char *s = getenv("ZSCALE");
     if (s && atof(s) >= 1 && atof(s) <= 8)
         z_scale = (float)atof(s);
-    LAYER_W = z_scaled(272), LAYER_H = z_scaled(480);
+    const char *t = getenv("ZHEIGHT");       /* a taller screen, as gwes.c's */
+    int height = t && atoi(t) >= 480 && atoi(t) <= 1024 ? atoi(t) : 480;
+    LAYER_W = z_scaled(272), LAYER_H = z_scaled(height);
     layer = z_shalloc(sizeof *layer + 3 * LAYER_N * 4);
     z_shared_mutex(&layer->lock);
 }

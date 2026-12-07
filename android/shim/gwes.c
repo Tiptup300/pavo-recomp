@@ -19,7 +19,17 @@
 #include "shim.h"
 
 #define SCREEN_W 272
-#define SCREEN_H 480
+/* The screen's height: the Zune HD's 480, or taller to fill a phone's shape (ZHEIGHT, the
+ * host app's; 1027). */
+static int screen_h(void) {
+    static int h;
+    if (!h) {
+        const char *s = getenv("ZHEIGHT");
+        h = s && atoi(s) >= 480 && atoi(s) <= 1024 ? atoi(s) : 480;
+    }
+    return h;
+}
+#define SCREEN_H screen_h()
 
 #define WM_CREATE  0x0001u
 #define WM_DESTROY 0x0002u
