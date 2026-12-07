@@ -272,7 +272,17 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     if (z_gl_trace) {
         z_gl_trace = 0;
         fprintf(stderr, "zrt: egl: the draws of frame %u end\n", n);
+        if (w && !strcmp(who, "gemstone")) {
+            snprintf(name, sizeof name, "%s-s%u-trace%04u.ppm", who, i + 1, n);
+            save(name, w, h);
+        }
     }
+    /* ZGLTRACE=N (tools/zrun.py --trace N): gemstone's frame N's draws, and the frame */
+    static unsigned trace_at;
+    if (!trace_at)
+        trace_at = getenv("ZGLTRACE") ? (unsigned)atoi(getenv("ZGLTRACE")) : ~0u;
+    if (w && !strcmp(who, "gemstone") && n + 1 == trace_at)
+        z_gl_trace = 1;
     unsigned step = __atomic_load_n(z_snap_step, __ATOMIC_RELAXED);
     if (w && step != snapped && !strcmp(who, "gemstone")) {
         snapped = step;

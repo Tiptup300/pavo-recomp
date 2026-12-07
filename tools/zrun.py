@@ -1,6 +1,6 @@
 """zrun: run the linked first slice on the Android emulator (bring-up, PLAN.md step 7).
 
-    python tools/zrun.py [--no-link] [--timeout SECONDS] [--keep] [--taps FILE] [--library FILE]
+    python tools/zrun.py [--no-link] [--timeout SECONDS] [--keep] [--taps FILE] [--library FILE] [--trace N]
 
   1. tools/zlink.py (unless --no-link): links decomp/link/zrun and writes the images;
   2. starts the headless emulator if it isn't running (tools/emu.py), after the build;
@@ -13,6 +13,8 @@
      with the empty flash volumes Flash and Flash2; --taps puts FILE there as taps.txt,
      the touches to play (android/shim/touch.c: lines of WAIT X Y [HOLD]); --library puts
      FILE there as library.tsv, the songs to put in the library (android/shim/library.c);
+     --trace N logs the draws of gemstone's frame N (android/shim/gles.c) and saves that
+     frame as gemstone-s3-traceN;
   4. writes the whole output to decomp/link/run.log and prints a summary: the stubs hit,
      in order, and how the run ended, with each frame of a fault or stop as a function
      name, its module and its original address;
@@ -99,7 +101,7 @@ def push_windows():
     print(f"zrun: pushed the Windows folder ({mark})")
 
 
-def run_device(timeout, taps=None, library=None):
+def run_device(timeout, taps=None, library=None, trace=None):
     emu.adb("shell", f"rm -rf {DIR} && mkdir -p {DIR}")
     for name in ("zrun", "image.txt", "image.bin"):
         emu.adb("push", os.path.join(OUT, name), f"{DIR}/{name}")
@@ -110,7 +112,8 @@ def run_device(timeout, taps=None, library=None):
         emu.adb("push", taps, f"{FS}/taps.txt")
     if library:
         emu.adb("push", library, f"{FS}/library.tsv")
-    cmd = f"cd {DIR} && chmod 755 zrun && ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
+    env = f"ZGLTRACE={trace} " if trace else ""
+    cmd = f"cd {DIR} && chmod 755 zrun && {env}ZFS={FS} timeout {timeout} ./zrun . 2>&1; echo zrun: exit=$?"
     for attempt in range(10):
         text = emu.adb("shell", cmd, timeout=timeout + 60)
         if "address range taken" not in text:
@@ -176,7 +179,8 @@ def main():
     try:
         taps = args[args.index("--taps") + 1] if "--taps" in args else None
         library = args[args.index("--library") + 1] if "--library" in args else None
-        lines, launches = run_device(timeout, taps, library)
+        trace = args[args.index("--trace") + 1] if "--trace" in args else None
+        lines, launches = run_device(timeout, taps, library, trace)
         frames = fetch_frames()
     finally:
         if started and "--keep" not in args:

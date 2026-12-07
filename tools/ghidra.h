@@ -53,10 +53,18 @@ z_fn *z_call(uint32_t address);
  * treats as 4 raw bytes (its casts of the result are bit casts, fixc's __builtin_bit_cast).
  * The rounding-mode argument comes from in_fpscr, which the C never sets: conversion
  * rounds to nearest, the FPSCR default. */
-#define VectorSignedToFloat(x, mode)   __builtin_bit_cast(uint32_t, (float)(int32_t)(x))
-#define VectorUnsignedToFloat(x, mode) __builtin_bit_cast(uint32_t, (float)(uint32_t)(x))
-#define VectorSignedToFloat_8(x, mode)   __builtin_bit_cast(uint64_t, (double)(int32_t)(x))
-#define VectorUnsignedToFloat_8(x, mode) __builtin_bit_cast(uint64_t, (double)(uint32_t)(x))
+/* VCVT converts the integer in a float register's bits: an argument Ghidra typed float (a
+ * stack slot it reuses for floats) is those bits, not a value to convert. xuidll's
+ * FUN_4183ddc0 reads a nine-grid brush's width so, and converting 24 as a float (3e-44)
+ * made it 0, clamped to 1: the frame's u coordinates came out in pixels and the texture
+ * repeated across every album tile. */
+static inline uint32_t z_vbits_f(float x) { return __builtin_bit_cast(uint32_t, x); }
+static inline uint32_t z_vbits_u(uint32_t x) { return x; }
+#define Z_VBITS(x) _Generic((x), float: z_vbits_f, default: z_vbits_u)(_Generic((x), float: (x), default: (uintptr_t)(x)))
+#define VectorSignedToFloat(x, mode)   __builtin_bit_cast(uint32_t, (float)(int32_t)Z_VBITS(x))
+#define VectorUnsignedToFloat(x, mode) __builtin_bit_cast(uint32_t, (float)(uint32_t)Z_VBITS(x))
+#define VectorSignedToFloat_8(x, mode)   __builtin_bit_cast(uint64_t, (double)(int32_t)Z_VBITS(x))
+#define VectorUnsignedToFloat_8(x, mode) __builtin_bit_cast(uint64_t, (double)(uint32_t)Z_VBITS(x))
 /* The low sizeof(T) bytes of x, as a T: bytes Ghidra cut out of a wider value (a SUBPIECE)
  * with a float on either side, such as one float of a 64-bit load that holds two. */
 #define ZLOWBITS(T, x) ({ __typeof_unqual__(x) z_lb = (x); T z_lt; __builtin_memcpy(&z_lt, &z_lb, sizeof(T)); z_lt; })

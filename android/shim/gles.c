@@ -154,12 +154,13 @@ static struct { uint32_t size, type, stride, p; } attrib[8];
  * missing element went. */
 int z_gl_trace;
 
-static void trace_draw(uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
+static void trace_draw(uint32_t mode, uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
     GLint prog = 0, sc[4] = {0};
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
     glGetIntegerv(GL_SCISSOR_BOX, sc);
     char line[320];
-    int k = snprintf(line, sizeof line, "zrt: gl: draw %u vertices, program %d, scissor %s %d,%d %dx%d:", n, prog,
+    int k = snprintf(line, sizeof line, "zrt: gl: draw mode %u, %u vertices%s, program %d, scissor %s %d,%d %dx%d:", mode, n,
+                     ix ? " (indexed)" : "", prog,
                      glIsEnabled(GL_SCISSOR_TEST) ? "on" : "off", sc[0], sc[1], sc[2], sc[3]);
     uint32_t vi = ix ? (type == GL_UNSIGNED_SHORT ? ((uint16_t *)Z_MEM(ix))[0] : ((uint8_t *)Z_MEM(ix))[0]) : first;
     for (int a = 0; a < 4 && k < 300; a++) {
@@ -172,6 +173,15 @@ static void trace_draw(uint32_t n, uint32_t first, uint32_t ix, uint32_t type) {
                                             : snprintf(line + k, sizeof line - k, " %u", ((uint8_t *)Z_MEM(at))[c]);
     }
     fprintf(stderr, "%s\n", line);
+    for (uint32_t v = 0; n <= 32 && v < n; v++) {      /* a small draw's every vertex */
+        uint32_t j = ix ? (type == GL_UNSIGNED_SHORT ? ((uint16_t *)Z_MEM(ix))[v] : ((uint8_t *)Z_MEM(ix))[v]) : first + v;
+        k = snprintf(line, sizeof line, "zrt: gl:     %u:", j);
+        for (int a = 0; a < 2; a++)
+            if (attrib[a].p && attrib[a].type == GL_FLOAT)
+                for (uint32_t c = 0; c < attrib[a].size && c < 2; c++)
+                    k += snprintf(line + k, sizeof line - k, " %g", ((float *)Z_MEM(attrib[a].p + j * attrib[a].stride))[c]);
+        fprintf(stderr, "%s\n", line);
+    }
     static int last_prog;
     if (prog == last_prog)
         return;
@@ -198,7 +208,7 @@ static void probe(const char *what, uint32_t mode, uint32_t n, uint32_t first, u
     static int count, others;
     GLint prog = 0, vp[4] = {0};
     if (z_gl_trace)
-        trace_draw(n, first, ix, type);
+        trace_draw(mode, n, first, ix, type);
     glGetIntegerv(GL_CURRENT_PROGRAM, &prog);
     if (count++ >= 6 && (prog == 3 || others++ >= 6))   /* the first 6, then 6 not with program 3 (text) */
         return;
