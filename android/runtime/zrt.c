@@ -11,7 +11,12 @@ const struct z_mod *z_module(uint32_t a) {
     return 0;
 }
 
+/* The thread's last few targets, newest at z_last_n - 1 (mod 4), for a fault report. */
+__thread uint32_t z_last[4];
+__thread uint32_t z_last_n;
+
 z_fn *z_call(uint32_t a) {
+    z_last[z_last_n++ & 3] = a;
     const struct z_mod *m = z_module(a);
     if (!m)
         z_stop("call to 0x%08x: outside every module", a);

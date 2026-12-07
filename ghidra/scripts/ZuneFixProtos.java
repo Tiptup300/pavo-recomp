@@ -44,7 +44,8 @@
 //     virtual method with r1-r3 untouched (XuiBrushGetDims(brush, &w, &h)) shows only one
 //     parameter. When every call to it in the module sets r1 up to rN just before, and it
 //     writes none of them up to its indirect call, it gets N+1 parameters and that call
-//     passes them on (an override as in V).
+//     passes them on (an override as in V). A function with no direct calls (a virtual
+//     method) passes on every one of r1-r3 it doesn't write.
 //  T. Results passed through: a function decompiled as void where some return leaves in r0
 //     the result of a call to a function that returns a value, or tail-calls one ("b X"),
 //     returns that value (xuidll's XuiLookupStringTableByIndex ends in "b FUN_418606dc",
@@ -705,9 +706,13 @@ public class ZuneFixProtos extends GhidraScript {
             while (n < 3 && set.contains("r" + (n + 1))) n++;
             k = Math.min(k, n);
         }
+        // No direct calls: reached only through pointers (vtables), whose callers set what
+        // the method takes. All three pass on, as on the Zune: zmedia_serv's FUN_41a3cd58
+        // hands (r1, r2) to its member's method +0x34, and its one parameter left the
+        // inner call a leftover pointer to write through.
         while (k > 0 && written.contains("r" + k)) k--;
         for (int r = 1; r <= k; r++) if (written.contains("r" + r)) return 0;
-        if (sites == 0 || k <= f.getParameterCount() - 1) return 0;
+        if (k <= f.getParameterCount() - 1) return 0;
         callAt[0] = call.getAddress();
         return k;
     }

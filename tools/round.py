@@ -1,6 +1,6 @@
 """One round of the fix-and-test cycle for a set of modules, with a short report.
 
-    python tools/round.py [MODULE ...] [--no-rename] [--no-orig]
+    python tools/round.py [MODULE ...] [--no-rename] [--no-orig] [--resume] [--budget SECONDS]
 
 Default modules: the slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe and the services
 zconfig_serv.dll zam_serv.dll zmedia_serv.dll zhud_serv.dll).
@@ -15,11 +15,18 @@ zconfig_serv.dll zam_serv.dll zmedia_serv.dll zhud_serv.dll).
   5. tools/ztest.py MODULE (build, run, compare), which reports the functions whose
      result changed since the previous compare (status.txt / status.prev.txt).
 Prints one or two lines per step and module; the full output goes to decomp/round.log.
+
+The round keeps its progress in decomp/round.state (built, then one "tested MODULE" line per
+module). --resume skips what's done there. --budget SECONDS ends the round cleanly before
+the next module once that much time has passed, leaving the emulator running, and prints
+"round: unfinished"; run it again with --resume until it prints "round: done". So each
+call stays short (a background job left running between turns can be stopped for memory).
 """
 import os
 import re
 import subprocess
 import sys
+import time
 
 import emu
 
@@ -30,7 +37,17 @@ SLICE = ["zd3d.dll", "xmllite.dll", "xuidll.dll", "gemstone.exe", "zconfig_serv.
 BASH = r"C:\Program Files\Git\bin\bash.exe"
 # ZuneFixProtos summary counters that mean it changed the program this run.
 CHANGES = ("params", "returns", "passed", "unpassed", "globals", "pops", "tails")
-LOG = open(os.path.join(ROOT, "decomp", "round.log"), "w", encoding="utf-8")
+LOG = open(os.path.join(ROOT, "decomp", "round.log"), "a" if "--resume" in sys.argv else "w", encoding="utf-8")
+STATE = os.path.join(ROOT, "decomp", "round.state")
+
+
+def state():
+    return open(STATE, encoding="utf-8").read().split("\n") if os.path.exists(STATE) else []
+
+
+def mark(line):
+    with open(STATE, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
 
 
 def run(cmd):
@@ -78,24 +95,43 @@ def rename(modules):
 
 
 def main():
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    flags = {a for a in sys.argv[1:] if a.startswith("--")}
-    if flags - {"--no-rename", "--no-orig"}:
+    argv = sys.argv[1:]
+    budget = None
+    if "--budget" in argv:
+        i = argv.index("--budget")
+        budget = float(argv[i + 1])
+        del argv[i:i + 2]
+    args = [a for a in argv if not a.startswith("--")]
+    flags = {a for a in argv if a.startswith("--")}
+    if flags - {"--no-rename", "--no-orig", "--resume"}:
         sys.exit(__doc__)
     modules = args or SLICE
-    if "--no-rename" not in flags:
-        rename(modules)
+    if "--resume" not in flags and os.path.exists(STATE):
+        os.remove(STATE)
+    done = state()
+    t0 = time.monotonic()
+    if "built" not in done:
+        if "--no-rename" not in flags:
+            rename(modules)
+        for m in modules:
+            out = run([sys.executable, os.path.join(HERE, "fixc.py"), m, "--obj"])
+            errs = re.search(r"(\d+) errors left", out)
+            obj = re.search(r"object: .*?\((\d+ bytes, \d+ functions)", out)
+            say(f"{m}: fixc {errs.group(0) if errs else 'gave no error count'}"
+                + (f", object {obj.group(1)}" if obj else ", no object"))
+        if set(SLICE) <= set(modules):
+            out = run([sys.executable, os.path.join(HERE, "zlink.py")])
+            say("zlink: " + (out.strip().splitlines() or ["no output"])[-1])
+        mark("built")
+    if emu.start(say):
+        mark("emulator")
     for m in modules:
-        out = run([sys.executable, os.path.join(HERE, "fixc.py"), m, "--obj"])
-        errs = re.search(r"(\d+) errors left", out)
-        obj = re.search(r"object: .*?\((\d+ bytes, \d+ functions)", out)
-        say(f"{m}: fixc {errs.group(0) if errs else 'gave no error count'}"
-            + (f", object {obj.group(1)}" if obj else ", no object"))
-    if set(SLICE) <= set(modules):
-        out = run([sys.executable, os.path.join(HERE, "zlink.py")])
-        say("zlink: " + (out.strip().splitlines() or ["no output"])[-1])
-    started = emu.start(say)
-    for m in modules:
+        if f"tested {m}" in done:
+            continue
+        if budget is not None and time.monotonic() - t0 > budget:
+            left = [x for x in modules if f"tested {x}" not in state()]
+            say(f"round: unfinished, {len(left)} modules left ({' '.join(left)}); run again with --resume")
+            return
         if "--no-orig" not in flags:
             out = run([BASH, os.path.join(HERE, "emu_orig.sh").replace("\\", "/"), m])
             t = re.search(r"trials=(\d+) in (\d+s)", out)
@@ -104,8 +140,10 @@ def main():
         for line in out.splitlines():
             if line.startswith("  ") or "Traceback" in line or "Error" in line:
                 say(line.replace(f"; details in decomp\\{m}\\test\\diff.txt", ""))
-    if started:
+        mark(f"tested {m}")
+    if "emulator" in state():
         emu.stop(say)
+    say("round: done")
 
 
 if __name__ == "__main__":

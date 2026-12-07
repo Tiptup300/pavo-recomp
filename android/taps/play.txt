@@ -1,0 +1,8 @@
+# play: unlock, music, the Coastal Roads album, its play arrow, look
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+4000 230 360             # the Coastal Roads album
+3000 snap
+500 106 200              # the play arrow beside Coastal Roads
+3000 snap
+3000 snap

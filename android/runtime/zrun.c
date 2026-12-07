@@ -101,6 +101,11 @@ static void on_fault(int sig, siginfo_t *si, void *ucv) {
     for (int i = 0; i < 31; i++)
         fprintf(stderr, " x%d=%" PRIx64, i, (uint64_t)uc->uc_mcontext.regs[i]);
     fprintf(stderr, "\n");
+    extern __thread uint32_t z_last[4], z_last_n;
+    fprintf(stderr, "zrun: last indirect calls (oldest first):");
+    for (uint32_t i = z_last_n < 4 ? 0 : z_last_n - 4; i < z_last_n; i++)
+        fprintf(stderr, " %08x", z_last[i & 3]);
+    fprintf(stderr, "\n");
     frames(uc);
     fflush(stderr);
     _exit(3);
