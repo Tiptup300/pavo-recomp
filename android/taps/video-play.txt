@@ -1,0 +1,8 @@
+# play a video with android/library/videos.tsv: unlock, videos, the first series, its episode
+15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+3000 115 165             # videos
+3000 60 195              # the first series (Harbor at Dusk)
+3000 snap
+3000 60 195              # its first episode, as the series page lays it out (a guess)
+3000 snap
+5000 snap

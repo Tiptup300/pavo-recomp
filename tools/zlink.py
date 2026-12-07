@@ -31,11 +31,12 @@ Then, in decomp/link/:
                    attaches each process's DLLs)
   slice.o          the four modules joined
   libzslice.so     slice.o + shim_gen + zmods + android/shim + android/runtime, linked with
-                   --no-undefined: nothing is missing (libm, Android's EGL and GLES 2)
+                   --no-undefined: nothing is missing (libm, Android's EGL and GLES 2, OpenSL ES, the media NDK)
   zrun             the same, with android/runtime/zrun.c's main: the bring-up program
                    (tools/zrun.py runs it)
 Each module's call table also maps the C++ this-adjusting thunks (`sub r0, r0, #n` or
-`add r0, r0, #n` then `b function`: vtable entries for a base class at offset n, which have
+`add r0, r0, #n` then `b function`, or for an n too big for one immediate `mov r12, #hi;
+orr r12, r12, #lo; sub/add r0, r0, r12; b function`: vtable entries for a base class at offset n, which have
 no .pdata entry, so Ghidra makes no function of them) to an arm64 twin, `sub w0, w0, #n`
 then `b` the function's C, which leaves every other argument as it was.
 Each module's call table also maps its import thunks (the 12-byte stubs that jump through
@@ -271,16 +272,20 @@ def adjustor_thunks(pe, table):
         data = pe.read(s["rva"], s["vsize"])
         words = struct.unpack(f"<{len(data) // 4}I", data[:len(data) // 4 * 4])
         for i in range(len(words) - 1):
-            w, b = words[i], words[i + 1]
-            if w & 0xfffff000 not in (0xe2400000, 0xe2800000) or b & 0xff000000 != 0xea000000:
+            w, a = words[i], pe.image_base + s["rva"] + 4 * i
+            if w & 0xfffff000 in (0xe2400000, 0xe2800000) and words[i + 1] & 0xff000000 == 0xea000000:
+                n, sub, at = arm_imm(w), w & 0xfffff000 == 0xe2400000, 1
+            elif (w & 0xfffff000 == 0xe3a0c000 and i + 3 < len(words) and words[i + 1] & 0xfffff000 == 0xe38cc000
+                  and words[i + 2] in (0xe040000c, 0xe080000c) and words[i + 3] & 0xff000000 == 0xea000000):
+                n, sub, at = arm_imm(w) | arm_imm(words[i + 1]), words[i + 2] == 0xe040000c, 3
+            else:
                 continue
-            a = pe.image_base + s["rva"] + 4 * i
+            b = words[i + at]
             off = (b & 0xffffff) - (1 << 24 if b & 0x800000 else 0)
-            target = (a + 4 + 8 + 4 * off) & 0xffffffff
-            n = arm_imm(w)
-            if a in table or target not in table or not 0 < n < 4096:
+            target = (a + 4 * at + 8 + 4 * off) & 0xffffffff
+            if a in table or target not in table or not 0 < n < 0x10000:
                 continue
-            out[a] = (-n if w & 0xfffff000 == 0xe2400000 else n, table[target])
+            out[a] = (-n if sub else n, table[target])
     return out
 
 
@@ -301,8 +306,10 @@ def table_c(module, h, pe, thunks):
     lines += [f"void {n}(void);" for n in used]
     for a, (d, fn) in sorted(adjust.items()):
         op = "sub" if d < 0 else "add"
+        arg = f"#{abs(d)}" if abs(d) < 4096 else "w16"
+        load = "" if abs(d) < 4096 else f"mov w16, #{abs(d)}\\n\\t"
         lines.append(f'__attribute__((naked)) static void zthunk_{a:08x}(void) '
-                     f'{{ __asm__("{op} w0, w0, #{abs(d)}\\n\\tb {fn}"); }}')
+                     f'{{ __asm__("{load}{op} w0, w0, {arg}\\n\\tb {fn}"); }}')
     lines += ["", "static const struct z_ent tab[] = {"]
     lines += [f"    {{0x{a:08x}u, (z_fn *){n}}}," for a, n in ents]
     lo = pe.image_base
@@ -485,10 +492,10 @@ def main():
         run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk"],
         "libzslice.so")
     exe = os.path.join(OUT, "zrun")
-    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES"], "zrun")
+    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk"], "zrun")
     print(f"slice: {ncross} cross-module imports agree with their exports; {len(names)} shim imports "
           f"({len(names) - nstub} with a shim, {nstub} stubs); {nslots} import slots filled in "
           f"{os.path.relpath(os.path.join(OUT, 'image.bin'), ROOT)}; {os.path.relpath(so, ROOT)} "

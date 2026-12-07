@@ -11,7 +11,14 @@
  * every 32 frames, which tools/zrun.py fetches.
  *
  * Under the host app (android/host, Firmware.kt) ZSCREEN names a file the app maps too:
- * each gemstone frame goes there (screen_show), and the app draws it in its window. */
+ * each gemstone frame goes there (screen_show), and the app draws it in its window.
+ *
+ * A video plays under gemstone's frame, as on an overlay plane: gemstone clears to
+ * transparent black (clear color 0) and draws its controls over the picture. The video
+ * layer is screen-sized and in shared memory, since the player (dshow.c) is services.exe's
+ * and the frame gemstone.exe's: gemstone's frame is kept there too, and whichever side has
+ * something new (a swap, a video frame) blends the frame over the picture into the screen
+ * file and the step frames. */
 #include <EGL/egl.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -179,6 +186,39 @@ static uint8_t *last_px;
 static int last_w, last_h;
 static unsigned last_n, last_s;
 
+/* The video layer: gemstone's last frame (RGBA top row first, as gemstone left it) and the
+ * picture (opaque), while a video is on. */
+#define LAYER_W 272
+#define LAYER_H 480
+struct layer {
+    pthread_mutex_t lock;
+    int on, ui_ok;
+    uint32_t ui[LAYER_W * LAYER_H], video[LAYER_W * LAYER_H];
+};
+static struct layer *layer;
+
+__attribute__((constructor)) static void init_layer(void) {
+    layer = z_shalloc(sizeof *layer);
+    z_shared_mutex(&layer->lock);
+}
+
+/* gemstone's frame over the picture, top row first (layer is locked) */
+static void compose(uint32_t *out) {
+    for (int i = 0; i < LAYER_W * LAYER_H; i++) {
+        uint32_t u = layer->ui[i], a = u >> 24;
+        if (!layer->on || a == 255) {
+            out[i] = u | 0xff000000u;
+            continue;
+        }
+        uint32_t v = layer->video[i], r = 0;
+        for (int c = 0; c < 24; c += 8)
+            r |= (((u >> c & 255) * a + (v >> c & 255) * (255 - a)) / 255) << c;
+        out[i] = r | 0xff000000u;
+    }
+}
+
+static void under_video(uint8_t *px, int w, int h);
+
 static void write_ppm(const char *name, const uint8_t *px, int w, int h) {
     uint8_t *row = malloc((size_t)w * 3);
     FILE *f = fopen(name, "wb");
@@ -246,7 +286,11 @@ void z_snap_poll(void) {
     char name[64];
     snapped = step;
     snprintf(name, sizeof name, "gemstone-s%u-step%02u.ppm", last_s, step);
-    write_ppm(name, last_px, last_w, last_h);
+    uint8_t *px = malloc((size_t)last_w * last_h * 4);
+    memcpy(px, last_px, (size_t)last_w * last_h * 4);
+    under_video(px, last_w, last_h);
+    write_ppm(name, px, last_w, last_h);
+    free(px);
     fprintf(stderr, "zrt: egl: before script line %u: no frame since frame %u, saved as %s\n", step, last_n, name);
 }
 
@@ -255,7 +299,7 @@ void z_snap_poll(void) {
 #define SCREEN_MAGIC 0x5243535au
 static uint32_t *screen;
 
-static void screen_show(const uint8_t *px, int w, int h) {
+static int screen_map(int w, int h) {
     static int tried;
     if (!tried) {
         tried = 1;
@@ -273,15 +317,63 @@ static void screen_show(const uint8_t *px, int w, int h) {
         if (fd >= 0)
             close(fd);
     }
-    if (!screen || screen[1] != (uint32_t)w || screen[2] != (uint32_t)h)
-        return;
-    uint32_t *to = screen + 4;
-    for (int y = 0; y < h; y++) {
-        const uint32_t *row = (const uint32_t *)px + (size_t)(h - 1 - y) * w;
-        for (int x = 0; x < w; x++)
-            *to++ = row[x] | 0xff000000u;
+    return screen && screen[1] == (uint32_t)w && screen[2] == (uint32_t)h;
+}
+
+/* the layer's frame over its picture to the screen file (layer is locked) */
+static void screen_put(void) {
+    if (layer->ui_ok && screen_map(LAYER_W, LAYER_H)) {
+        compose(screen + 4);
+        __atomic_add_fetch(&screen[3], 1, __ATOMIC_RELEASE);
     }
-    __atomic_add_fetch(&screen[3], 1, __ATOMIC_RELEASE);
+}
+
+/* a gemstone frame (RGBA, bottom row first) into the layer and the screen file */
+static void screen_show(const uint8_t *px, int w, int h) {
+    if (w != LAYER_W || h != LAYER_H) {
+        if (screen_map(w, h)) {
+            uint32_t *to = screen + 4;
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    *to++ = ((const uint32_t *)px)[(size_t)(h - 1 - y) * w + x] | 0xff000000u;
+            __atomic_add_fetch(&screen[3], 1, __ATOMIC_RELEASE);
+        }
+        return;
+    }
+    pthread_mutex_lock(&layer->lock);
+    for (int y = 0; y < h; y++)
+        memcpy(layer->ui + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+    layer->ui_ok = 1;
+    screen_put();
+    pthread_mutex_unlock(&layer->lock);
+}
+
+/* dshow.c's side: z_video_begin locks the layer and gives the picture to fill (LAYER_W by
+ * LAYER_H, RGBA top row first); z_video_end shows it (on) or takes the video away. */
+uint32_t *z_video_begin(void) {
+    pthread_mutex_lock(&layer->lock);
+    return layer->video;
+}
+
+void z_video_end(int on) {
+    layer->on = on;
+    screen_put();
+    pthread_mutex_unlock(&layer->lock);
+}
+
+/* px (RGBA, bottom row first, gemstone's) with the picture under it while a video is on */
+static void under_video(uint8_t *px, int w, int h) {
+    if (w != LAYER_W || h != LAYER_H || !layer->on)
+        return;
+    uint32_t *top = malloc(4 * (size_t)w * h);
+    pthread_mutex_lock(&layer->lock);
+    for (int y = 0; y < h; y++)                 /* compose reads the frame from ui */
+        memcpy(layer->ui + (size_t)y * w, px + 4 * (size_t)(h - 1 - y) * w, 4 * (size_t)w);
+    compose(top);
+    pthread_mutex_unlock(&layer->lock);
+    for (int y = 0; y < h; y++)
+        memcpy(px + 4 * (size_t)(h - 1 - y) * w, top + (size_t)y * w, 4 * (size_t)w);
+    free(top);
 }
 
 uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
@@ -327,7 +419,11 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     if (w && step != snapped && !strcmp(who, "gemstone")) {
         snapped = step;
         snprintf(name, sizeof name, "%s-s%u-step%02u.ppm", who, i + 1, step);
-        save(name, w, h);
+        uint8_t *px = malloc((size_t)w * h * 4);
+        read_frame(px, w, h);
+        under_video(px, w, h);
+        write_ppm(name, px, w, h);
+        free(px);
         fprintf(stderr, "zrt: egl: before script line %u: frame %u saved as %s\n", step, n, name);
         snprintf(name, sizeof name, "before script line %u", step);
         z_hits_dump(name, 600);

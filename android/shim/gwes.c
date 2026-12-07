@@ -620,6 +620,18 @@ uint32_t shim_GetSystemMetrics(uint32_t i) {
     return 0;
 }
 
+/* SPI_GETWORKAREA (0x30): the whole screen, there being no task bar (the media service sizes
+ * the video picture from it, zmedia_serv FUN_41a47a38); the rest isn't shimmed. */
+uint32_t shim_SystemParametersInfoW(uint32_t action, uint32_t param, uint32_t pv, uint32_t ini) {
+    if (action == 0x30 && pv) {
+        uint32_t *r = U32(pv);
+        r[0] = 0, r[1] = 0, r[2] = SCREEN_W, r[3] = SCREEN_H;
+        return 1;
+    }
+    fprintf(stderr, "zrt: SystemParametersInfoW(0x%x): not shimmed\n", action);
+    return 0;
+}
+
 /* Stock objects are made-up handles: Z_GDI_LO + 4 * index. */
 uint32_t shim_GetStockObject(uint32_t i) { return i < 32 ? Z_GDI_LO + 4 * i : 0; }
 

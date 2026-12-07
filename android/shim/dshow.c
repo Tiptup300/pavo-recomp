@@ -1,5 +1,10 @@
 /* DirectShow's filter graph (CLSID_FilgraphManager) over Android's OpenSL ES audio player
- * (step 7, music plays).
+ * (step 7, music plays) and its media decoder (video).
+ *
+ * The video player (Media__Playback__DirectShow__BuildGraph) asks the graph for
+ * IVideoWindow too (FUN_41a47160), and finds the filter with IBasicVideo and IBasicVideo2
+ * (FUN_41a49664) before it reads the picture's size and places it (FUN_41a47a38); a video's
+ * sound plays as a song's does, and its pictures go into egl.c's video layer (video()).
  *
  * zmedia_serv's audio player (FUN_41a44ddc) makes the graph, then (FUN_41a44b1c) asks it
  * for IMediaControl (+0x10c8), IMediaSeeking (+0x10cc) and IMediaEventEx (+0x10d0), whose
@@ -29,6 +34,9 @@
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
 #include <fcntl.h>
+#include <media/NdkMediaCodec.h>
+#include <media/NdkMediaExtractor.h>
+#include <time.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +49,8 @@ uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint3
 uint32_t shim_EventModify(uint32_t h, uint32_t fn);
 const char *z_library_song(uint32_t id, uint32_t *ms);
 int32_t z_wave_volume(void);
+uint32_t *z_video_begin(void);               /* egl.c: the video layer */
+void z_video_end(int on);
 
 #define S_FALSE        1u
 #define E_NOTIMPL      0x80004001u
@@ -66,16 +76,18 @@ static const guid IID_IFilterGraph = DSG(0x56a8689f), IID_IGraphBuilder = DSG(0x
                   IID_IMediaControl = DSG(0x56a868b1), IID_IMediaEvent = DSG(0x56a868b6),
                   IID_IMediaEventEx = DSG(0x56a868c0), IID_IBasicAudio = DSG(0x56a868b3),
                   IID_IBaseFilter = DSG(0x56a86895), IID_IMediaFilter = DSG(0x56a86899);
+static const guid IID_IVideoWindow = DSG(0x56a868b4), IID_IBasicVideo = DSG(0x56a868b5);
+static const guid IID_IBasicVideo2 = G(0x329bb360, 0xf6ea, 0x11d1, 0x90, 0x38, 0x00, 0xa0, 0xc9, 0x69, 0x72, 0x98);
 static const guid IID_IMediaSeeking = G(0x36b73880, 0xc2c8, 0x11cf, 0x8b, 0x46, 0x00, 0x80, 0x5f, 0x6c, 0xef, 0x60);
 static const guid TIME_FORMAT_MEDIA_TIME = G(0x7b785574, 0x8c82, 0x11cf, 0xbc, 0x0c, 0x00, 0xaa, 0x00, 0xac, 0x74, 0xf6);
 
 enum { GRAPH = 1, RENDERER, ENUM };
 /* each kind's interfaces, in order (the first also answers IUnknown) */
-static const guid *const ifaces[][4] = {
-    [GRAPH] = {&IID_IGraphBuilder, &IID_IMediaControl, &IID_IMediaSeeking, &IID_IMediaEventEx},
-    [RENDERER] = {&IID_IBaseFilter, &IID_IBasicAudio},
+static const guid *const ifaces[][5] = {
+    [GRAPH] = {&IID_IGraphBuilder, &IID_IMediaControl, &IID_IMediaSeeking, &IID_IMediaEventEx, &IID_IVideoWindow},
+    [RENDERER] = {&IID_IBaseFilter, &IID_IBasicAudio, &IID_IBasicVideo},
 };
-static uint32_t vts[4][4];                   /* each kind's interfaces' vtables */
+static uint32_t vts[4][5];                   /* each kind's interfaces' vtables */
 
 /* the player behind a graph */
 struct player {
@@ -91,6 +103,14 @@ struct player {
     int complete;                            /* an EC_COMPLETE not yet read */
     int32_t volume;                          /* IBasicAudio's, kept for the next song */
     int32_t level;                           /* the level set on the player */
+    uint32_t width, height;                  /* a video's picture, 0 for a song */
+    uint32_t window[4], dest[4];             /* IVideoWindow's and IBasicVideo's rectangles */
+    /* a video's pictures: its decoder thread (video()), stopped by video_stop */
+    AMediaExtractor *vx;
+    AMediaCodec *vc;
+    pthread_t vt;
+    int vrun, vfd;
+    int64_t vseek;                           /* a seek for the pictures (us), -1 none */
 };
 
 static SLObjectItf engine_obj, mix;
@@ -152,7 +172,10 @@ static void unload(struct player *p) {       /* the song's player, if any; p is 
     if (p->fd >= 0)
         close(p->fd);
     p->obj = 0, p->play = 0, p->seek = 0, p->vol = 0, p->fd = -1, p->ms = 0, p->state = 0, p->complete = 0;
+    p->width = p->height = 0;
 }
+
+static void video_stop(struct player *p);
 
 /* ---- IUnknown ---- */
 static uint32_t m_addref(uint32_t self) { return __atomic_add_fetch(&O(base(self))[0], 1, __ATOMIC_RELAXED); }
@@ -163,6 +186,7 @@ static uint32_t m_release(uint32_t self) {
         return n;
     if (O(o)[1] == GRAPH) {
         struct player *p = P(o);
+        video_stop(p);
         pthread_mutex_lock(&p->lock);
         unload(p);
         pthread_mutex_unlock(&p->lock);
@@ -191,8 +215,10 @@ static uint32_t m_qi(uint32_t self, uint32_t iid, uint32_t out) {
         k = 3;
     else if (kind == RENDERER && (!memcmp(g, IID_IPersist, 16) || !memcmp(g, IID_IMediaFilter, 16)))
         k = 0;
+    else if (kind == RENDERER && !memcmp(g, IID_IBasicVideo2, 16))
+        k = 2;
     else
-        for (int i = 0; i < 4 && kind < ENUM; i++)
+        for (int i = 0; i < 5 && kind < ENUM; i++)
             if (ifaces[kind][i] && !memcmp(g, ifaces[kind][i], 16))
                 k = i;
     if (k < 0) {
@@ -265,6 +291,219 @@ static void on_play(SLPlayItf caller, void *ctx, SLuint32 event) {
         shim_PostMessageW(hwnd, msg, 0, inst);
 }
 
+/* a video track's picture size (Android's media extractor), 0 by 0 when there is none */
+static void picture(int fd, off_t size, uint32_t *w, uint32_t *h) {
+    *w = *h = 0;
+    AMediaExtractor *x = AMediaExtractor_new();
+    if (!x)
+        return;
+    if (AMediaExtractor_setDataSourceFd(x, fd, 0, size) == AMEDIA_OK)
+        for (size_t i = 0; i < AMediaExtractor_getTrackCount(x) && !*w; i++) {
+            AMediaFormat *f = AMediaExtractor_getTrackFormat(x, i);
+            const char *mime = 0;
+            int32_t fw = 0, fh = 0;
+            if (AMediaFormat_getString(f, AMEDIAFORMAT_KEY_MIME, &mime) && !strncmp(mime, "video/", 6) &&
+                AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_WIDTH, &fw) && AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_HEIGHT, &fh))
+                *w = (uint32_t)fw, *h = (uint32_t)fh;
+            AMediaFormat_delete(f);
+        }
+    AMediaExtractor_delete(x);
+}
+
+/* ---- a video's pictures ----
+ * Android's decoder (AMediaCodec, into memory) gives each picture with its time; the thread
+ * shows it when the sound's position reaches that time (the sound is the clock), or at
+ * once for the first picture after a load or a seek, so a paused video shows where it is.
+ * A picture goes into the video layer (egl.c) scaled into IBasicVideo's destination, which
+ * the media service gives in the sideways screen's pixels (480 by 272, FUN_41a47a38: the
+ * work area's width and height swapped), and turned onto the upright screen. Which way it
+ * turns is a guess until the firmware's own controls show over a picture: Android's
+ * landscape (the phone turned to the left), so the picture's top is the screen's left. */
+#define SCREEN_W 272
+#define SCREEN_H 480
+
+struct yuv { int format, w, h, stride, rows; };   /* the decoder's output: 19 planar, 21 NV12 */
+
+static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
+    pthread_mutex_lock(&p->lock);
+    int dx = (int)p->dest[0], dy = (int)p->dest[1], dw = (int)p->dest[2], dh = (int)p->dest[3];
+    pthread_mutex_unlock(&p->lock);
+    if (dw <= 0 || dh <= 0)
+        dx = 0, dy = 0, dw = SCREEN_H, dh = SCREEN_W;
+    const uint8_t *y0 = b, *u0 = b + (size_t)f->stride * f->rows;
+    const uint8_t *v0 = u0 + (size_t)(f->stride / 2) * (f->rows / 2);
+    uint32_t *out = z_video_begin();
+    for (int py = 0; py < SCREEN_H; py++)
+        for (int px = 0; px < SCREEN_W; px++) {
+            int lx = SCREEN_H - 1 - py, ly = px;      /* the sideways screen's pixel */
+            uint32_t c = 0xff000000u;
+            if (lx >= dx && lx < dx + dw && ly >= dy && ly < dy + dh) {
+                int sx = (lx - dx) * f->w / dw, sy = (ly - dy) * f->h / dh;
+                int Y = y0[(size_t)sy * f->stride + sx], U, V;
+                if (f->format == 21) {
+                    const uint8_t *uv = u0 + (size_t)(sy / 2) * f->stride + (sx & ~1);
+                    U = uv[0], V = uv[1];
+                } else {
+                    size_t at = (size_t)(sy / 2) * (f->stride / 2) + sx / 2;
+                    U = u0[at], V = v0[at];
+                }
+                int C = 298 * (Y - 16), D = U - 128, E = V - 128;   /* BT.601, video range */
+                int r = (C + 409 * E + 128) >> 8, g = (C - 100 * D - 208 * E + 128) >> 8, bl = (C + 516 * D + 128) >> 8;
+                r = r < 0 ? 0 : r > 255 ? 255 : r, g = g < 0 ? 0 : g > 255 ? 255 : g;
+                bl = bl < 0 ? 0 : bl > 255 ? 255 : bl;
+                c |= (uint32_t)r | (uint32_t)g << 8 | (uint32_t)bl << 16;
+            }
+            out[(size_t)py * SCREEN_W + px] = c;
+        }
+    z_video_end(1);
+}
+
+static void nap(long ms) {
+    struct timespec t = {0, ms * 1000000L};
+    nanosleep(&t, 0);
+}
+
+static void *video(void *arg) {
+    struct player *p = arg;
+    AMediaExtractor *x = p->vx;
+    AMediaCodec *c = p->vc;
+    struct yuv f = {19, (int)p->width, (int)p->height, (int)p->width, (int)p->height};
+    int64_t from = 0;                        /* the time to show from (a seek's) */
+    int first = 1, in_done = 0, shown = 0;
+    for (;;) {
+        pthread_mutex_lock(&p->lock);
+        int run = p->vrun;
+        int64_t seek = p->vseek;
+        p->vseek = -1;
+        pthread_mutex_unlock(&p->lock);
+        if (!run)
+            break;
+        if (seek >= 0) {
+            AMediaExtractor_seekTo(x, seek, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
+            AMediaCodec_flush(c);
+            from = seek, first = 1, in_done = 0;
+        }
+        if (!in_done) {
+            ssize_t i = AMediaCodec_dequeueInputBuffer(c, 2000);
+            if (i >= 0) {
+                size_t cap;
+                uint8_t *buf = AMediaCodec_getInputBuffer(c, (size_t)i, &cap);
+                ssize_t n = buf ? AMediaExtractor_readSampleData(x, buf, cap) : -1;
+                if (n < 0) {
+                    AMediaCodec_queueInputBuffer(c, (size_t)i, 0, 0, 0, AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM);
+                    in_done = 1;
+                } else {
+                    AMediaCodec_queueInputBuffer(c, (size_t)i, 0, (size_t)n, (uint64_t)AMediaExtractor_getSampleTime(x), 0);
+                    AMediaExtractor_advance(x);
+                }
+            }
+        }
+        AMediaCodecBufferInfo info;
+        ssize_t o = AMediaCodec_dequeueOutputBuffer(c, &info, 5000);
+        if (o == AMEDIACODEC_INFO_OUTPUT_FORMAT_CHANGED) {
+            AMediaFormat *m = AMediaCodec_getOutputFormat(c);
+            int32_t v;
+            if (AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_COLOR_FORMAT, &v))
+                f.format = v;
+            if (AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_WIDTH, &v))
+                f.w = v;
+            if (AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_HEIGHT, &v))
+                f.h = v;
+            f.stride = AMediaFormat_getInt32(m, "stride", &v) && v >= f.w ? v : f.w;
+            f.rows = AMediaFormat_getInt32(m, "slice-height", &v) && v >= f.h ? v : f.h;
+            fprintf(stderr, "zrt: dshow: pictures %dx%d, color format %d, stride %d, %d rows\n", f.w, f.h, f.format,
+                    f.stride, f.rows);
+            AMediaFormat_delete(m);
+            continue;
+        }
+        if (o < 0)
+            continue;
+        if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM || info.presentationTimeUs < from || !info.size) {
+            AMediaCodec_releaseOutputBuffer(c, (size_t)o, 0);
+            continue;
+        }
+        /* wait for the sound to reach the picture's time, unless it's the first */
+        int stale = 0;
+        while (!first) {
+            pthread_mutex_lock(&p->lock);
+            SLmillisecond at = 0;
+            int running = p->state == 2 && p->play, done = p->complete;
+            if (p->play)
+                (*p->play)->GetPosition(p->play, &at);
+            stale = !p->vrun || p->vseek >= 0;
+            pthread_mutex_unlock(&p->lock);
+            if (stale || done || (running && (int64_t)at * 1000 >= info.presentationTimeUs))
+                break;
+            nap(running ? 4 : 20);
+        }
+        if (!stale) {
+            size_t size;
+            uint8_t *b = AMediaCodec_getOutputBuffer(c, (size_t)o, &size);
+            if (b && (size_t)f.stride * f.rows * 3 / 2 <= size + info.offset)
+                show(p, b + info.offset, &f);
+            if (!shown++)
+                fprintf(stderr, "zrt: dshow: the first picture, at %lld ms\n", (long long)(info.presentationTimeUs / 1000));
+            first = 0;
+        }
+        AMediaCodec_releaseOutputBuffer(c, (size_t)o, 0);
+    }
+    return 0;
+}
+
+/* the video's decoder and its thread, for a file with a picture (p isn't locked) */
+static void video_start(struct player *p, const char *path) {
+    int fd = open(path, O_RDONLY);
+    AMediaExtractor *x = fd >= 0 ? AMediaExtractor_new() : 0;
+    AMediaCodec *c = 0;
+    if (x && AMediaExtractor_setDataSourceFd(x, fd, 0, lseek(fd, 0, SEEK_END)) == AMEDIA_OK)
+        for (size_t i = 0; i < AMediaExtractor_getTrackCount(x) && !c; i++) {
+            AMediaFormat *f = AMediaExtractor_getTrackFormat(x, i);
+            const char *mime = 0;
+            if (AMediaFormat_getString(f, AMEDIAFORMAT_KEY_MIME, &mime) && !strncmp(mime, "video/", 6)) {
+                c = AMediaCodec_createDecoderByType(mime);
+                if (c && (AMediaCodec_configure(c, f, 0, 0, 0) != AMEDIA_OK || AMediaCodec_start(c) != AMEDIA_OK)) {
+                    fprintf(stderr, "zrt: dshow: no decoder starts for %s\n", mime);
+                    AMediaCodec_delete(c), c = 0;
+                }
+                if (c)
+                    AMediaExtractor_selectTrack(x, i);
+            }
+            AMediaFormat_delete(f);
+        }
+    if (!c) {
+        if (x)
+            AMediaExtractor_delete(x);
+        if (fd >= 0)
+            close(fd);
+        return;
+    }
+    pthread_mutex_lock(&p->lock);
+    p->vx = x, p->vc = c, p->vfd = fd, p->vrun = 1, p->vseek = -1;
+    pthread_mutex_unlock(&p->lock);
+    if (pthread_create(&p->vt, 0, video, p)) {
+        p->vrun = 0;
+        AMediaCodec_delete(c), AMediaExtractor_delete(x), close(fd);
+        p->vc = 0, p->vx = 0;
+    }
+}
+
+static void video_stop(struct player *p) {   /* p isn't locked */
+    pthread_mutex_lock(&p->lock);
+    int had = p->vc != 0;
+    p->vrun = 0;
+    pthread_mutex_unlock(&p->lock);
+    if (!had)
+        return;
+    pthread_join(p->vt, 0);
+    AMediaCodec_stop(p->vc);
+    AMediaCodec_delete(p->vc);
+    AMediaExtractor_delete(p->vx);
+    close(p->vfd);
+    p->vc = 0, p->vx = 0;
+    z_video_begin();
+    z_video_end(0);
+}
+
 static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     if (!file)
         return E_POINTER;
@@ -275,12 +514,15 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     if (!file_for(file, path, sizeof path, &ms))
         return VFW_E_NOT_FOUND;
     struct player *p = P(graph_of(self));
+    video_stop(p);
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "zrt: dshow: %s doesn't open\n", path);
         return VFW_E_NOT_FOUND;
     }
     off_t size = lseek(fd, 0, SEEK_END);
+    uint32_t w, h;
+    picture(fd, size, &w, &h);
     SLDataLocator_AndroidFD loc = {SL_DATALOCATOR_ANDROIDFD, fd, 0, size};
     SLDataFormat_MIME fmt = {SL_DATAFORMAT_MIME, 0, SL_CONTAINERTYPE_UNSPECIFIED};
     SLDataSource src = {&loc, &fmt};
@@ -290,7 +532,7 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     const SLboolean req[] = {SL_BOOLEAN_TRUE, SL_BOOLEAN_TRUE, SL_BOOLEAN_TRUE};
     pthread_mutex_lock(&p->lock);
     unload(p);
-    p->fd = fd;
+    p->fd = fd, p->width = w, p->height = h;
     SLresult r = (*engine)->CreateAudioPlayer(engine, &p->obj, &src, &sink, 3, ids, req);
     if (r == SL_RESULT_SUCCESS)
         r = (*p->obj)->Realize(p->obj, SL_BOOLEAN_FALSE);
@@ -315,7 +557,12 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     pthread_mutex_unlock(&p->lock);
     if (r != SL_RESULT_SUCCESS)
         return VFW_E_CANNOT_RENDER;
-    fprintf(stderr, "zrt: dshow: %s (%u ms)\n", path, p->ms);
+    if (p->width)
+        video_start(p, path);
+    if (p->width)
+        fprintf(stderr, "zrt: dshow: %s (%u ms, a %ux%u picture)\n", path, p->ms, p->width, p->height);
+    else
+        fprintf(stderr, "zrt: dshow: %s (%u ms)\n", path, p->ms);
     return 0;
 }
 
@@ -325,7 +572,7 @@ static uint32_t set_state(uint32_t self, uint32_t s) {
     pthread_mutex_lock(&p->lock);
     if (p->play) {
         if (s == 2 && p->complete)          /* run after the end: from the start, as a graph seeks */
-            (*p->seek)->SetPosition(p->seek, 0, SL_SEEKMODE_ACCURATE), p->complete = 0;
+            (*p->seek)->SetPosition(p->seek, 0, SL_SEEKMODE_ACCURATE), p->complete = 0, p->vseek = 0;
         (*p->play)->SetPlayState(p->play, s == 2 ? SL_PLAYSTATE_PLAYING : SL_PLAYSTATE_PAUSED);
     }
     p->state = s;
@@ -433,6 +680,8 @@ static uint32_t s_setpositions(uint32_t self, uint32_t cur, uint32_t flags, uint
         t = 0;
     if (p->seek)
         (*p->seek)->SetPosition(p->seek, (SLmillisecond)(t / 10000), SL_SEEKMODE_ACCURATE);
+    if (p->vc)
+        p->vseek = t / 10;
     fprintf(stderr, "zrt: dshow: seek to %lld ms (flags 0x%x)%s\n", (long long)(t / 10000), flags, p->seek ? "" : ", no song");
     p->complete = 0;
     pthread_mutex_unlock(&p->lock);
@@ -565,13 +814,79 @@ static uint32_t a_getbalance(uint32_t self, uint32_t out) {
     return 0;
 }
 
+/* ---- IVideoWindow (the graph's) and IBasicVideo(2) (the renderer's): the picture's place
+ * on the screen, kept; the size the file's ---- */
+static uint32_t m_zero(uint32_t self, uint32_t out) {   /* a getter of a long: 0 */
+    if (!out)
+        return E_POINTER;
+    *U32(out) = 0;
+    return 0;
+}
+
+static uint32_t rect_set(uint32_t self, uint32_t *r, const char *what, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    struct player *p = P(graph_of(self));
+    pthread_mutex_lock(&p->lock);
+    r[0] = x, r[1] = y, r[2] = w, r[3] = h;
+    pthread_mutex_unlock(&p->lock);
+    fprintf(stderr, "zrt: dshow: %s %d,%d %dx%d\n", what, (int)x, (int)y, (int)w, (int)h);
+    return 0;
+}
+
+static uint32_t rect_get(const uint32_t *r, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    if (!x || !y || !w || !h)
+        return E_POINTER;
+    *U32(x) = r[0], *U32(y) = r[1], *U32(w) = r[2], *U32(h) = r[3];
+    return 0;
+}
+
+static uint32_t w_setpos(uint32_t self, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return rect_set(self, P(graph_of(self))->window, "video window at", x, y, w, h);
+}
+static uint32_t w_getpos(uint32_t self, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return rect_get(P(graph_of(self))->window, x, y, w, h);
+}
+static uint32_t v_setdest(uint32_t self, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return rect_set(self, P(graph_of(self))->dest, "video picture at", x, y, w, h);
+}
+static uint32_t v_getdest(uint32_t self, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    return rect_get(P(graph_of(self))->dest, x, y, w, h);
+}
+
+static uint32_t v_width(uint32_t self, uint32_t out) {
+    if (!out)
+        return E_POINTER;
+    *U32(out) = P(graph_of(self))->width;
+    return 0;
+}
+static uint32_t v_height(uint32_t self, uint32_t out) {
+    if (!out)
+        return E_POINTER;
+    *U32(out) = P(graph_of(self))->height;
+    return 0;
+}
+
+/* GetVideoSize and GetPreferredAspectRatio (the picture's own: square pixels) */
+static uint32_t v_size(uint32_t self, uint32_t w, uint32_t h) {
+    if (!w || !h)
+        return E_POINTER;
+    struct player *p = P(graph_of(self));
+    *U32(w) = p->width, *U32(h) = p->height;
+    return p->width ? 0 : E_FAIL;
+}
+
+static uint32_t v_getsource(uint32_t self, uint32_t x, uint32_t y, uint32_t w, uint32_t h) {
+    struct player *p = P(graph_of(self));
+    uint32_t r[4] = {0, 0, p->width, p->height};
+    return rect_get(r, x, y, w, h);
+}
+
 /* ---- IEnumFilters: the renderer, then the end ([3] after the interface: the next one) ---- */
 static uint32_t n_next(uint32_t self, uint32_t n, uint32_t out, uint32_t got) {
     uint32_t e = base(self), g = O(e)[2], done = 0;
     if (!out)
         return E_POINTER;
     if (n && O(e)[3] == 0) {
-        uint32_t f = make(RENDERER, 2, g);
+        uint32_t f = make(RENDERER, 3, g);
         if (!f)
             return E_OUTOFMEMORY;
         m_addref(iface(g, 0));
@@ -599,7 +914,8 @@ static uint32_t n_reset(uint32_t self) {
 enum {
     QI, ADDREF, RELEASE, NOTIMPL, OK, G_ENUM, G_FIND, G_RENDER, C_RUN, C_PAUSE, C_STOP, C_STATE, C_RENDER, S_CAPS,
     S_CHECK, S_ISFMT, S_GETFMT, S_SETFMT, S_DUR, S_CUR, S_SETPOS, S_POS, S_AVAIL, S_GETRATE, S_ZERO64, E_HANDLE, E_GET,
-    E_WAIT, E_NOTIFY, E_GETFLAGS, F_STATE, A_PUTVOL, A_GETVOL, A_GETBAL, N_NEXT, N_SKIP, N_RESET, NMETHODS
+    E_WAIT, E_NOTIFY, E_GETFLAGS, F_STATE, A_PUTVOL, A_GETVOL, A_GETBAL, N_NEXT, N_SKIP, N_RESET, ZERO, W_SETPOS,
+    W_GETPOS, V_SETDEST, V_GETDEST, V_WIDTH, V_HEIGHT, V_SIZE, V_GETSRC, NMETHODS
 };
 #define AT(i) (Z_DSHOW_LO + 16u * (i))
 #define E(i, f) {AT(i), (z_fn *)f}
@@ -613,7 +929,9 @@ static const struct z_ent tab[] = {
     E(S_AVAIL, s_available), E(S_GETRATE, s_getrate), E(S_ZERO64, s_zero64), E(E_HANDLE, e_handle),
     E(E_GET, e_get), E(E_WAIT, e_wait), E(E_NOTIFY, e_notify), E(E_GETFLAGS, e_getflags), E(F_STATE, f_getstate),
     E(A_PUTVOL, a_putvolume), E(A_GETVOL, a_getvolume), E(A_GETBAL, a_getbalance), E(N_NEXT, n_next),
-    E(N_SKIP, n_skip), E(N_RESET, n_reset),
+    E(N_SKIP, n_skip), E(N_RESET, n_reset), E(ZERO, m_zero), E(W_SETPOS, w_setpos), E(W_GETPOS, w_getpos),
+    E(V_SETDEST, v_setdest), E(V_GETDEST, v_getdest), E(V_WIDTH, v_width), E(V_HEIGHT, v_height), E(V_SIZE, v_size),
+    E(V_GETSRC, v_getsource),
 };
 const struct z_mod z_mod_dshow = {"dshow", Z_DSHOW_LO, AT(NMETHODS), 0, tab, sizeof tab / sizeof tab[0], 0};
 
@@ -658,10 +976,38 @@ static void init(void) {
     /* IBasicAudio (after IDispatch's 3-6): put_Volume 7, get_Volume 8, put_Balance 9,
      * get_Balance 10 */
     static const int ba[][2] = {{7, A_PUTVOL}, {8, A_GETVOL}, {9, OK}, {10, A_GETBAL}};
+    /* IVideoWindow (after IDispatch's 3-6): the setters 7-31 odd, the getters even (0 here)
+     * up to get_MessageDrain 32; get_BorderColor 33, put_BorderColor 34,
+     * get_FullScreenMode 35, put_FullScreenMode 36, SetWindowForeground 37,
+     * NotifyOwnerMessage 38, SetWindowPosition 39, GetWindowPosition 40, GetMinIdealImageSize
+     * 41, GetMaxIdealImageSize 42, GetRestorePosition 43, HideCursor 44, IsCursorHidden 45 */
+    int vw[40][2], nvw = 0;
+    for (int i = 7; i <= 31; i++)
+        vw[nvw][0] = i, vw[nvw++][1] = i & 1 ? OK : ZERO;
+    static const int vw_rest[][2] = {{32, ZERO}, {33, ZERO}, {34, OK}, {35, ZERO}, {36, OK}, {37, OK}, {38, OK},
+                                     {39, W_SETPOS}, {40, W_GETPOS}, {43, W_GETPOS}, {44, OK}, {45, ZERO}};
+    for (unsigned i = 0; i < sizeof vw_rest / sizeof *vw_rest; i++)
+        vw[nvw][0] = vw_rest[i][0], vw[nvw++][1] = vw_rest[i][1];
+    /* IBasicVideo (after IDispatch's 3-6): get_AvgTimePerFrame 7 (a double), get_BitRate 8,
+     * get_BitErrorRate 9, get_VideoWidth 10, get_VideoHeight 11, then the source's and the
+     * destination's left, width, top and height, put and get, 12-27; SetSourcePosition 28,
+     * GetSourcePosition 29, SetDefaultSourcePosition 30, SetDestinationPosition 31,
+     * GetDestinationPosition 32, SetDefaultDestinationPosition 33, GetVideoSize 34,
+     * GetVideoPaletteEntries 35, GetCurrentImage 36, IsUsingDefaultSource 37,
+     * IsUsingDefaultDestination 38; IBasicVideo2's GetPreferredAspectRatio 39 */
+    int bv[40][2], nbv = 0;
+    for (int i = 12; i <= 27; i++)
+        bv[nbv][0] = i, bv[nbv++][1] = i & 1 ? ZERO : OK;
+    static const int bv_rest[][2] = {{7, S_ZERO64}, {8, ZERO}, {9, ZERO}, {10, V_WIDTH}, {11, V_HEIGHT}, {28, OK},
+                                     {29, V_GETSRC}, {30, OK}, {31, V_SETDEST}, {32, V_GETDEST}, {33, OK},
+                                     {34, V_SIZE}, {37, OK}, {38, OK}, {39, V_SIZE}};
+    for (unsigned i = 0; i < sizeof bv_rest / sizeof *bv_rest; i++)
+        bv[nbv][0] = bv_rest[i][0], bv[nbv++][1] = bv_rest[i][1];
     /* IEnumFilters: Next 3, Skip 4, Reset 5 */
     static const int ef[][2] = {{3, N_NEXT}, {4, N_SKIP}, {5, N_RESET}};
     vts[GRAPH][0] = VT(18, gb), vts[GRAPH][1] = VT(16, mc), vts[GRAPH][2] = VT(20, ms), vts[GRAPH][3] = VT(16, me);
-    vts[RENDERER][0] = VT(15, bf), vts[RENDERER][1] = VT(11, ba);
+    vts[GRAPH][4] = vtable(46, (const int (*)[2])vw, nvw);
+    vts[RENDERER][0] = VT(15, bf), vts[RENDERER][1] = VT(11, ba), vts[RENDERER][2] = vtable(40, (const int (*)[2])bv, nbv);
     vts[ENUM][0] = VT(7, ef);
 }
 
@@ -676,13 +1022,13 @@ int z_dshow_create(uint32_t clsid, uint32_t iid, uint32_t ppv, uint32_t *hr) {
         return *hr = E_POINTER, 1;
     *U32(ppv) = 0;
     struct player *p = calloc(1, sizeof *p);
-    uint32_t g = p ? make(GRAPH, 4, 0) : 0;
+    uint32_t g = p ? make(GRAPH, 5, 0) : 0;
     if (!g) {
         free(p);
         return *hr = E_OUTOFMEMORY, 1;
     }
     pthread_mutex_init(&p->lock, 0);
-    p->fd = -1;
+    p->fd = -1, p->vseek = -1;
     memcpy(&O(g)[2], &p, sizeof p);
     *hr = m_qi(iface(g, 0), iid, ppv);
     m_release(iface(g, 0));
