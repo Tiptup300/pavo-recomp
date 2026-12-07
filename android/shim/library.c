@@ -5,7 +5,10 @@
  *
  * The host's list is $ZFS/library.tsv (the toy MediaStore scan writes it on the phone;
  * tools/zrun.py --library pushes one for a run): one song per line, UTF-8, tab-separated:
- *   title, artist, album, album artist, genre, track number, duration (ms), file path.
+ *   title, artist, album, album artist, genre, track number, duration (ms), file path,
+ * and an optional ninth field, "video" for a video (type 2 rather than 1, zmedia_serv
+ * FUN_41a33aa8: a file's content type "audio" is 1, "video" 2, "image" 3; the video queue
+ * is type 2, FUN_41a3388c), which gets its name and duration only.
  * When it is there, zunedb.dat is removed before the services start (z_library_prepare),
  * so the media service creates an empty database (zmedia_serv FUN_41a2105c) and the
  * library is rebuilt from the list at each start (the toy: no change detection).
@@ -39,6 +42,8 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 
 #define ZME_DB 0x200u
 #define T_SONG 1u
+#define T_VIDEO 2u
+#define T_SERIES 10u
 #define T_ALBUM 6u
 #define T_ARTIST 8u
 #define T_GENRE 9u
@@ -48,6 +53,7 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define L_ARTIST 0x100001u
 #define L_ALBUM 0x100002u
 #define L_GENRE 0x100003u
+#define L_SERIES 0x100006u
 
 static char list[256];
 
@@ -172,28 +178,35 @@ void z_library_fill(void) {
         return;
     }
     char line[2048];
-    int songs = 0;
+    int songs = 0, videos = 0;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
-        char *field[8] = {0};
+        char *field[9] = {0};
         int n = 0;
-        for (char *p = line; p && n < 8; n++) {
+        for (char *p = line; p && n < 9; n++) {
             field[n] = p;
             if ((p = strchr(p, '\t')))
                 *p++ = 0;
         }
         if (n < 7 || line[0] == '#')
             continue;
+        int video = field[8] && !strcmp(field[8], "video");
         const char *artist = *field[1] ? field[1] : "", *album_artist = *field[3] ? field[3] : artist;
-        uint32_t a = *artist ? named(T_ARTIST, artist, 0) : 0;
-        uint32_t aa = *album_artist ? named(T_ARTIST, album_artist, 0) : 0;
-        uint32_t al = *field[2] ? named(T_ALBUM, field[2], aa) : 0;
-        uint32_t g = *field[4] ? named(T_GENRE, field[4], 0) : 0;
-        uint32_t s = create(T_SONG, field[0]);
+        uint32_t a = *artist && !video ? named(T_ARTIST, artist, 0) : 0;
+        uint32_t aa = *album_artist && !video ? named(T_ARTIST, album_artist, 0) : 0;
+        uint32_t al = *field[2] && !video ? named(T_ALBUM, field[2], aa) : 0;
+        uint32_t g = *field[4] && !video ? named(T_GENRE, field[4], 0) : 0;
+        uint32_t s = create(video ? T_VIDEO : T_SONG, field[0]);
         if (!s)
             continue;
-        ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
+        if (!video)
+            ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
         ask(0x0b, 0x18, 0, s, P_DURATION, (uint32_t)atoi(field[6]), 0);
+        if (video) {
+            uint32_t series = named(T_SERIES, *field[2] ? field[2] : field[0], 0);
+            if (series)
+                ask(0x1d, 0x18, 0, s, L_SERIES, series, 0);
+        }
         if (a)
             ask(0x1d, 0x18, 0, s, L_ARTIST, a, 0);
         if (al)
@@ -203,9 +216,10 @@ void z_library_fill(void) {
         if (nsongs == songcap)
             songs_by_id = realloc(songs_by_id, (songcap = songcap ? 2 * songcap : 64) * sizeof *songs_by_id);
         songs_by_id[nsongs++] = (struct song){s, (uint32_t)atoi(field[6]), strdup(field[7] ? field[7] : "")};
-        songs++;
+        songs += !video;
+        videos += video;
     }
     fclose(f);
-    fprintf(stderr, "zrt: library: %d songs, %d artists/albums/genres, %d failed commands\n", songs, nnames,
-            failures);
+    fprintf(stderr, "zrt: library: %d songs, %d videos, %d artists/albums/genres, %d failed commands\n", songs,
+            videos, nnames, failures);
 }

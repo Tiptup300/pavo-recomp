@@ -227,6 +227,13 @@ static void trace(const struct service *s, uint32_t code, uint32_t buf, uint32_t
     uint32_t hr = buf && n >= 8 ? U32(buf)[1] : 0;
     fprintf(stderr, "zrt: ioctl %s 0x%x request %u (%u bytes): %s, hr 0x%08x (%s)\n", s->prefix, code, req, n,
             ok ? "ok" : "failed", hr, z_proc_name(z_proc));
+    const char *words = getenv("ZIOWORDS");  /* a prefix (ZME): its requests' words too, after the call */
+    if (words && !strcmp(words, s->prefix) && buf) {
+        fprintf(stderr, "zrt:   words");
+        for (uint32_t i = 2; i < n / 4 && i < 12; i++)
+            fprintf(stderr, " %08x", U32(buf)[i]);
+        fprintf(stderr, "\n");
+    }
     if ((!ok || (int32_t)hr < 0) && z_on_stop)
         z_on_stop();                         /* who asked: zrun.c prints the frames */
 }
