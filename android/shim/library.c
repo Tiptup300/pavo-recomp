@@ -8,7 +8,10 @@
  *   title, artist, album, album artist, genre, track number, duration (ms), file path,
  * and an optional ninth field, "video" for a video (type 2 rather than 1, zmedia_serv
  * FUN_41a33aa8: a file's content type "audio" is 1, "video" 2, "image" 3; the video queue
- * is type 2, FUN_41a3388c), which gets its name and duration only; and an optional tenth,
+ * is type 2, FUN_41a3388c), which gets its name and duration only, or "picture" for a
+ * picture (below, "Pictures"), which gets its name, its folder (the album field) and its
+ * file; and an optional tenth, for a picture its thumbnails' path without ending
+ * (PATH.thumb.jpg and PATH.tiny.jpg), otherwise
  * the album's art: a host path without its ending, for PATH.jpg (the art), PATH.thumb.jpg
  * and PATH.tiny.jpg (its thumbnails), which the scan writes (below, "Album art").
  * When it is there, zunedb.dat is removed before the services start (z_library_prepare),
@@ -45,7 +48,20 @@
  * else to Imaging (its 0x80300013, then FUN_0006c478), whatever the file's name says, and
  * the thumbnail's read buffer (40000 bytes) grows when a file is bigger (FUN_00026174 on
  * 0x8007007a). The picture is drawn at the tile's size, so a bigger one is sharper.
- * Content is emptied with the database at each start. */
+ * Content is emptied with the database at each start.
+ *
+ * Pictures: a picture is type 3 (MtpSvc FUN_416fb128: MTP format 0x3801, EXIF/JPEG) in a
+ * picture folder, type 12: the shell's pictures by folder are list kinds 0x3f and 0x40 of
+ * 0x0cffffff (seen asked), the type 12 objects whose link 0x100005 is that (FUN_41a2c140)
+ * and the pictures indexed under it (index 0xf, FUN_41a2bf1c); a new type 12 object gets
+ * 0x100005 = 0x0cffffff, the top (FUN_41a22e14). So each folder is a type 12 object at the
+ * top and each picture links to its folder with 0x100005. (Type 7, 0xba05, is MTP's
+ * abstract image album: a reference list, ZME requests 0x18, 0x19 and 0x1a, FUN_41a2096c,
+ * that this screen doesn't read.) A picture's own file is its 0x2000a path (kind 1,
+ * Content\%04x\%02x\%02x.jpg for type 3, FUN_41a27474), a symbolic link to the phone's
+ * file here rather than a copy, and so are its thumbnails (0x2001a and 0x2001b, from the
+ * scan): the shell's picture grid reads them (ZME request 0x16) and, without them, shows
+ * nothing (seen: 0x80070003 and an empty folder). */
 #include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -62,6 +78,8 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define ZME_DB 0x200u
 #define T_SONG 1u
 #define T_VIDEO 2u
+#define T_PICTURE 3u
+#define T_PICTURE_FOLDER 12u
 #define T_SERIES 10u
 #define T_ALBUM 6u
 #define T_ARTIST 8u
@@ -70,6 +88,7 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define P_TRACK 0x10001u
 #define P_DURATION 0x10003u
 #define P_HAS_ART 0x10008u
+#define P_FILE 0x2000au
 #define P_ART_FILE 0x2000bu
 #define P_THUMB_FILE 0x2001au
 #define P_TINY_FILE 0x2001bu
@@ -77,6 +96,7 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define L_ALBUM 0x100002u
 #define L_GENRE 0x100003u
 #define L_SERIES 0x100006u
+#define L_FOLDER 0x100005u
 
 static char list[256];
 
@@ -162,19 +182,46 @@ static int file_of(uint32_t id, uint32_t prop, char *out, size_t size) {
     return 1;
 }
 
-/* Copies a file, making the folders on the way. */
-static int copy(const char *from, const char *to) {
-    FILE *f = fopen(from, "rb");
-    if (!f)
-        return 0;
+/* Makes the folders on the way to a file. */
+static void folders_to(const char *path) {
     char dir[512];
-    snprintf(dir, sizeof dir, "%s", to);
+    snprintf(dir, sizeof dir, "%s", path);
     for (char *p = dir + 1; *p; p++)
         if (*p == '/') {
             *p = 0;
             mkdir(dir, 0755);
             *p = '/';
         }
+}
+
+/* An object's thumbnails from the scan (BASE.thumb.jpg and BASE.tiny.jpg) at its 0x2001a and
+ * 0x2001b paths, copied or (link) a symbolic link to the scan's file. */
+static int copy(const char *from, const char *to);
+
+static void thumbs(uint32_t id, const char *base, int link) {
+    static const struct { uint32_t prop; const char *end; } t[] = {{P_THUMB_FILE, "thumb.jpg"},
+                                                                 {P_TINY_FILE, "tiny.jpg"}};
+    for (int i = 0; i < 2; i++) {
+        char from[512], to[512];
+        snprintf(from, sizeof from, "%s.%s", base, t[i].end);
+        if (access(from, R_OK) || !file_of(id, t[i].prop, to, sizeof to))
+            continue;
+        if (!link)
+            copy(from, to);
+        else {
+            folders_to(to);
+            unlink(to);
+            symlink(from, to);
+        }
+    }
+}
+
+/* Copies a file, making the folders on the way. */
+static int copy(const char *from, const char *to) {
+    FILE *f = fopen(from, "rb");
+    if (!f)
+        return 0;
+    folders_to(to);
     FILE *t = fopen(to, "wb");
     char b[16384];
     size_t n;
@@ -192,14 +239,7 @@ static void art(uint32_t album, const char *base) {
     snprintf(from, sizeof from, "%s.jpg", base);
     if (access(from, R_OK) || !file_of(album, P_ART_FILE, to, sizeof to) || !copy(from, to))
         return;
-    static const struct { uint32_t prop; const char *end; } thumbs[] = {{P_THUMB_FILE, "thumb.jpg"},
-                                                                      {P_TINY_FILE, "tiny.jpg"}};
-    for (int i = 0; i < 2; i++) {
-        char t[512];
-        snprintf(from, sizeof from, "%s.%s", base, thumbs[i].end);
-        if (file_of(album, thumbs[i].prop, t, sizeof t))
-            copy(from, t);
-    }
+    thumbs(album, base, 0);
     ask(0x0b, 0x18, 0, album, P_HAS_ART, 1, 0);
     if (!arts++)
         fprintf(stderr, "zrt: library: album 0x%08x's art at %s\n", album, to);
@@ -258,6 +298,40 @@ const char *z_library_song(uint32_t id, uint32_t *ms) {
     return 0;
 }
 
+/* A picture (above, "Pictures"): in its folder, made the first time, and its file linked
+ * to the phone's. */
+static int pictures;
+
+static void picture(const char *title, const char *folder, const char *path, const char *thumbs_base) {
+    static struct { char *name; uint32_t id; } *folders;
+    static int nfolders;
+    uint32_t in = 0;
+    for (int i = 0; i < nfolders && !in; i++)
+        if (!strcmp(folders[i].name, folder))
+            in = folders[i].id;
+    if (!in) {
+        if (!(in = create(T_PICTURE_FOLDER, folder)))
+            return;
+        folders = realloc(folders, (nfolders + 1) * sizeof *folders);
+        folders[nfolders++] = (typeof(*folders)){strdup(folder), in};
+    }
+    uint32_t id = create(T_PICTURE, title);
+    char to[512];
+    if (!id)
+        return;
+    ask(0x1d, 0x18, 0, id, L_FOLDER, in, 0);
+    if (!file_of(id, P_FILE, to, sizeof to))
+        return;
+    folders_to(to);
+    unlink(to);
+    if (symlink(path, to))
+        return;
+    if (thumbs_base && *thumbs_base)
+        thumbs(id, thumbs_base, 1);
+    if (!pictures++)
+        fprintf(stderr, "zrt: library: picture 0x%08x in folder 0x%08x at %s\n", id, in, to);
+}
+
 void z_library_fill(void) {
     FILE *f = fopen(list_path(), "r");
     if (!f)
@@ -284,6 +358,10 @@ void z_library_fill(void) {
         }
         if (n < 7 || line[0] == '#')
             continue;
+        if (field[8] && !strcmp(field[8], "picture")) {
+            picture(field[0], *field[2] ? field[2] : "Pictures", field[7] ? field[7] : "", field[9]);
+            continue;
+        }
         int video = field[8] && !strcmp(field[8], "video");
         const char *artist = *field[1] ? field[1] : "", *album_artist = *field[3] ? field[3] : artist;
         uint32_t a = *artist && !video ? named(T_ARTIST, artist, 0, 0) : 0;
@@ -314,6 +392,6 @@ void z_library_fill(void) {
         videos += video;
     }
     fclose(f);
-    fprintf(stderr, "zrt: library: %d songs, %d videos, %d artists/albums/genres, %d with art, %d failed commands\n",
-            songs, videos, nnames, arts, failures);
+    fprintf(stderr, "zrt: library: %d songs, %d videos, %d pictures, %d artists/albums/genres, %d with art, "
+            "%d failed commands\n", songs, videos, pictures, nnames, arts, failures);
 }

@@ -1,0 +1,10 @@
+# pictures with android/library/pictures.tsv: unlock, open pictures, look, open the first album
+15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+3000 115 238             # pictures
+3000 snap
+3000 60 195              # the first album (Camera)
+3000 snap
+5000 snap                # its thumbnails, made by the shell
+3000 snap
+3000 60 195              # its first picture
+3000 snap

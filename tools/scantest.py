@@ -3,7 +3,7 @@
     python tools/scantest.py [--keep]
 
 Builds the APK (tools/apk.sh), makes a few tagged test songs with ffmpeg (made-up names,
-one with a disc number, one with an accented title, one not music, and a video), starts the headless
+one with a disc number, one with an accented title, one not music, a video and a picture), starts the headless
 emulator (tools/emu.py), pushes the songs to /sdcard/Music and has MediaStore scan them,
 installs the app with the media permissions granted, starts it and prints the library.tsv it
 writes, then checks it against the songs (the image's own songs are left in). The emulator stops again unless --keep or it was
@@ -29,6 +29,7 @@ SONGS = [
 ]
 VIDEO = "v1.mp4"   # in /sdcard/Movies/Trips
 EXPECT_VIDEO = ["Harbor at Dusk", "", "Trips", "", "", ""]
+PICTURE = "pic1.jpg"   # in /sdcard/DCIM/Camera: the cover
 EXPECT = [
     ["Morning Tide", "Harbor Lights", "Coastal Roads", "", "Indie", "1"],
     ["Café Lanterns", "Harbor Lights", "Coastal Roads", "", "Indie", "2"],
@@ -80,6 +81,8 @@ def main():
         emu.adb("push", os.path.join(folder, "ring.mp3"), "/sdcard/Ringtones/ring.mp3")
         emu.adb("shell", "mkdir", "-p", "/sdcard/Movies/Trips")
         emu.adb("push", os.path.join(folder, VIDEO), f"/sdcard/Movies/Trips/{VIDEO}")
+        emu.adb("shell", "mkdir", "-p", "/sdcard/DCIM/Camera")
+        emu.adb("push", os.path.join(folder, "cover.jpg"), f"/sdcard/DCIM/Camera/{PICTURE}")
         print(emu.adb("shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume",
                       "--arg", "external_primary").strip())
         print(emu.adb("install", "-r", "-g", APK).strip())
@@ -100,13 +103,18 @@ def main():
         rows = [line.split("\t") for line in text.replace("\r\n", "\n").split("\n")
                 if line and not line.startswith("#")]
         # the emulator image has songs of its own (Music/ACTest): only the test's are checked
-        mine = [r for r in rows if len(r) != 9 and r[7].rsplit("/", 1)[-1] in {f for f, *_ in SONGS} | {"ring.mp3"}]
+        mine = [r for r in rows if (len(r) < 9 or r[8] == "") and r[7].rsplit("/", 1)[-1] in {f for f, *_ in SONGS} | {"ring.mp3"}]
         got = sorted(r[:6] for r in mine)
         videos = [r for r in rows if len(r) == 9 and r[8] == "video"]
-        bad = [r for r in rows if len(r) not in (8, 9, 10) or not r[6].isdigit() or int(r[6]) < 1000
-               or not r[7].startswith("/storage/emulated/0/")]
+        pictures = [r for r in rows if len(r) >= 9 and r[8] == "picture"]
+        bad = [r for r in rows if len(r) not in (8, 9, 10) or not r[6].isdigit()
+               or (int(r[6]) < 1000 and r not in pictures) or not r[7].startswith("/storage/emulated/0/")]
+        picture = [(r[2], len(r) == 10 and r[9].endswith(tuple("0123456789"))) for r in pictures
+                   if r[7].endswith("/Camera/" + PICTURE)]
+        thumbs = emu.adb("shell", "run-as", PKG, "ls", "files/thumbs")
+        print("picture:", picture, "thumbnails:", " ".join(thumbs.split()))
         video = [r[:6] for r in videos if r[7].endswith("/Trips/" + VIDEO)]
-        ok = got == sorted(EXPECT) and not bad and video == [EXPECT_VIDEO]
+        ok = got == sorted(EXPECT) and not bad and video == [EXPECT_VIDEO] and picture == [("Camera", True)]
         print("video:", video)
         print("scan:", "ok" if ok else f"differs: got {got}, odd rows {bad}")
         emu.adb("uninstall", PKG)

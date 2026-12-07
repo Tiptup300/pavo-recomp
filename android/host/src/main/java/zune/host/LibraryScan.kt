@@ -2,7 +2,7 @@
 // scanTracks (data/LibraryIndex.kt): one MediaStore query at start, written as
 // library.tsv in the firmware's file system root for android/shim/library.c to put in the
 // firmware's database. No tag reading, no change detection, no playlists.
-// The videos follow the songs (videos(), with the video permission).
+// The videos and pictures follow the songs (videos() and pictures(), each with its permission).
 //
 // Album art: each album's picture from MediaStore (loadThumbnail of the album) as three
 // JPEGs in files/art, ALBUM_ID.jpg (the art, up to 800 pixels) and .thumb.jpg and
@@ -18,6 +18,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.provider.MediaStore.Audio.Albums
 import android.provider.MediaStore.Audio.Media
+import android.provider.MediaStore.Images
 import android.provider.MediaStore.Video
 import android.util.Size
 import java.io.File
@@ -66,6 +67,7 @@ object LibraryScan {
             }
         }
         n += videos(context, lines)
+        n += pictures(context, lines, File(root.parentFile, "thumbs").apply { mkdirs() }, scale)
         root.mkdirs()
         val tmp = File(root, "library.tsv.tmp")
         tmp.writeText(lines.toString())
@@ -99,6 +101,69 @@ object LibraryScan {
         } catch (e: SecurityException) {
         }
         return n
+    }
+
+    /** The phone's pictures as library.c's picture lines (ninth field "picture"): the name,
+     *  the folder, the path and, in [dir], its thumbnails (made when missing, kept between
+     *  runs): ID.thumb.jpg, 160 by 120 at the drawing scale, the size the shell makes for
+     *  a picture (its grid's tiles are 4:3), and ID.tiny.jpg, 24 square. None without the
+     *  picture permission. Returns how many. */
+    private fun pictures(context: Context, lines: StringBuilder, dir: File, scale: Float): Int {
+        val cols = arrayOf(Images.Media._ID, Images.Media.TITLE, Images.Media.BUCKET_DISPLAY_NAME, Images.Media.DATA)
+        var n = 0
+        try {
+            context.contentResolver.query(
+                Images.Media.EXTERNAL_CONTENT_URI, cols, "NOT ${Images.Media.IS_TRASHED}", null,
+                "${Images.Media._ID} ASC",
+            )?.use { c ->
+                val i = cols.map { c.getColumnIndexOrThrow(it) }
+                while (c.moveToNext()) {
+                    fun text(k: Int) = c.getString(i[k])?.let(::field) ?: ""
+                    val path = text(3)
+                    if (path.isEmpty()) continue
+                    val id = c.getLong(i[0])
+                    val title = text(1).ifEmpty { File(path).nameWithoutExtension }
+                    lines.append(title).append("\t\t").append(text(2)).append("\t\t\t\t0\t").append(path)
+                        .append("\tpicture")
+                    if (thumbs(context, id, dir, scale)) lines.append('\t').append(File(dir, id.toString()).path)
+                    lines.append('\n')
+                    n++
+                }
+            }
+        } catch (e: SecurityException) {
+        }
+        return n
+    }
+
+    /** A picture's thumbnails in [dir], made from MediaStore's when missing; false when it has none. */
+    private fun thumbs(context: Context, id: Long, dir: File, scale: Float): Boolean {
+        if (File(dir, "$id.tiny.jpg").exists()) return true
+        if (File(dir, "$id.none").exists()) return false
+        val w = (160 * scale).roundToInt()
+        val h = (120 * scale).roundToInt()
+        val picture = try {
+            context.contentResolver.loadThumbnail(
+                ContentUris.withAppendedId(Images.Media.EXTERNAL_CONTENT_URI, id), Size(w, w), null)
+        } catch (e: Exception) {
+            null
+        }
+        if (picture == null) {
+            File(dir, "$id.none").writeText("")
+            return false
+        }
+        save(crop(picture, w, h), File(dir, "$id.thumb.jpg"))
+        val t = (24 * scale).roundToInt()
+        save(crop(picture, t, t), File(dir, "$id.tiny.jpg"))
+        return true
+    }
+
+    /** [picture] filling [w] by [h], its middle kept. */
+    private fun crop(picture: Bitmap, w: Int, h: Int): Bitmap {
+        val k = maxOf(w.toFloat() / picture.width, h.toFloat() / picture.height)
+        val sw = (w / k).roundToInt().coerceIn(1, picture.width)
+        val sh = (h / k).roundToInt().coerceIn(1, picture.height)
+        val middle = Bitmap.createBitmap(picture, (picture.width - sw) / 2, (picture.height - sh) / 2, sw, sh)
+        return Bitmap.createScaledBitmap(middle, w, h, true)
     }
 
     /** The album's art in [dir] (made when missing) as library.c's path without ending, or "". */
