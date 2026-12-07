@@ -33,6 +33,33 @@ static void *map_fixed(uint32_t a, uint32_t n, int prot, int shared) {
 
 static uint32_t page_up(uint32_t a) { return (a + Z_PAGE - 1) & ~(Z_PAGE - 1); }
 
+/* The firmware's own data changed for the phone, each change checked against the words
+ * it replaces (a different build is left alone, with a log line).
+ *
+ * Settings shows only Language and About: the settings list's top page is gemstone's item
+ * table at 0x168f0 (FUN_0005c394's page 1: a title string, then items of 4 words, kind,
+ * page, string and flags, up to a kind of -1; FUN_0005d23c reads them in order, and
+ * FUN_0005d2cc leaves out those with flag 2 when there's a locale). Seen drawn in this
+ * order: wireless, display, music, radio, clock, screen lock, internet, keyboard,
+ * language (kind 0x52, string 0x7eb) and about (page 12). The rest set up a Zune's own
+ * hardware (its radio, its Wi-Fi, its lock), which the phone has its own settings for. */
+static void tailor(void) {
+    static const uint32_t settings_was[] = {
+        0x50, 2, 0, 0, 0x50, 4, 0, 1, 0x50, 6, 0, 0, 0x50, 7, 0, 0, 0x50, 8, 0, 0,
+        0x51, 9, 0, 0, 0x50, 0xa, 0, 0, 0x50, 0xb, 0, 2, 0x52, 0, 0x7eb, 1, 0x50, 0xc, 0, 1,
+        0xffffffffu};
+    static const uint32_t settings_now[] = {0x52, 0, 0x7eb, 1, 0x50, 0xc, 0, 1, 0xffffffffu};
+    const uint32_t at = 0x168f4;
+    const struct z_mod *m = z_module(at);
+    if (!m || strcmp(m->name, "gemstone.exe"))
+        return;
+    if (memcmp(Z_MEM(at), settings_was, sizeof settings_was)) {
+        fprintf(stderr, "zrun: tailor: gemstone's settings page isn't the one expected; left whole\n");
+        return;
+    }
+    memcpy(Z_MEM(at), settings_now, sizeof settings_now);
+}
+
 int z_load(const char *dir) {
     for (const struct z_mod *const *m = z_mods; *m; m++) {
         if ((*m)->lo >= Z_SHIM_LO)
@@ -82,6 +109,7 @@ int z_load(const char *dir) {
     }
     fclose(bin);
     fclose(txt);
+    tailor();
     for (int i = 0; i < nro; i++)
         mprotect(Z_MEM(ro[i].a), page_up(ro[i].n), PROT_READ);
     fprintf(stderr, "zrun: loaded %d blocks (%d read-only)\n", nblocks, nro);
