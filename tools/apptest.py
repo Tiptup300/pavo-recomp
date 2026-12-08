@@ -1,6 +1,6 @@
 """apptest: the host app (android/host) loads and runs the firmware on the emulator.
 
-    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--video] [--keep]
+    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--video [--two]] [--keep]
 
 Builds the APK (tools/zlink.py first with --link, then tools/apk.sh), starts the headless
 emulator (tools/emu.py), puts scantest's tagged test songs in /sdcard/Music and has
@@ -19,7 +19,8 @@ in (Screen.kt, the pipe, touch.c's live()). Before each line, and at the end, a 
 of the emulator goes to decomp/link/frames/live-NN.png.
 
 --video puts a 95 s test video with sound in /sdcard/Movies/Trips (the videos page's one
-series); in a --live script, `key home` sends the app to the background and `front` brings
+series; with --two also scantest's 3 s "Harbor at Dusk", so the series opens its list of
+two); in a --live script, `key home` sends the app to the background and `front` brings
 it back; `shell CMD` runs a command on the emulator (`shell cmd uimode night yes`: the
 activity made again). When the app stops answering, Android's report (the threads' stacks)
 goes to decomp/link/app.anr.
@@ -178,6 +179,8 @@ def main():
         if "--video" in args:   # a 95 s video with sound (zrun's test video), the series Trips
             emu.adb("shell", "mkdir -p /sdcard/Movies/Trips")
             emu.adb("push", os.path.join(OUT, "songs", "v1.mp4"), "/sdcard/Movies/Trips/v1.mp4")
+            if "--two" in args:   # and scantest's 3 s video: the series opens its list (1043)
+                emu.adb("push", os.path.join(folder, scantest.VIDEO), "/sdcard/Movies/Trips/v2.mp4")
         emu.adb("shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume",
                 "--arg", "external_primary")
         for _ in range(60):                  # the package service comes a little after boot

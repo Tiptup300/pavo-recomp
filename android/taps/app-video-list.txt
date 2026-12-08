@@ -1,0 +1,10 @@
+# 1043 in the app (tools/apptest.py --video --two --live): the series Trips with two videos
+# opens its list at a tap on its name (a tap on its tile plays it); each video's thumbnail
+# (the scan's frame at a third) should show
+25000 snap               # the main menu
+3000 115 163             # videos
+8000 snap                # the series: Trips (its first video's thumbnail)
+2000 200 200             # Trips' name
+8000 snap                # its two videos
+3000 snap
+2000 tree
