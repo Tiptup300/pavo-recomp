@@ -163,8 +163,8 @@ static const char *who_am_i(char *who, size_t n) {
     return who;
 }
 
-/* The drawing scale (ZSCALE, the host app's: the phone's width over the device's 272): the
- * firmware keeps its 272 by 480 screen, while the window surfaces, the screen's viewport
+/* The drawing scale (ZSCALE, the host app's: the phone's width over the screen's, 272 or
+ * wider): the firmware keeps its screen (gwes.c), while the window surfaces, the screen's viewport
  * and scissor (gles.c) and the layers are that many times bigger, so a phone shows the
  * firmware's shapes at its own resolution rather than stretched. */
 float z_scale = 1;
@@ -194,9 +194,7 @@ __attribute__((constructor)) static void init_layer(void) {
     const char *s = getenv("ZSCALE");
     if (s && atof(s) >= 1 && atof(s) <= 8)
         z_scale = (float)atof(s);
-    const char *t = getenv("ZHEIGHT");       /* a taller screen, as gwes.c's */
-    int height = t && atoi(t) >= 480 && atoi(t) <= 1024 ? atoi(t) : 480;
-    LAYER_W = z_scaled(272), LAYER_H = z_scaled(height);
+    LAYER_W = z_scaled(z_screen_w()), LAYER_H = z_scaled(z_screen_h());
     layer = z_shalloc(sizeof *layer + 3 * LAYER_N * 4);
     z_shared_mutex(&layer->lock);
 }

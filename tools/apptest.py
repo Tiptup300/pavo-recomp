@@ -36,6 +36,7 @@ import zrun  # noqa: E402
 ROOT = scantest.ROOT
 PKG = scantest.PKG
 OUT = zrun.OUT
+FW = 408   # the firmware's screen width (Firmware.WIDTH, 1041): the taps' x is in its pixels
 
 
 def run_as(*args):
@@ -73,10 +74,10 @@ def live(script, seconds, d):
     left, top, w, h = at
     print(f"apptest: the screen is at {left},{top}, {w}x{h}")
 
-    fh = round(272 * h / w)   # the firmware's screen height (Firmware.height: the phone's shape)
+    fh = round(FW * h / w)   # the firmware's screen height (Firmware.height: the phone's shape)
 
     def pt(x, y):
-        return str(left + int(x) * w // 272), str(top + int(y) * h // fh)
+        return str(left + int(x) * w // FW), str(top + int(y) * h // fh)
 
     shots = []
     with open(script, encoding="utf-8") as f:

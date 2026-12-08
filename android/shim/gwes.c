@@ -1,7 +1,8 @@
 /* GWES: window classes, windows and each thread's message queue, with no screen of its
  * own. A window is a record: its class, its window proc (a firmware address, called
  * through z_call), its place and its extra bytes; nothing is drawn here (zd3d draws
- * through EGL). The screen is the Zune HD's: 272 by 480, portrait.
+ * through EGL). The screen is the Zune HD's 272 by 480, portrait, or bigger to fill a phone
+ * (z_screen_w, z_screen_h).
  *
  * Windows, queues and timers live in shared memory, so every WinCE process (zrun.c) sees
  * every window, as on WinCE; classes belong to the process that registered them. A
@@ -18,18 +19,28 @@
 #include <unistd.h>
 #include "shim.h"
 
-#define SCREEN_W 272
-/* The screen's height: the Zune HD's 480, or taller to fill a phone's shape (ZHEIGHT, the
- * host app's; 1027). */
-static int screen_h(void) {
+/* The screen's size in the firmware's pixels: the Zune HD's 272 by 480, or wider to fit more
+ * (ZWIDTH, the host app's; 1041) and taller to fill a phone's shape (ZHEIGHT; 1027). */
+static int screen_size(const char *name, int least, int most) {
+    const char *s = getenv(name);
+    return s && atoi(s) >= least && atoi(s) <= most ? atoi(s) : least;
+}
+
+int z_screen_w(void) {
+    static int w;
+    if (!w)
+        w = screen_size("ZWIDTH", 272, 544);
+    return w;
+}
+
+int z_screen_h(void) {
     static int h;
-    if (!h) {
-        const char *s = getenv("ZHEIGHT");
-        h = s && atoi(s) >= 480 && atoi(s) <= 1024 ? atoi(s) : 480;
-    }
+    if (!h)
+        h = screen_size("ZHEIGHT", 480, 1280);
     return h;
 }
-#define SCREEN_H screen_h()
+#define SCREEN_W z_screen_w()
+#define SCREEN_H z_screen_h()
 
 #define WM_CREATE  0x0001u
 #define WM_DESTROY 0x0002u

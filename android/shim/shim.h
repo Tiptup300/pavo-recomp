@@ -131,6 +131,9 @@ void z_first_setup(void);
 
 /* gwes.c: a window's client size (1), or 0 when h isn't a window. */
 int z_window_size(uint32_t h, int *w, int *ht);
+/* gwes.c: the screen's size in the firmware's pixels (ZWIDTH, ZHEIGHT: 272 by 480 or bigger). */
+int z_screen_w(void);
+int z_screen_h(void);
 
 /* egl.c: the drawing scale (ZSCALE, 1 to 8), a length of the firmware's pixels at it, and
  * the screen's size at it (the video layer's). */

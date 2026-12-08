@@ -24,8 +24,9 @@
  *
  * The script is \taps.txt at the root of the file system, read once at boot. Each line
  * starts with the milliseconds to wait after the previous line; '#' starts a comment:
- *   WAIT X Y [HOLD]            a tap at a point in screen pixels (272 x 480), the finger
- *                              down for HOLD ms (default 80)
+ *   WAIT X Y [HOLD]            a tap at a point in screen pixels (272 x 480, or the
+ *                              screen's size: gwes.c), the finger down for HOLD ms
+ *                              (default 80)
  *   WAIT drag X Y X2 Y2 [MS [HOLD]]  a drag from one point to the other over MS (default
  *                              300), after the finger rests HOLD ms (default 0) at the start,
  *                              a move every 16 ms

@@ -1,0 +1,13 @@
+# 1041 and 1040: the pages on a wider screen (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/artist.tsv): the main menu, the music pivot's albums, its artists by their
+# heading, an artist's page with three albums (1040: no gap between them), scrolled
+15000 snap               # the main menu (no lock screen since 1021)
+3000 110 92              # music
+4000 snap                # the music pivot: albums
+1000 165 85              # the ARTISTS heading
+3000 snap
+1000 120 218             # the first artist (Harbor Lights, under its letter): the artist page
+3000 snap
+0 tree
+1000 drag 200 700 200 300 400    # scroll the artist page
+2500 snap

@@ -342,14 +342,15 @@ static void picture(int fd, off_t size, uint32_t *w, uint32_t *h) {
  * time asked for waited, frozen, until the sound caught up (seconds, for a test video's
  * 8-10 s between key frames), and the end came that much later than the bar showed.
  * A picture goes into the video layer (egl.c) scaled into IBasicVideo's destination, which
- * the media service gives in the sideways screen's pixels (480 by 272, FUN_41a47a38: the
+ * the media service gives in the sideways screen's pixels (480 by 272 on the device, the
+ * screen's height by its width (gwes.c) here, FUN_41a47a38: the
  * work area's width and height swapped), and turned onto the upright screen by the angle
  * the service sets as the renderer's property 5 (IKsPropertySet, FUN_41a47dec: 270 on the
  * device, 0x10e, unless FUN_41a4c084 says 3). 270 puts the picture's top at the screen's
  * right, as the HUD's video controls (MediaControllerVideo, drawn sideways over the picture)
  * have theirs; 90 at its left. */
-#define SCREEN_W 272
-#define SCREEN_H 480
+#define SCREEN_W z_screen_w()
+#define SCREEN_H z_screen_h()
 
 struct yuv { int format, w, h, stride, rows; };   /* the decoder's output: 19 planar, 21 NV12 */
 

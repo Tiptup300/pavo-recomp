@@ -38,19 +38,40 @@ static void name_of(uint32_t cls, char *out, int size) {
     out[i] = 0;
 }
 
+/* e's outermost object, from its handle (+0: the table index in the low 16 bits, a tag the
+ * slot holds in the high ones, FUN_41823274), or 0. The slot's object is the element's
+ * innermost (+0x18 the element), whose +8 is the outermost; from there +4 leads in, each
+ * object's class at +0x10 (its name at the class's +4) and its own data at +0x18
+ * (FUN_418231d0). */
+static uint32_t outer_of(uint32_t e) {
+    uint32_t h = U32(e)[0], i = h & 0xffff;
+    if (i >= U32(COUNT)[0] || !ok(U32(BLOCKS)[i >> 8]))
+        return 0;
+    uint32_t slot = U32(BLOCKS)[i >> 8] + (i & 0xff) * 8, o = U32(slot)[1];
+    if (U32(slot)[0] != h >> 16 || !ok(o))
+        return 0;
+    return ok(U32(o)[2]) ? U32(o)[2] : o;
+}
+
+static void class_of(uint32_t e, char *name, int size) {
+    uint32_t o = outer_of(e);
+    name[0] = 0;
+    if (o)
+        name_of(U32(o)[4], name, size);
+}
+
 static void walk(uint32_t e, int depth) {
     for (; ok(e) && depth < 40; e = U32(e)[4]) {
-        char name[64] = "?";
-        for (int i = 0; i < n; i++)
-            if (elems[i] == e)
-                name_of(names[i], name, sizeof name);
+        char name[64];
+        class_of(e, name, sizeof name);
         uint32_t flags = U32(e)[7];
         float opacity, box[4];                /* width, height (+0x24), x, y (+0x2c): FUN_41838dc4, FUN_41838da0 */
         memcpy(&opacity, U32(e) + 8, 4);
         memcpy(box, U32(e) + 9, sizeof box);
-        fprintf(stderr, "zrt: xui: %*s%s %08x flags %08x%s%s opacity %g at %g,%g size %gx%g anchor %x\n", 2 * depth, "", name, e,
-                flags, flags & 0x100000 ? " DIRTY" : "", (flags & 1) && !(flags & 0x40000000) ? "" : " hidden", opacity,
-                box[2], box[3], box[0], box[1], U32(e)[0x4a]);   /* XuiElementGetAnchor: +0x128 */
+        fprintf(stderr, "zrt: xui: %*s%s %08x flags %08x%s%s opacity %g at %g,%g size %gx%g anchor %x\n", 2 * depth, "",
+                name[0] ? name : "?", e, flags, flags & 0x100000 ? " DIRTY" : "",
+                (flags & 1) && !(flags & 0x40000000) ? "" : " hidden", opacity, box[2], box[3], box[0], box[1],
+                U32(e)[0x4a]);   /* XuiElementGetAnchor: +0x128 */
         walk(U32(e)[2], depth + 1);
     }
 }
@@ -97,26 +118,60 @@ void z_xui_tree_poll(void) {
     }
 }
 
-/* ---- a taller screen (ZHEIGHT, egl.c's and gwes.c's; 1027) ----
- * The firmware's pages are 272 by 480 scenes whose parts sit at fixed places, none with an
- * anchor (the dump's "anchor", XuiElementGetAnchor's +0x128, is 0 on every page part), so
- * xuidll's own anchoring (FUN_41844f7c) moves nothing when a scene grows. So each page is
- * fitted once, between frames, the first time it is seen whole at the top of the screen
- * (272 or 480 wide, 480 tall, at y 0, under the elements fitted before): it takes the
- * screen's height; of its parts, a large one (200 or more tall) that ends within 60 of the
- * old bottom or past it grows with it, its own parts fitted alike, and a smaller one that
- * ends there (a bar, the next songs) or one wholly below it (waiting to slide in) moves
- * down. A list's rows are the
- * list's. Through xuidll's setters (FUN_41838dc4 the size, FUN_418427a0 the position),
- * so a list lays out the rows it now has room for. */
+/* ---- a bigger screen (ZWIDTH and ZHEIGHT, gwes.c's; 1027, 1041) ----
+ * The firmware's pages are 272 by 480 scenes whose parts sit at fixed places. A part may
+ * have an anchor (XuiElementGetAnchor's +0x128): when its parent's size changes, xuidll
+ * (FUN_41844f7c, FUN_41844a10) stretches it with the parent across (5: left and right) or
+ * down (0xa), keeps it at the right (4) or the bottom (8), centres it (0x10, 0x20) or scales
+ * it (0x100, 0x200), from the sizes it was set with (+0x148 its own, +0x150 its parent's);
+ * left (1) and top (2) alone change nothing. The pages' own parts have none, so a page that
+ * grows moves nothing by itself.
+ *
+ * So each page is fitted once, between frames, the first time it is seen whole at the top of
+ * the screen (272 or 480 wide, 480 tall, at y 0, under the elements fitted before): it takes
+ * the screen's size (a 480-wide one, ready to turn sideways, only its height), and its parts
+ * are fitted from the top down, each part's new size set in one go before its own parts are
+ * looked at (the firmware lays a part's parts out again when the part's size changes, so a
+ * part fitted before its parent would be undone). Of the parts no anchor places that way:
+ *  - down (1027): one wholly below the old bottom (waiting to slide in) moves down; a large
+ *    one (200 or more tall) that ends within 60 of the old bottom or past it grows, its own
+ *    parts fitted alike; a smaller one that ends there (a bar, the next songs) moves down;
+ *  - across (1041): one that reaches from the left to within 30 of the old right edge or
+ *    past it grows with the screen when it is 200 or more wide, or has parts of its own, or
+ *    is a line, its own parts fitted alike (xuidll draws some parts without parts of their
+ *    own, an album's songs, scaled to their size: a narrow one would stretch; a square
+ *    one, a picture, stays); a small or square one that ends there moves right with the
+ *    edge; a small or square one centred on the old screen moves to the new centre.
+ * A list's rows are the list's, a pivot's headings (XuiTwist) the pivot's, and a touch
+ * scroller's parts its own: it stacks them (an artist page's title, albums and songs), and
+ * moving or growing them left gaps and overlaps (1040). Only two grow with it: its frame, as
+ * tall as it was, and the last part of its stack, nothing below it, when that is 200 or more
+ * tall, no taller than the scroller was and ends near its bottom (a grid of albums, which
+ * shows the rows its height has room for). A touch scroller keeps its width (made wider, it showed its lists
+ * moved 18 pixels left, cut at the left edge), so lists stay as wide as they were made.
+ * What was set is kept: the firmware lays some parts out again later as they were made
+ * (when a parent's size changes), so at each wait a part found back at the size or place it
+ * had is set again, at most TRIES times (one the firmware sets back at every frame, an
+ * animation, is left to it rather than fought, which would keep the screen from going still).
+ * Through xuidll's setters (FUN_41838dc4 the size, FUN_418427a0 the position), so a list
+ * lays out the rows it now has room for and anchored parts follow. */
 #define SET_SIZE     0x41838dc4u
 #define SET_POSITION 0x418427a0u
+#define OLD_W        272.0f
 #define OLD_H        480.0f
 #define NEAR         60.0f       /* "at the bottom": ending this close to it */
+#define NEAR_W       30.0f       /* "at the right edge" */
+#define BIG          200.0f      /* a part this wide or tall grows rather than moves */
+#define SMALL        64.0f       /* a button, an icon */
+#define PARENT_W0    (0x150 / 4) /* a part's parent's width when the part was set, for its anchor */
+#define ANCHOR       (0x128 / 4)
+#define ACROSS_ANCHOR 0x114u     /* bits xuidll places a part across by: 4, 0x10, 0x100 */
+#define DOWN_ANCHOR   0x228u     /* and down by: 8, 0x20, 0x200 */
+#define TRIES        6
 
 uint32_t shim_GetTickCount(void);
 
-static float tall;               /* the screen's height: 0 until read */
+static float tall, wide;         /* the screen's size: 0 until read */
 static uint32_t vec;             /* a position for SET_POSITION, in the arena */
 
 static float f32(uint32_t e, int w) {
@@ -131,35 +186,183 @@ static uint32_t bits(float v) {
     return u;
 }
 
-static int is_list(uint32_t e) {
-    char name[64] = "";
-    for (int i = 0; i < n; i++)
-        if (elems[i] == e)
-            name_of(names[i], name, sizeof name);
-    return !strcmp(name, "XuiList");
+static int is_class(uint32_t e, const char *want) {
+    char name[64];
+    class_of(e, name, sizeof name);
+    return !strcmp(name, want);
 }
 
-static void move_down(uint32_t e, float d) {
-    float p[3] = {f32(e, 11), f32(e, 12) + d, f32(e, 13)};
+/* ZFITLOG=1: what the fitting does, part by part */
+static int fitlog(void) {
+    static int on = -1;
+    if (on < 0)
+        on = getenv("ZFITLOG") && atoi(getenv("ZFITLOG"));
+    return on;
+}
+
+static void said(const char *what, uint32_t e, float x, float y, int depth) {
+    if (fitlog()) {
+        char name[64];
+        class_of(e, name, sizeof name);
+        fprintf(stderr, "zrt: fit: %*s%s %s %08x at %g,%g (on the screen %g,%g) size %gx%g anchor %x\n", 2 * depth, "",
+                what, name, e, f32(e, 11), f32(e, 12), x, y, f32(e, 9), f32(e, 10), U32(e)[ANCHOR]);
+    }
+}
+
+/* e moved by dx, dy, keeping the place it was set with (+0x13c: FUN_4183959c leaves it while
+ * the parent has flag 0x10, as during xuidll's anchoring) */
+static void move(uint32_t e, float dx, float dy) {
+    float p[3] = {f32(e, 11) + dx, f32(e, 12) + dy, f32(e, 13)};
     memcpy(U32(vec), p, sizeof p);
+    uint32_t up = U32(e)[6], was = ok(up) ? U32(up)[7] & 0x10 : 0;
+    if (ok(up))
+        U32(up)[7] |= 0x10;
     z_call(SET_POSITION)(e, vec);
+    if (ok(up))
+        U32(up)[7] = (U32(up)[7] & ~0x10u) | was;
 }
 
-/* The parts of e, which grew by d, its top at `top` on the screen. */
-static void fit_parts(uint32_t e, float top, float d, int depth) {
-    if (depth > 40 || is_list(e))
+/* Whether e is still an element: its handle leads back to it (the innermost object's +0x18). */
+static int alive(uint32_t e) {
+    uint32_t h = U32(e)[0], i = h & 0xffff;
+    if (i >= U32(COUNT)[0] || !ok(U32(BLOCKS)[i >> 8]))
+        return 0;
+    uint32_t slot = U32(BLOCKS)[i >> 8] + (i & 0xff) * 8;
+    return U32(slot)[0] == h >> 16 && ok(U32(slot)[1]) && U32(U32(slot)[1])[6] == e;
+}
+
+/* What was set, kept: a part's size and place before (w, h, x, y) and after, with its
+ * handle (a part made later at the same address has a new one) and how often it was set. */
+static struct kept {
+    uint32_t e, h, tries;
+    float from[4], to[4];
+} kept[2048];
+static int nkept, kept_next;
+
+static void keep(uint32_t e, const float *from, const float *to) {
+    int i = 0;
+    while (i < nkept && !(kept[i].e == e && kept[i].h == U32(e)[0]))
+        i++;
+    if (i == nkept) {
+        i = kept_next;
+        kept_next = (kept_next + 1) % 2048;
+        nkept += nkept < 2048;
+        kept[i].tries = 0;
+        memcpy(kept[i].from, from, sizeof kept[i].from);
+    }
+    kept[i].e = e, kept[i].h = U32(e)[0];
+    memcpy(kept[i].to, to, sizeof kept[i].to);
+}
+
+/* e set to its new size and place (w, h, x, y) from the ones it has */
+static void set(uint32_t e, const float *to, int depth) {
+    float from[4] = {f32(e, 9), f32(e, 10), f32(e, 11), f32(e, 12)};
+    if (to[0] == from[0] && to[1] == from[1] && to[2] == from[2] && to[3] == from[3])
         return;
-    for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
-        float y = top + f32(c, 12), h = f32(c, 10);
-        if (y >= OLD_H - 0.5f)
-            move_down(c, d);
-        else if (y + h >= OLD_H - NEAR) {
-            if (h >= 200) {
-                z_call(SET_SIZE)(c, U32(c)[9], bits(h + d));
-                fit_parts(c, y, d, depth + 1);
-            } else if (y + h <= OLD_H + 0.5f)
-                move_down(c, d);
+    keep(e, from, to);
+    if (to[0] != from[0] || to[1] != from[1]) {
+        said("grows:", e, 0, 0, depth);
+        z_call(SET_SIZE)(e, bits(to[0]), bits(to[1]));
+    }
+    if (to[2] != from[2] || to[3] != from[3]) {
+        said("moves:", e, 0, 0, depth);
+        move(e, to[2] - from[2], to[3] - from[3]);
+    }
+}
+
+/* Each kept part found back at its size or place before: set again, TRIES times at most. */
+static void keep_up(void) {
+    for (int i = 0; i < nkept; i++) {
+        struct kept *k = &kept[i];
+        if (!k->e)
+            continue;
+        if (!alive(k->e) || U32(k->e)[0] != k->h) {
+            k->e = 0;
+            continue;
         }
+        float now[4] = {f32(k->e, 9), f32(k->e, 10), f32(k->e, 11), f32(k->e, 12)};
+        int back[4];                         /* each at its value before, or at the one set */
+        for (int j = 0; j < 4; j++)
+            back[j] = now[j] == k->to[j] ? 0 : now[j] == k->from[j] ? 1 : -1;
+        int size = back[0] >= 0 && back[1] >= 0 && back[0] + back[1] > 0;
+        int place = back[2] >= 0 && back[3] >= 0 && back[2] + back[3] > 0;
+        if (!size && !place)
+            continue;
+        if (++k->tries > TRIES) {
+            said("kept no more, the firmware's:", k->e, 0, 0, 0);
+            k->e = 0;
+            continue;
+        }
+        said("kept, set again:", k->e, 0, 0, 0);
+        if (size)
+            z_call(SET_SIZE)(k->e, bits(k->to[0]), bits(k->to[1]));
+        if (place)
+            move(k->e, k->to[2] - now[2], k->to[3] - now[3]);
+    }
+}
+
+/* The parts of e, which grew by dw across and dh down, its corner at left, top on the
+ * screen (as it was at the old size). */
+static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int depth) {
+    said("the parts of", e, left, top, depth);
+    if (depth > 40 || is_class(e, "XuiList") || is_class(e, "XuiTwist"))
+        return;
+    int touch = is_class(e, "XuiTouch");
+    float was_h = f32(e, 10) - dh;
+    for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
+        float w = f32(c, 9), h = f32(c, 10), x = f32(c, 11), y = f32(c, 12);
+        float ax = left + x, ay = top + y, cw = 0, ch = 0;
+        float to[4] = {w, h, x, y};
+        uint32_t a = U32(c)[ANCHOR];
+        if (touch && dh) {
+            int frame = y > -0.5f && y < 0.5f && h == was_h, last = !frame;
+            for (uint32_t k = U32(e)[2]; ok(k) && last; k = U32(k)[4])
+                last = k == c || f32(k, 12) < y + h - 0.5f || (f32(k, 12) > -0.5f && f32(k, 12) < 0.5f && f32(k, 10) == was_h);
+            if (frame || (last && h >= BIG && h <= was_h && y + h >= was_h - NEAR))
+                to[1] = h + dh, ch = dh;     /* its frame, or the list that ends its stack (a grid) */
+        } else if (!touch) {
+            if (dw && (a & ACROSS_ANCHOR)) {
+                if ((a & 5) == 5)
+                    cw = dw;                 /* stretched by xuidll: its parts */
+            } else if (dw && !is_class(c, "XuiTouch")) {
+                int reaches = ax < OLD_W - 0.5f && ax + w >= OLD_W - NEAR_W;
+                int edge = reaches && ax + w <= OLD_W + NEAR_W, small = w <= SMALL;
+                int square = w <= OLD_W + 0.5f && w - h < 0.5f && h - w < 0.5f;
+                int centred = ax > 0.5f && ax + w / 2 - OLD_W / 2 < 1 && OLD_W / 2 - ax - w / 2 < 1;
+                int parts = ok(U32(c)[2]);
+                if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
+                    if (ax + w < wide - NEAR_W)
+                        to[0] = w + dw, cw = dw;
+                    else if (w == 480 && h == OLD_H)
+                        cw = dw;             /* ready to turn sideways: wider already, its parts not */
+                } else if (centred && (small || square || w < BIG))
+                    to[2] = x + dw / 2;
+                else if (edge && (small || square))
+                    to[2] = x + dw;
+            }
+            if (dh && (a & DOWN_ANCHOR)) {
+                if ((a & 0xa) == 0xa)
+                    ch = dh;
+            } else if (dh) {
+                if (ay >= OLD_H - 0.5f)
+                    to[3] = y + dh;
+                else if (ay + h >= OLD_H - NEAR) {
+                    if (h >= BIG)
+                        to[1] = h + dh, ch = dh;
+                    else if (ay + h <= OLD_H + 0.5f)
+                        to[3] = y + dh;
+                }
+            }
+        }
+        if (cw > 0 && to[0] != w)            /* a square part anchored across (a picture) keeps its width */
+            for (uint32_t k = U32(c)[2]; ok(k); k = U32(k)[4])
+                if ((U32(k)[ANCHOR] & 5) == 5 && f32(k, 9) == f32(k, 10)) {
+                    float pw = f32(k, PARENT_W0) + cw;
+                    memcpy(U32(k) + PARENT_W0, &pw, 4);
+                }
+        set(c, to, depth + 1);
+        if (cw > 0 || ch > 0)
+            fit_parts(c, ax, ay, cw, ch, depth + 1);
     }
 }
 
@@ -168,36 +371,34 @@ static int fit_walk(uint32_t e, float top, int depth) {
     int fitted = 0;
     for (uint32_t c = U32(e)[2]; ok(c) && depth < 40; c = U32(c)[4]) {
         float y = top + f32(c, 12), w = f32(c, 9), h = f32(c, 10);
-        if (h == OLD_H && y > -0.5f && y < 0.5f && (w == 272 || w == 480)) {
-            /* one fitted before and set back to 480 (a HUD element in services.exe is, at
-             * every frame): only the height again, its parts are fitted already; known by
-             * the element and its first part (a new page made where an old one was has new
-             * parts) */
+        float nw = w == OLD_W ? wide : w;   /* a 480-wide one keeps its width (and a wide one) */
+        if (h == OLD_H && y > -0.5f && y < 0.5f && (w == OLD_W || w == 480 || w == wide)) {
+            /* one fitted before and set back (a HUD element in services.exe is, at every
+             * frame): only its own size again, its parts are fitted already; known by the
+             * element and its first part (a new page made where an old one was has new parts) */
             static uint32_t done[256][2];
             static int ndone, next;
             int again = 0;
             for (int i = 0; i < ndone && !again; i++)
                 again = done[i][0] == c && done[i][1] == U32(c)[2];
             if (again) {
-                z_call(SET_SIZE)(c, U32(c)[9], bits(tall));
+                z_call(SET_SIZE)(c, bits(nw), bits(tall));
                 continue;
             }
             done[next][0] = c, done[next][1] = U32(c)[2];
             next = (next + 1) % 256;
             ndone += ndone < 256;
-            if (!fitted++)
-                table();                 /* the classes, for the lists */
             static int told;
             if (told++ < 40) {
-                char name[64] = "?";
-                for (int i = 0; i < n; i++)
-                    if (elems[i] == c)
-                        name_of(names[i], name, sizeof name);
+                char name[64];
+                class_of(c, name, sizeof name);
                 fprintf(stderr, "zrt: xui: fitting %s %08x (%gx%g, under %08x) in %s\n", name, c, w, h, e,
                         z_proc_name(z_proc));
             }
-            z_call(SET_SIZE)(c, U32(c)[9], bits(tall));
-            fit_parts(c, y, tall - OLD_H, depth + 1);
+            fitted++;
+            float to[4] = {nw, tall, f32(c, 11), f32(c, 12)};
+            set(c, to, depth);
+            fit_parts(c, 0, y, wide - OLD_W, tall - OLD_H, depth + 1);   /* a 480-wide one's parts too */
         } else if (h == tall)
             fitted += fit_walk(c, y, depth + 1);
     }
@@ -207,14 +408,14 @@ static int fit_walk(uint32_t e, float top, int depth) {
 /* Called at each wait of a process's (gwes.c). */
 void z_xui_fit(void) {
     if (!tall) {
-        const char *s = getenv("ZHEIGHT");
-        int h = s ? atoi(s) : 0;
         const char *p = z_proc_name(z_proc);   /* gemstone's pages, services.exe's HUD (zhud_serv) */
-        tall = h > 480 && h <= 1024 && (!strncmp(p, "gemstone", 8) || !strncmp(p, "services", 8)) ? (float)h : OLD_H;
-        if (tall != OLD_H)
+        int ours = !strncmp(p, "gemstone", 8) || !strncmp(p, "services", 8);
+        tall = ours ? (float)z_screen_h() : OLD_H;
+        wide = ours ? (float)z_screen_w() : OLD_W;
+        if (tall != OLD_H || wide != OLD_W)
             vec = z_alloc(12);
     }
-    if (tall == OLD_H)
+    if (tall == OLD_H && wide == OLD_W)
         return;
     static uint32_t roots[8], last;
     static int nroots;
@@ -231,5 +432,6 @@ void z_xui_fit(void) {
     for (int i = 0; i < nroots; i++)
         fitted += fit_walk(roots[i], 0, 0);
     if (fitted)
-        fprintf(stderr, "zrt: xui: %d page(s) fitted to the screen's %g\n", fitted, tall);
+        fprintf(stderr, "zrt: xui: %d page(s) fitted to the screen's %gx%g\n", fitted, wide, tall);
+    keep_up();
 }

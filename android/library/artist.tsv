@@ -1,0 +1,49 @@
+# test songs with album art (made up): one artist with three albums, for the artist page
+# (1040: the albums spaced apart): title, artist, album, album artist, genre, track, duration
+# ms, path, (video), art base
+Morning Tide	Harbor Lights	Coastal Roads		Indie	1	214000	/sdcard/Music/a.mp3		/sdcard/Music/coastal
+Paper Lanterns	Harbor Lights	Coastal Roads		Indie	2	187000	/sdcard/Music/b.mp3		/sdcard/Music/coastal
+Northbound	Harbor Lights	Coastal Roads		Indie	3	242000	/sdcard/Music/c.mp3		/sdcard/Music/coastal
+Copper Sky	Harbor Lights	Fieldwork		Indie	1	201000	/sdcard/Music/d.mp3		/sdcard/Music/fieldwork
+Static Bloom	Harbor Lights	Fieldwork		Indie	2	176000	/sdcard/Music/e.mp3		/sdcard/Music/fieldwork
+Low Tide Signals	Harbor Lights	Fieldwork		Indie	3	198000	/sdcard/Music/g.mp3		/sdcard/Music/fieldwork
+Slow Orbit	Harbor Lights	Slow Orbit		Indie	1	305000	/sdcard/Music/f.mp3		/sdcard/Music/orbit
+Satellite Weather	Harbor Lights	Slow Orbit		Indie	2	244000	/sdcard/Music/h.mp3		/sdcard/Music/orbit
+A Very Long Song Title That Runs Past The Right Edge Of The Screen	Mira Vale	Quiet Hours		Electronic	1	305000	/sdcard/Music/i.mp3
+Second Light	The Quiet Engines	Field Notes		Rock	1	176000	/sdcard/Music/j.mp3
+Track 1	Side Bands 1	Album Number 1		Rock	1	200000	/sdcard/Music/x1.mp3
+Track 2	Side Bands 2	Album Number 2		Rock	1	200000	/sdcard/Music/x2.mp3
+Track 3	Side Bands 3	Album Number 3		Rock	1	200000	/sdcard/Music/x3.mp3
+Track 4	Side Bands 4	Album Number 4		Rock	1	200000	/sdcard/Music/x4.mp3
+Track 5	Side Bands 5	Album Number 5		Rock	1	200000	/sdcard/Music/x5.mp3
+Track 6	Side Bands 6	Album Number 6		Rock	1	200000	/sdcard/Music/x6.mp3
+Song 1	More Bands 1	More Albums 1		Pop	1	180000	/sdcard/Music/y1.mp3
+Song 2	More Bands 2	More Albums 2		Pop	1	180000	/sdcard/Music/y2.mp3
+Song 3	More Bands 3	More Albums 3		Pop	1	180000	/sdcard/Music/y3.mp3
+Song 4	More Bands 4	More Albums 4		Pop	1	180000	/sdcard/Music/y4.mp3
+Song 5	More Bands 5	More Albums 5		Pop	1	180000	/sdcard/Music/y5.mp3
+Song 6	More Bands 6	More Albums 6		Pop	1	180000	/sdcard/Music/y6.mp3
+Song 7	More Bands 7	More Albums 7		Pop	1	180000	/sdcard/Music/y7.mp3
+Song 8	More Bands 8	More Albums 8		Pop	1	180000	/sdcard/Music/y8.mp3
+Song 9	More Bands 9	More Albums 9		Pop	1	180000	/sdcard/Music/y9.mp3
+Song 10	More Bands 10	More Albums 10		Pop	1	180000	/sdcard/Music/y10.mp3
+Song 11	More Bands 11	More Albums 11		Pop	1	180000	/sdcard/Music/y11.mp3
+Song 12	More Bands 12	More Albums 12		Pop	1	180000	/sdcard/Music/y12.mp3
+Song 13	More Bands 13	More Albums 13		Pop	1	180000	/sdcard/Music/y13.mp3
+Song 14	More Bands 14	More Albums 14		Pop	1	180000	/sdcard/Music/y14.mp3
+Song 15	More Bands 15	More Albums 15		Pop	1	180000	/sdcard/Music/y15.mp3
+Song 16	More Bands 16	More Albums 16		Pop	1	180000	/sdcard/Music/y16.mp3
+Song 17	More Bands 17	More Albums 17		Pop	1	180000	/sdcard/Music/y17.mp3
+Song 18	More Bands 18	More Albums 18		Pop	1	180000	/sdcard/Music/y18.mp3
+Song 19	More Bands 19	More Albums 19		Pop	1	180000	/sdcard/Music/y19.mp3
+Song 20	More Bands 20	More Albums 20		Pop	1	180000	/sdcard/Music/y20.mp3
+Song 21	More Bands 21	More Albums 21		Pop	1	180000	/sdcard/Music/y21.mp3
+Song 22	More Bands 22	More Albums 22		Pop	1	180000	/sdcard/Music/y22.mp3
+Song 23	More Bands 23	More Albums 23		Pop	1	180000	/sdcard/Music/y23.mp3
+Song 24	More Bands 24	More Albums 24		Pop	1	180000	/sdcard/Music/y24.mp3
+Song 25	More Bands 25	More Albums 25		Pop	1	180000	/sdcard/Music/y25.mp3
+Song 26	More Bands 26	More Albums 26		Pop	1	180000	/sdcard/Music/y26.mp3
+Song 27	More Bands 27	More Albums 27		Pop	1	180000	/sdcard/Music/y27.mp3
+Song 28	More Bands 28	More Albums 28		Pop	1	180000	/sdcard/Music/y28.mp3
+Song 29	More Bands 29	More Albums 29		Pop	1	180000	/sdcard/Music/y29.mp3
+Song 30	More Bands 30	More Albums 30		Pop	1	180000	/sdcard/Music/y30.mp3

@@ -1,0 +1,20 @@
+# 1041 and 1051: Now Playing and the pictures page on a wider screen (ZRUN_ENV="ZWIDTH=408
+# ZHEIGHT=843", with android/library/wide.tsv): an artist's play button, Now Playing with its
+# controls, back to the main menu, pictures (1051: no main menu showing at the bottom)
+15000 snap               # the main menu (no lock screen since 1021)
+3000 110 100             # music
+4000 165 85              # the ARTISTS heading
+3000 120 218             # the first artist (Harbor Lights): the artist page
+3000 36 157              # its play button
+4000 snap                # Now Playing
+0 tree
+1000 204 400             # a tap shows the controls
+600 snap
+1500 key back
+1500 key back
+1500 key back
+2000 snap                # the main menu
+1000 130 225             # pictures
+4000 snap
+1000 key volup           # the volume overlay (the HUD, services.exe) over pictures
+400 snap

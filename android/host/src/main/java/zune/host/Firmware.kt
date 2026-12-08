@@ -31,11 +31,12 @@ object Firmware {
     /** A web link the firmware opens ($ZOPEN, android/shim/browser.c; MainActivity opens it). */
     fun open(context: Context) = File(run(context), "open")
 
-    /** The firmware's screen: the Zune HD's 272 wide, and as tall as the phone's shape below
-     *  Android's status bar makes it ($ZHEIGHT: android/shim/gwes.c and egl.c, and xuitree.c
-     *  fits each page to it; 1027). The Zune HD's own was 480; a Pixel 7's 1080 by 2400, less
-     *  the status bar, gives about 575. Screen.kt maps touches back to it. */
-    const val WIDTH = 272
+    /** The firmware's screen: 1.5 times the Zune HD's 272 wide, so everything is drawn smaller
+     *  and more fits (1041), and as tall as the phone's shape below Android's status bar makes
+     *  it ($ZWIDTH and $ZHEIGHT: android/shim/gwes.c and egl.c, and xuitree.c fits each page to
+     *  it; 1027). The Zune HD's own was 272 by 480; a Pixel 7's 1080 by 2400, less the status
+     *  bar, gives 408 by about 843. Screen.kt maps touches back to it. */
+    const val WIDTH = 408
     @Volatile var height = 480
         private set
 
@@ -50,11 +51,11 @@ object Firmware {
 
     fun height(context: Context): Int {
         val (w, h) = room(context)
-        return (WIDTH * h / w).roundToInt().coerceIn(480, 1024)
+        return (WIDTH * h / w).roundToInt().coerceIn(480, 1280)
     }
 
     /** How many times bigger zrun draws ($ZSCALE, android/shim/egl.c): the screen at the
-     *  phone's own resolution, as large as it fits (a Pixel 7: 1080 / 272, about 3.97). */
+     *  phone's own resolution, as large as it fits (a Pixel 7: 1080 / 408, about 2.65). */
     fun scale(context: Context): Float {
         val (w, h) = room(context)
         return minOf(w / WIDTH, h / height(context)).coerceIn(1f, 8f)
@@ -110,6 +111,7 @@ object Firmware {
                 p.environment()["ZVOLUME"] = "phone"  // Android's volume buttons and overlay
                 p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
                 height = height(context)
+                p.environment()["ZWIDTH"] = WIDTH.toString()
                 p.environment()["ZHEIGHT"] = height.toString()
                 val code = p.start().waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
