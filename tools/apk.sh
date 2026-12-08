@@ -20,6 +20,7 @@ mkdir -p "$stage/jniLibs/arm64-v8a" "$stage/assets/firmware/Windows"
 cp "$link/zrun" "$stage/jniLibs/arm64-v8a/libzrun.so"
 cp "$link/image.txt" "$link/image.bin" "$stage/assets/firmware/"
 cp "$root/extracted/NK/files/." "$root/extracted/EXT/files/." "$stage/assets/firmware/Windows/" -r
+python "$root/tools/splash.py" "$stage/assets/firmware/splash.png"   # the loading screen's bar (Screen.kt)
 (cd "$stage/assets/firmware" && ls Windows > files.txt &&
     cat image.txt image.bin "$stage/jniLibs/arm64-v8a/libzrun.so" | cksum | cut -d' ' -f1 > stamp &&
     ls -l Windows | cksum | cut -d' ' -f1 >> stamp)

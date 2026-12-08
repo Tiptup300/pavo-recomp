@@ -4,15 +4,19 @@
 // bumped after each frame), then the frame, RGBA top row first. The view maps the file,
 // copies a frame whenever the count moves, and draws it scaled to fit. Touches go down the
 // pipe Firmware.INPUT names as lines touch.c's live() reads: "down X Y", "move X Y",
-// "up X Y" in the firmware's screen pixels, "key NAME down|up".
+// "up X Y" in the firmware's screen pixels, "key NAME down|up". Until a run's first frame
+// it shows the firmware's own start-up bar (splash()).
 package zune.host
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
+import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
@@ -33,6 +37,8 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private var map: MappedByteBuffer? = null
     private var bitmap: Bitmap? = null
     private var count = 0
+    /** Whether bitmap holds a frame of this run (else the start-up bar shows). */
+    private var framed = false
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dest = Rect()
     private val writer = Executors.newSingleThreadExecutor()
@@ -44,7 +50,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     private val tick = object : Runnable {
         override fun run() {
-            if (poll()) invalidate()
+            if (poll() || !framed) invalidate()
             postOnAnimation(this)
         }
     }
@@ -69,6 +75,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         val b = bitmap ?: return false
         m.position(16)
         b.copyPixelsFromBuffer(m.slice())
+        framed = true
         if (onFirstFrame != null) {
             val at = IntArray(2).also { getLocationOnScreen(it) }
             val r = place(b)
@@ -82,11 +89,16 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     /** A reopened app finds the last run's screen and pipe until Firmware.start makes new
      *  ones: when the files change under the view, it lets go of the old ones (a frozen
-     *  frame, and touches into a pipe no zrun reads). */
+     *  frame, and touches into a pipe no zrun reads), and the start-up bar shows until the
+     *  new run's first frame (1029: the old frame stayed until then, which after a new build
+     *  is a while). */
     private fun stale() {
         if (map != null && inode(file) != screenInode) {
             map = null
             count = 0
+            bitmap = null
+            framed = false
+            splashFrom = SystemClock.uptimeMillis()
         }
         val f = fd ?: return
         if (inode(pipe) != pipeInode) writer.execute {
@@ -120,18 +132,51 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     override fun onDraw(canvas: Canvas) {
         canvas.drawColor(Color.BLACK)
-        val b = bitmap ?: return
-        canvas.drawBitmap(b, null, place(b), paint)
+        val b = bitmap
+        if (b != null && framed) canvas.drawBitmap(b, null, place(b), paint) else splash(canvas)
     }
+
+    /** zsplash.exe's start (FUN_00011e48, FUN_00011c84), over and over until a frame comes: its
+     *  bitmap (the colour ramp, 1 by 380: tools/splash.py, staged by apk.sh) stretched 48 wide,
+     *  its bottom rising from the bottom of a 380-high band in the screen's middle, 5 pixels
+     *  every 32 ms after a quarter second; held a second at full height, then faded out in
+     *  steps of 0.05 every 16 ms. */
+    private fun splash(canvas: Canvas) {
+        val bar = ramp ?: return
+        val t = (SystemClock.uptimeMillis() - splashFrom) % SPLASH_MS
+        val rise = ((t - RISE_FROM) / 32 * 5).coerceIn(0L, bar.height.toLong()).toInt()
+        if (rise == 0) return
+        val alpha = if (t < FADE_FROM) 1f else (1f - (t - FADE_FROM) / 16 * 0.05f).coerceAtLeast(0f)
+        val r = place(Firmware.WIDTH, Firmware.height)
+        val s = r.width().toFloat() / Firmware.WIDTH
+        val left = r.left + (Firmware.WIDTH - BAR_WIDTH) / 2f * s
+        val bottom = r.top + (Firmware.height + bar.height) / 2f * s
+        rampFrom.set(0, bar.height - rise, bar.width, bar.height)
+        rampTo.set(left, bottom - rise * s, left + BAR_WIDTH * s, bottom)
+        rampPaint.alpha = (alpha * 255).toInt()
+        canvas.drawBitmap(bar, rampFrom, rampTo, rampPaint)
+    }
+
+    private val ramp: Bitmap? = try {
+        context.assets.open("firmware/splash.png").use { BitmapFactory.decodeStream(it) }
+    } catch (e: Exception) {
+        null
+    }
+    private val rampPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val rampFrom = Rect()
+    private val rampTo = RectF()
+    private var splashFrom = SystemClock.uptimeMillis()
 
     /** The frame scaled to fit the view below Android's status bar (the firmware's screen is
      *  as tall as that room, Firmware.height), centred. */
-    private fun place(b: Bitmap): Rect {
+    private fun place(b: Bitmap): Rect = place(b.width, b.height)
+
+    private fun place(bw: Int, bh: Int): Rect {
         val top = rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())?.top ?: 0
         val room = height - top
-        val scale = minOf(width.toFloat() / b.width, room.toFloat() / b.height)
-        val w = (b.width * scale).toInt()
-        val h = (b.height * scale).toInt()
+        val scale = minOf(width.toFloat() / bw, room.toFloat() / bh)
+        val w = (bw * scale).toInt()
+        val h = (bh * scale).toInt()
         dest.set((width - w) / 2, top + (room - h) / 2, (width + w) / 2, top + (room + h) / 2)
         return dest
     }
@@ -235,6 +280,11 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     companion object {
         private const val MAGIC = 0x5243535a  // "ZSCR"
+        /** The start-up bar (splash()): its width in firmware pixels, and its timing in ms. */
+        private const val BAR_WIDTH = 48
+        private const val RISE_FROM = 250L
+        private const val FADE_FROM = 3714L  // 77 rises of 32 ms, then a second
+        private const val SPLASH_MS = 4050L  // and 21 fading steps of 16 ms
         /** Android's back gesture gives up on a touch that hasn't gone across by then. */
         private val BACK_TIMEOUT = minOf(ViewConfiguration.getLongPressTimeout(), 250).toLong()
     }
