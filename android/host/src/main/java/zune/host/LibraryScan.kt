@@ -18,6 +18,8 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.database.Cursor
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
 import android.provider.MediaStore.Audio.Albums
 import android.provider.MediaStore.Audio.Media
 import android.provider.MediaStore.Images
@@ -186,14 +188,18 @@ object LibraryScan {
         return true
     }
 
-    /** A video's thumbnails in [dir], made from MediaStore's when missing; false when it has none. */
+    /** A video's thumbnails in [dir], made when missing: its frame at a third of its length
+     *  (1036; vID.third marks them made so, and those made before from MediaStore's are made
+     *  again once), else MediaStore's; false when it has none. library.c links the firmware's
+     *  files to these, so a remade one shows at once. */
     private fun videoThumbs(context: Context, id: Long, dir: File, scale: Float): Boolean {
-        if (File(dir, "v$id.tiny.jpg").exists()) return true
+        val third = File(dir, "v$id.third")
+        if (third.exists() && File(dir, "v$id.tiny.jpg").exists()) return true
         if (File(dir, "v$id.none").exists()) return false
         val w = (100 * scale).roundToInt()
-        val picture = try {
-            context.contentResolver.loadThumbnail(
-                ContentUris.withAppendedId(Video.Media.EXTERNAL_CONTENT_URI, id), Size(w, w), null)
+        val uri = ContentUris.withAppendedId(Video.Media.EXTERNAL_CONTENT_URI, id)
+        val picture = frameAtThird(context, uri, 3 * w) ?: try {
+            context.contentResolver.loadThumbnail(uri, Size(w, w), null)
         } catch (e: Exception) {
             null
         }
@@ -204,7 +210,24 @@ object LibraryScan {
         save(crop(picture, w, w), File(dir, "v$id.thumb.jpg"))
         val t = (24 * scale).roundToInt()
         save(crop(picture, t, t), File(dir, "v$id.tiny.jpg"))
+        third.writeText("")
         return true
+    }
+
+    /** The video's frame at a third of its length (the nearest sync frame), fitted in a [box]
+     *  square: at three times the thumbnail's side, a frame up to 3 to 1 still covers the
+     *  thumbnail's square. Null when it can't be read. */
+    private fun frameAtThird(context: Context, uri: Uri, box: Int): Bitmap? {
+        val r = MediaMetadataRetriever()
+        return try {
+            r.setDataSource(context, uri)
+            val ms = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: return null
+            r.getScaledFrameAtTime(ms * 1000 / 3, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, box, box)
+        } catch (e: Exception) {
+            null
+        } finally {
+            r.release()
+        }
     }
 
     /** [picture] filling [w] by [h], its middle kept. */
