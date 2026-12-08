@@ -1,0 +1,20 @@
+# Phase 2 of 1047 in the app (tools/apptest.py --video --live): the video paused (the play
+# button: a tap on the controls comes too late on the slow emulator), out of sight and back
+# (the same picture: a seek to the sound's time), played on, then back to the videos page
+# (the video's layer hidden: no picture left under the page)
+25000 snap               # the main menu
+3000 115 163             # videos
+8000 snap
+2000 60 195              # the series Trips: its one video plays
+12000 snap               # playing
+0 key play               # pause
+5000 snap                # paused
+3000 key home            # out of sight, paused
+6000 front               # back: the same picture
+5000 snap
+3000 snap                # still the same
+0 key play               # play on
+6000 snap
+1000 key back            # the videos page
+6000 snap
+3000 snap

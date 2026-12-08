@@ -20,7 +20,9 @@ of the emulator goes to decomp/link/frames/live-NN.png.
 
 --video puts a 95 s test video with sound in /sdcard/Movies/Trips (the videos page's one
 series); in a --live script, `key home` sends the app to the background and `front` brings
-it back.
+it back; `shell CMD` runs a command on the emulator (`shell cmd uimode night yes`: the
+activity made again). When the app stops answering, Android's report (the threads' stacks)
+goes to decomp/link/app.anr.
 
 --gestures turns on Android's gesture navigation first (the phone's: back is a swipe in from
 a side edge, which `input swipe` from x 0 or 271 makes)."""
@@ -63,6 +65,33 @@ def screenshot(path):
         subprocess.run([emu.ADB, "-s", emu.DEVICE, "exec-out", "screencap", "-p"], stdout=f, check=False)
 
 
+def settle(quiet=40, most=300):
+    """Waits until System UI has kept its process for QUIET seconds. While the emulator boots
+    under load, Android kills and restarts System UI when it stops answering, and System UI
+    runs the window transitions: an app opened meanwhile may never get its window shown (a
+    black screen that no tap reaches, then "no focused window" for a key, 2026-12-08)."""
+    last, since, start = None, time.time(), time.time()
+    while time.time() - start < most:
+        pid = (emu.adb("shell", "pidof", "com.android.systemui") or "").strip()
+        if pid != last:
+            last, since = pid, time.time()
+        elif pid and time.time() - since >= quiet:
+            print(f"apptest: System UI settled after {int(time.time() - start)} s")
+            return
+        time.sleep(3)
+    print("apptest: System UI never settled")
+
+
+def focused(seconds=30):
+    """Whether the app's window gets the focus (shown and taking keys) within SECONDS."""
+    for _ in range(seconds):
+        if PKG in (emu.adb("shell", "dumpsys window | grep mCurrentFocus") or ""):
+            return True
+        time.sleep(1)
+    print("apptest: the app's window never got the focus (System UI restarted meanwhile?)")
+    return False
+
+
 def live(script, seconds, d):
     """Plays SCRIPT through `input` on the app's window, once it shows the screen."""
     at = None
@@ -99,12 +128,22 @@ def live(script, seconds, d):
             if what == "drag":
                 ms = rest[4] if len(rest) > 4 else "300"
                 emu.adb("shell", "input", "swipe", *pt(rest[0], rest[1]), *pt(rest[2], rest[3]), ms)
-            elif what == "probe":   # the app's layers and the touches zrun got so far
+            elif what == "probe":   # the app's layers, windows and input, and the touches zrun got so far
                 sf = emu.adb("shell", "dumpsys", "SurfaceFlinger", "--list")
                 print("apptest: layers:", [l for l in sf.splitlines() if "zune" in l.lower()])
-                print("apptest: touches so far:", run_as("sh", "-c", "grep -c 'touch: down' files/run/zrun.log").strip())
+                base = os.path.join(d, name[:-4])
+                for kind, cmd in (("sf", "dumpsys SurfaceFlinger"), ("window", "dumpsys window windows"),
+                                  ("input", "dumpsys input")):
+                    with open(f"{base}-{kind}.txt", "w", encoding="utf-8", newline="\n") as f:
+                        f.write(emu.adb("shell", cmd) or "")
+                win = emu.adb("shell", "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'")
+                print("apptest: focus:", " | ".join(l.strip() for l in win.splitlines()))
+                print("apptest: touches so far:", emu.adb(
+                    "shell", f"run-as {PKG} sh -c \"grep -c 'touch: down' files/run/zrun.log\"").strip())
             elif what == "front":   # the app back in front (after key home)
                 emu.adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
+            elif what == "shell":   # a command on the emulator (a dark-mode switch: the activity made again)
+                print("apptest: shell:", " ".join(rest), (emu.adb("shell", " ".join(rest)) or "").strip())
             elif what == "key":
                 emu.adb("shell", "input", "keyevent", KEYEVENTS.get(rest[0], rest[0]))
             else:
@@ -161,7 +200,9 @@ def main():
             os.remove(os.path.join(d, old))
         emu.adb("shell", "svc", "power", "stayon", "true")   # the display sleeps after a minute
         emu.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
+        settle()
         emu.adb("shell", "am", "start", "-W", "-n", f"{PKG}/.MainActivity")
+        focused()
         frames = live(script, seconds, d) if script else []
         if not script:
             time.sleep(seconds)
@@ -169,6 +210,11 @@ def main():
         with open(os.path.join(OUT, "app.logcat"), "w", encoding="utf-8", newline="\n") as f:
             f.write(emu.adb("logcat", "-d"))   # all of it, for a run that went wrong
         print("apptest: Download/Zune:", emu.adb("shell", "ls", "-l", "/sdcard/Download/Zune").strip())  # Report.kt
+        anr = emu.adb("shell", "dumpsys", "dropbox", "--print", "data_app_anr") or ""
+        if PKG in anr:   # the app stopped answering: Android's report, with the threads' stacks
+            with open(os.path.join(OUT, "app.anr"), "w", encoding="utf-8", newline="\n") as f:
+                f.write(anr)
+            print("apptest: the app stopped answering (Android's report in decomp/link/app.anr)")
         names = run_as("ls", "files/run").split()
         emu.adb("shell", "am", "force-stop", PKG)
         log = os.path.join(OUT, "app.log")

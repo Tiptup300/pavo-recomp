@@ -1,5 +1,10 @@
-# the app on the emulator: its layers and whether taps arrive (tools/apptest.py --live)
+# the app on the emulator: its layers, windows and input, and whether taps arrive
+# (tools/apptest.py --live; each probe saves dumpsys SurfaceFlinger, window and input beside
+# its screenshot)
 20000 probe
 1000 115 163             # videos
 3000 probe
+1000 key home            # the home screen, a baseline for the screenshots
+3000 front
+4000 probe
 1000 snap

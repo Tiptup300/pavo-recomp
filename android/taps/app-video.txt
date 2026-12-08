@@ -1,15 +1,17 @@
 # Phase 2 of 1047 in the app (tools/apptest.py --video --live): a video straight to the
-# compositor, its controls over it, then the app out of sight and back while it plays
+# compositor, its controls over it, then the app out of sight and back while it plays. The
+# emulator is slow (a tap may reach the firmware seconds late), so each step waits long.
 25000 snap               # the main menu
 3000 115 163             # videos
-4000 snap                # the videos page: the series Trips
-3000 60 195              # the first series (a guess at the 408 layout)
-4000 snap
-3000 60 195              # its first episode, or its play
-6000 snap                # playing: the picture turned and placed as before
+8000 snap                # the videos page: the series Trips
+2000 60 195              # the first series
+8000 snap
+2000 60 195              # its play arrow: the episode plays
+10000 snap               # playing: the picture turned and placed as before
 1000 204 400             # a tap on the picture: the controls
-700 snap
+1500 snap
+6000 snap
 3000 key home            # out of sight while it plays
 10000 front              # back
-2000 snap
 3000 snap
+5000 snap

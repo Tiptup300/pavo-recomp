@@ -1,0 +1,19 @@
+# A dark-mode switch while out of sight (tools/apptest.py --video --live), with a paused
+# video waiting in the background: the activity takes it in place (the manifest's
+# configChanges), and back the same picture shows; then play on, and back to the videos page
+25000 snap               # the main menu
+3000 115 163             # videos
+8000 snap
+2000 60 195              # the series Trips: its one video plays
+12000 snap               # playing
+0 key play               # pause
+5000 snap                # paused
+2000 key home            # out of sight
+5000 shell cmd uimode night yes   # dark mode: a configuration change
+6000 front               # back: the same picture
+6000 snap
+3000 snap
+0 key play               # play on
+6000 snap
+1000 key back            # the videos page
+6000 snap
