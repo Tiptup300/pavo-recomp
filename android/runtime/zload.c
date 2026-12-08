@@ -66,7 +66,15 @@ static void change(const char *module, uint32_t at, const uint32_t *was, size_t 
  * lookup fails (E_INVALIDARG, which the callers pass back without opening anything), so
  * the lock screen never opens; asked whether it is up (request 0x10), the root answers
  * as it does with none (FUN_419ccfd0). The lock screen's own work goes with it: a 12 s
- * screen timeout while it shows, the clock, and its drag down to turn the screen off. */
+ * screen timeout while it shows, the clock, and its drag down to turn the screen off.
+ *
+ * No Radio, Social or Internet on the main menu (1022): the menu's items are gemstone's
+ * records of 7 words at 0x96d1c-0x96e4f (string, action, ..., flags at +0x14), which
+ * FUN_0006105c adds in order: Music, Videos, Pictures, Radio, Marketplace, Social,
+ * Podcasts, Audiobooks, Internet, Apps, Settings, some only when there are any. FUN_00060f04
+ * leaves out an item without flag 1 (2 in the list's mode 3; with flag 4 it is the
+ * extras list's), so those three get flags 0. The strings are strings.gem's (the first
+ * table, 1-based: 0x246 Radio, 0x248 Social, 0x23f Internet). */
 static void tailor(void) {
     static const uint32_t settings_was[] = {
         0x50, 2, 0, 0, 0x50, 4, 0, 1, 0x50, 6, 0, 0, 0x50, 7, 0, 0, 0x50, 8, 0, 0,
@@ -77,6 +85,15 @@ static void tailor(void) {
     static const uint32_t lock_was[] = {0x10, 0x419b1688, 0};   /* 0x10, L"ScreenLock", no class */
     static const uint32_t lock_now[] = {0xffffffffu};
     CHANGE("zhud_serv.dll", 0x419b1a3c, lock_was, lock_now, "lock screen's scene");
+    static const uint32_t radio_was[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 3, 0};
+    static const uint32_t radio_now[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 0, 0};
+    CHANGE("gemstone.exe", 0x96d8c, radio_was, radio_now, "main menu's Radio");
+    static const uint32_t social_was[] = {0x248, 0x60488, 6, 0x9735c, 0x800, 1, 0};
+    static const uint32_t social_now[] = {0x248, 0x60488, 6, 0x9735c, 0x800, 0, 0};
+    CHANGE("gemstone.exe", 0x96d70, social_was, social_now, "main menu's Social");
+    static const uint32_t internet_was[] = {0x23f, 0x606b4, 0xffffffffu, 0, 0, 1, 0};
+    static const uint32_t internet_now[] = {0x23f, 0x606b4, 0xffffffffu, 0, 0, 0, 0};
+    CHANGE("gemstone.exe", 0x96e18, internet_was, internet_now, "main menu's Internet");
 }
 
 int z_load(const char *dir) {

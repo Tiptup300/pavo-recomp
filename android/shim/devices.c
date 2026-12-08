@@ -14,7 +14,8 @@
  * converted) gets a stand-in channel: it opens, and each request succeeds as a device call
  * with E_NOTIMPL as the service's answer, where the shell's protocol keeps it (offset 4
  * of the request buffer). gemstone's start-up needs ZNE0: to open and answer (request 6,
- * FUN_0007a04c, which reads only the device call's result). Driver channels outside
+ * FUN_0007a04c, which reads only the device call's result). ZNE0:'s endpoints and ops,
+ * for a Smart DJ mix of the phone's songs, are smartdj.c's. Driver channels outside
  * HKLM\Services (touch, display, battery: "ZTP1:", "DSP1:", "BAT1:") are drivers.c's.
  * zconfig_serv exports ZCO_Open and ZCO_Close at one address (both return 1).
  *
@@ -45,6 +46,10 @@
 #define ZNE_SUBSCRIBE   82u
 #define ZNE_UNSUBSCRIBE 83u
 uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint32_t name);
+/* smartdj.c: the endpoints, ops and Smart DJ mixes; 1 if it took the request, with the
+ * HRESULT for offset 4 and the service's answer (0: the call succeeds; else it fails with
+ * that as the last error, as znet_serv's ZNE_IOControl does). */
+int z_net_request(uint32_t buf, uint32_t n, uint32_t *hr, uint32_t *answer);
 
 struct service {
     char key[64], prefix[8], dll[64];
@@ -263,20 +268,23 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
         return 0;
     }
     struct device *d = z_data(o);
-    uint32_t r = 0;
+    uint32_t r = 0, answer = 0;
     if (!d->s->init) {                       /* a stand-in: "not implemented" */
         uint32_t buf = in ? in : out, n = in ? nin : nout;
         uint32_t req = buf && n >= 2 ? ((uint16_t *)Z_MEM(buf))[0] : 0xffff, hr = E_NOTIMPL;
-        if (!strcmp(d->s->prefix, "ZNE") && req == ZNE_SUBSCRIBE && n >= 16) {
+        int zne = !strcmp(d->s->prefix, "ZNE");
+        if (zne && req == ZNE_SUBSCRIBE && n >= 16) {
             U32(buf)[3] = shim_CreateEventW(0, 1, 0, 0);
             hr = 0;
-        } else if (!strcmp(d->s->prefix, "ZNE") && req == ZNE_UNSUBSCRIBE)
+        } else if (zne && req == ZNE_UNSUBSCRIBE)
             hr = 0;
+        else if (zne)
+            z_net_request(buf, n, &hr, &answer);
         if (buf && n >= 8)
             U32(buf)[1] = hr;
         if (nret)
             U32(nret)[0] = 0;
-        r = 1;
+        r = !answer;
     } else if (d->s->ioctl) {
         struct dcall c = {.a = {code, in, nin, out, nout, nret}, .d = d};
         r = in_services(ioctl_here, &c);
@@ -284,6 +292,8 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
         z_set_error(ERROR_NOT_SUPPORTED);
     trace(d->s, code, in ? in : out, in ? nin : nout, r);
     z_drop(o);
+    if (answer)
+        z_set_error(answer);
     return r;
 }
 

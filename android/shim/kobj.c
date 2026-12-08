@@ -342,6 +342,25 @@ uint32_t shim_CreateSemaphoreW(uint32_t sa, uint32_t initial, uint32_t max, uint
     return create(&o, name, 1);
 }
 
+/* No firmware module in the build imports it; the network stand-in releases gemstone's
+ * semaphores with it (smartdj.c). prev: a firmware address for the count before, or 0. */
+uint32_t shim_ReleaseSemaphore(uint32_t h, uint32_t n, uint32_t prev) {
+    int ok = 0;
+    pthread_mutex_lock(&K->lock);
+    struct slot *s = get(h, K_SEMAPHORE);
+    if (s && ((int32_t)n <= 0 || n > s->o->max - s->o->count))
+        z_set_error(ERROR_INVALID_PARAMETER);
+    else if (s) {
+        if (prev)
+            U32(prev)[0] = s->o->count;
+        s->o->count += n;
+        pthread_cond_broadcast(&K->cond);
+        ok = 1;
+    }
+    pthread_mutex_unlock(&K->lock);
+    return ok;
+}
+
 /* ---- threads ---- */
 
 #define CREATE_SUSPENDED 0x4u

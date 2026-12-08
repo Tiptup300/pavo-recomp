@@ -399,8 +399,9 @@ static uint32_t named(uint32_t type, const char *name, uint32_t artist, const ch
     return id;
 }
 
-/* Each song's id, host file and duration (ms), for playback. */
-struct song { uint32_t id, ms; char *path; };
+/* Each song's id, host file and duration (ms), for playback, and its artist (the album
+ * artist when it has none) and genre, for a Smart DJ mix (smartdj.c). */
+struct song { uint32_t id, ms; char *path, *artist, *genre; };
 static struct song *songs_by_id;
 static int nsongs, songcap;
 
@@ -414,6 +415,16 @@ const char *z_library_song(uint32_t id, uint32_t *ms) {
     fprintf(stderr, "zrt: library: no song 0x%08x of %d (0x%08x to 0x%08x) in %s\n", id, nsongs,
             nsongs ? songs_by_id[0].id : 0, nsongs ? songs_by_id[nsongs - 1].id : 0, z_proc_name(z_proc));
     return 0;
+}
+
+/* Song i's id, artist and genre; 0 past the last. In services.exe, the fill's process. */
+int z_library_tags(int i, uint32_t *id, const char **artist, const char **genre) {
+    if (i < 0 || i >= nsongs)
+        return 0;
+    *id = songs_by_id[i].id;
+    *artist = songs_by_id[i].artist;
+    *genre = songs_by_id[i].genre;
+    return 1;
 }
 
 /* A video's thumbnails from the scan, and its series' when it has none yet: the series'
@@ -611,7 +622,8 @@ void z_library_fill(void) {
         }
         if (nsongs == songcap)
             songs_by_id = realloc(songs_by_id, (songcap = songcap ? 2 * songcap : 64) * sizeof *songs_by_id);
-        songs_by_id[nsongs++] = (struct song){s, (uint32_t)atoi(field[6]), strdup(field[7] ? field[7] : "")};
+        songs_by_id[nsongs++] = (struct song){s, (uint32_t)atoi(field[6]), strdup(field[7] ? field[7] : ""),
+                                              strdup(*artist ? artist : album_artist), strdup(field[4])};
         songs += !video;
         videos += video;
     }
