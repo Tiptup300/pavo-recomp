@@ -35,6 +35,7 @@
 #include <SLES/OpenSLES_Android.h>
 #include <android/hardware_buffer.h>
 #include <android/native_window.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <media/NdkImageReader.h>
 #include <media/NdkMediaCodec.h>
@@ -719,7 +720,7 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     video_stop(p);
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
-        fprintf(stderr, "zrt: dshow: %s doesn't open\n", path);
+        fprintf(stderr, "zrt: dshow: %s doesn't open (errno %d)\n", path, errno);
         return VFW_E_NOT_FOUND;
     }
     off_t size = lseek(fd, 0, SEEK_END);

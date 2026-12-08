@@ -1,0 +1,5 @@
+# the app on the emulator: its layers and whether taps arrive (tools/apptest.py --live)
+20000 probe
+1000 115 163             # videos
+3000 probe
+1000 snap

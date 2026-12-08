@@ -33,6 +33,7 @@
 #include <GLES2/gl2.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include "shim.h"
@@ -183,6 +184,7 @@ struct layer {
     int on, ui_ok, hud_ok;
     int presented, old;
     unsigned drawn[2];                       /* frames gemstone's pages and the HUD drew, for the log */
+    int dark;                                /* the app is out of sight (touch.c's display off) */
     uint32_t px[];                           /* ui, video, hud */
 };
 static struct layer *layer;
@@ -626,6 +628,14 @@ void z_video_off(void) {
 }
 
 /* the frames drawn so far by gemstone's pages and by the HUD (touch.c's log) */
+/* The app out of sight (touch.c, services.exe), for every process: the firmware was told
+ * its display is off, which stops its drawing on a timer but not an animation already
+ * running (Now Playing's big sliding artist name); so each frame of the pages or the HUD
+ * waits DARK_MS before it goes while it lasts: two frames a second at most, unseen. */
+#define DARK_MS 500
+void z_screen_dark(int dark) { __atomic_store_n(&layer->dark, dark, __ATOMIC_RELEASE); }
+int z_screen_off(void) { return __atomic_load_n(&layer->dark, __ATOMIC_ACQUIRE); }
+
 void z_frames_drawn(unsigned *pages, unsigned *hud) {
     *pages = __atomic_load_n(&layer->drawn[0], __ATOMIC_RELAXED);
     *hud = __atomic_load_n(&layer->drawn[1], __ATOMIC_RELAXED);
@@ -677,6 +687,10 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     int pages = w && !strcmp(who, "gemstone"), hud = w == LAYER_W && h == LAYER_H && !strcmp(who, "services");
     if (pages || hud)
         __atomic_add_fetch(&layer->drawn[hud], 1, __ATOMIC_RELAXED);
+    if ((pages || hud) && z_screen_off()) {
+        struct timespec t = {0, DARK_MS * 1000000L};
+        nanosleep(&t, 0);
+    }
     /* a presenter failed somewhere: this frame is read back from the app's buffer the old
      * way, and the surface goes the old way after it */
     int old = pr && __atomic_load_n(&layer->old, __ATOMIC_ACQUIRE);

@@ -1,6 +1,6 @@
 """apptest: the host app (android/host) loads and runs the firmware on the emulator.
 
-    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--keep]
+    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--video] [--keep]
 
 Builds the APK (tools/zlink.py first with --link, then tools/apk.sh), starts the headless
 emulator (tools/emu.py), puts scantest's tagged test songs in /sdcard/Music and has
@@ -17,6 +17,10 @@ instead: once the app shows the firmware's screen (Screen.kt logs where), each l
 an `input` tap, swipe or key event on the app's window, so the touches take the app's way
 in (Screen.kt, the pipe, touch.c's live()). Before each line, and at the end, a screenshot
 of the emulator goes to decomp/link/frames/live-NN.png.
+
+--video puts a 95 s test video with sound in /sdcard/Movies/Trips (the videos page's one
+series); in a --live script, `key home` sends the app to the background and `front` brings
+it back.
 
 --gestures turns on Android's gesture navigation first (the phone's: back is a swipe in from
 a side edge, which `input swipe` from x 0 or 271 makes)."""
@@ -50,7 +54,7 @@ def pull(name, local):
                        stdout=f, check=False)
 
 
-KEYEVENTS = {"back": "KEYCODE_BACK", "play": "KEYCODE_MEDIA_PLAY_PAUSE", "volup": "KEYCODE_VOLUME_UP",
+KEYEVENTS = {"home": "KEYCODE_HOME", "back": "KEYCODE_BACK", "play": "KEYCODE_MEDIA_PLAY_PAUSE", "volup": "KEYCODE_VOLUME_UP",
              "voldown": "KEYCODE_VOLUME_DOWN"}
 
 
@@ -95,6 +99,12 @@ def live(script, seconds, d):
             if what == "drag":
                 ms = rest[4] if len(rest) > 4 else "300"
                 emu.adb("shell", "input", "swipe", *pt(rest[0], rest[1]), *pt(rest[2], rest[3]), ms)
+            elif what == "probe":   # the app's layers and the touches zrun got so far
+                sf = emu.adb("shell", "dumpsys", "SurfaceFlinger", "--list")
+                print("apptest: layers:", [l for l in sf.splitlines() if "zune" in l.lower()])
+                print("apptest: touches so far:", run_as("sh", "-c", "grep -c 'touch: down' files/run/zrun.log").strip())
+            elif what == "front":   # the app back in front (after key home)
+                emu.adb("shell", "am", "start", "-n", f"{PKG}/.MainActivity")
             elif what == "key":
                 emu.adb("shell", "input", "keyevent", KEYEVENTS.get(rest[0], rest[0]))
             else:
@@ -125,6 +135,9 @@ def main():
         zrun.sdcard_ready()
         for f, *_ in scantest.SONGS:
             emu.adb("push", os.path.join(folder, f), f"/sdcard/Music/{f}")
+        if "--video" in args:   # a 95 s video with sound (zrun's test video), the series Trips
+            emu.adb("shell", "mkdir -p /sdcard/Movies/Trips")
+            emu.adb("push", os.path.join(OUT, "songs", "v1.mp4"), "/sdcard/Movies/Trips/v1.mp4")
         emu.adb("shell", "content", "call", "--uri", "content://media/", "--method", "scan_volume",
                 "--arg", "external_primary")
         for _ in range(60):                  # the package service comes a little after boot

@@ -106,8 +106,6 @@ static void post(int x, int y, uint32_t flags) {
 #define IOCTL_ZAM_API 0x204u
 #define ZAM_POST 0x26u
 
-static int dark;
-int z_screen_off(void) { return __atomic_load_n(&dark, __ATOMIC_ACQUIRE); }
 
 static void display(int on) {
     static uint32_t req;                     /* the request, 84 bytes in the arena */
@@ -122,7 +120,7 @@ static void display(int on) {
     static unsigned pages, hud;              /* drawn before it went off */
     unsigned p, h;
     z_frames_drawn(&p, &h);
-    __atomic_store_n(&dark, !on, __ATOMIC_RELEASE);
+    z_screen_dark(!on);
     uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_API, 0, 0, req, 0x54, 0, 0);
     if (on)
         fprintf(stderr, "zrt: touch: the display on%s; while it was off %u page frames and %u of the HUD's\n",

@@ -180,6 +180,7 @@ void z_present_reclaim(struct present *p);
 /* touch.c: whether the app is out of sight (it said "screen off"): the firmware was told the
  * display is off, and the video draws nothing (dshow.c) */
 int z_screen_off(void);
+void z_screen_dark(int dark);                /* egl.c: kept in the memory every process shares */
 /* egl.c: the frames gemstone's pages and the HUD have drawn so far */
 void z_frames_drawn(unsigned *pages, unsigned *hud);
 /* glyphs.c: text at the scale */
