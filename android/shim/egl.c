@@ -253,9 +253,11 @@ uint32_t shim_eglCreateWindowSurface(uint32_t dpy, uint32_t cfg, uint32_t window
         fprintf(stderr, "zrt: egl: window 0x%x: a %dx%d pbuffer (scale %g)\n", window, w, h, z_scale);
     uint32_t r = put(E_SURFACE, s, w, h);
     uint32_t i = r - Z_EGL_LO - 1;
+    EGLDisplay d = DPY(dpy);                 /* outside elock: get() takes it */
+    EGLConfig c = CFG(cfg);
     pthread_mutex_lock(&elock);
     if (r)
-        egl[i].dpy = DPY(dpy), egl[i].cfg = CFG(cfg), egl[i].pr = pr;
+        egl[i].dpy = d, egl[i].cfg = c, egl[i].pr = pr;
     pthread_mutex_unlock(&elock);
     return r;
 }

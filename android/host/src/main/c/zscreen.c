@@ -9,8 +9,9 @@
  * stacked video, pages, HUD over a black backdrop, the buffer scaled into the frame's place
  * (place) and the pages and HUD mirrored top to bottom (GL's rows go bottom first). A frame
  * goes on screen in a transaction, one at a time per layer: the next waits, ready, until
- * the one before is presented, whose completion also gives back the frame it replaced with
- * its release fence; so zrun draws at the screen's pace. Without a surface (the app in the
+ * the one before is committed (taken for the next refresh), and the completion of each
+ * (once presented) gives back the frame it replaced, with its release fence; so zrun draws
+ * at the screen's pace, a frame a refresh at most. Without a surface (the app in the
  * background) the newest frame of each layer is kept for the next one and the others go
  * back 100 ms after they came. A buffer is free (zrun's), ready, pending (in a transaction
  * not yet complete), shown, or held (going back); its lap, counted by zrun at each
@@ -73,16 +74,19 @@ struct layer {
     ASurfaceControl *sc;
 };
 
-/* A transaction's buffers, for its completion: the one it put on screen (set) and the one
- * that replaces (prev); for a detach, the pending and the shown one. */
+/* A transaction's buffers, for its commit and completion: the one it put on screen (set)
+ * and the one that replaces (prev); for a detach, the pending and the shown one. want and
+ * got: its callbacks (1 commit, 2 completion), freed when both came. */
 struct tx {
-    struct tx *next;
-    int detach, n;
+    int detach, n, want, got;
     struct { int layer, set, prev, fence; unsigned epoch, set_lap, prev_lap; ASurfaceControl *sc; } e[LAYERS];
 };
 
+/* A callback that came, for the server thread. */
+struct ev { struct ev *next; struct tx *x; int what; };
+
 static struct {
-    pthread_mutex_t mu, qmu;                 /* qmu: only the completions' list, for Android's threads */
+    pthread_mutex_t mu, qmu;                 /* qmu: only the callbacks' list, for Android's threads */
     int listen, wake, failed;
     int conn[MAXCONN];                       /* connections before their HELLO */
     struct layer l[LAYERS];
@@ -90,7 +94,7 @@ static struct {
     ASurfaceControl *back;
     ARect at;
     int placed;
-    struct tx *done;                         /* completed, newest first */
+    struct ev *done;                         /* callbacks, newest first */
     int frames;                              /* page frames shown */
 } S = {.mu = PTHREAD_MUTEX_INITIALIZER, .qmu = PTHREAD_MUTEX_INITIALIZER, .listen = -1, .wake = -1};
 
@@ -216,6 +220,7 @@ static void geometry(ASurfaceTransaction *t, int i) {
     ASurfaceTransaction_setBufferTransform(t, l->sc, i == VIDEO ? 0 : ANATIVEWINDOW_TRANSFORM_MIRROR_VERTICAL);
 }
 
+static void committed(void *ctx, ASurfaceTransactionStats *stats);
 static void completed(void *ctx, ASurfaceTransactionStats *stats);
 
 /* The layer's next frame (or its showing or hiding) onto the screen, when no transaction of
@@ -237,7 +242,7 @@ static void push(int i) {
         int k = l->ready[0];
         struct buf *b = &l->b[k];
         unready(l, k);
-        x->n = 1;
+        x->n = 1, x->want = 3;
         x->e[0].layer = i, x->e[0].epoch = l->epoch, x->e[0].sc = l->sc, x->e[0].fence = -2;
         x->e[0].set = k, x->e[0].set_lap = b->lap;
         x->e[0].prev = l->shown, x->e[0].prev_lap = l->shown >= 0 ? l->b[l->shown].lap : 0;
@@ -245,6 +250,7 @@ static void push(int i) {
         ASurfaceTransaction_setBuffer(t, l->sc, b->hb, b->fence);   /* it has the fence now */
         b->fence = -1, b->state = B_PENDING;
         l->pending = k, l->tx = x;
+        ASurfaceTransaction_setOnCommit(t, x, committed);
         ASurfaceTransaction_setOnComplete(t, x, completed);
     }
     if (l->told != show) {
@@ -256,8 +262,24 @@ static void push(int i) {
     ASurfaceTransaction_delete(t);
 }
 
-/* On one of Android's threads: the release fences, while the stats last, and the rest for
- * the server thread. */
+/* On one of Android's threads: the callback, for the server thread. */
+static void came(struct tx *x, int what) {
+    struct ev *e = malloc(sizeof *e);
+    if (!e)
+        return;                              /* zrun takes the buffers back after 250 ms */
+    e->x = x, e->what = what;
+    pthread_mutex_lock(&S.qmu);
+    e->next = S.done, S.done = e;
+    pthread_mutex_unlock(&S.qmu);
+    uint64_t one = 1;
+    if (write(S.wake, &one, sizeof one) < 0) {
+    }
+}
+
+/* (no fences may be asked for at a commit) */
+static void committed(void *ctx, ASurfaceTransactionStats *stats) { came(ctx, 1); }
+
+/* the release fences, while the stats last */
 static void completed(void *ctx, ASurfaceTransactionStats *stats) {
     struct tx *x = ctx;
     ASurfaceControl **scs = 0;
@@ -272,15 +294,27 @@ static void completed(void *ctx, ASurfaceTransactionStats *stats) {
     for (int j = 0; j < x->n; j++)
         if (x->e[j].fence == -2)
             x->e[j].fence = -1;
-    pthread_mutex_lock(&S.qmu);
-    x->next = S.done, S.done = x;
-    pthread_mutex_unlock(&S.qmu);
-    uint64_t one = 1;
-    if (write(S.wake, &one, sizeof one) < 0) {
+    came(x, 2);
+}
+
+/* The transaction's buffer is the layer's now (taken for the next refresh): the next frame
+ * may go. */
+static void commit(struct tx *x) {
+    struct layer *l = &S.l[x->e[0].layer];
+    if (x->detach || x->e[0].epoch != l->epoch || l->tx != x)
+        return;
+    int k = x->e[0].set;
+    l->tx = 0, l->pending = -1;
+    if (l->b[k].state == B_PENDING && l->b[k].lap == x->e[0].set_lap) {
+        l->b[k].state = B_SHOWN, l->shown = k;
+        if (x->e[0].layer == PAGES)
+            __atomic_add_fetch(&S.frames, 1, __ATOMIC_RELEASE);
     }
 }
 
-static void finish(struct tx *x) {
+/* Presented: the frame it replaced goes back to zrun. */
+static void complete(struct tx *x) {
+    commit(x);                               /* in case its commit never came */
     for (int j = 0; j < x->n; j++) {
         struct layer *l = &S.l[x->e[j].layer];
         int fence = x->e[j].fence;
@@ -293,15 +327,6 @@ static void finish(struct tx *x) {
             give_back(l, x->e[j].set, x->e[j].set_lap, B_PENDING, fence >= 0 ? dup(fence) : -1);
             give_back(l, x->e[j].prev, x->e[j].prev_lap, B_SHOWN, fence);
             continue;
-        }
-        if (l->tx == x) {
-            int k = x->e[j].set;
-            l->tx = 0, l->pending = -1;
-            if (l->b[k].state == B_PENDING && l->b[k].lap == x->e[j].set_lap) {
-                l->b[k].state = B_SHOWN, l->shown = k;
-                if (x->e[j].layer == PAGES)
-                    __atomic_add_fetch(&S.frames, 1, __ATOMIC_RELEASE);
-            }
         }
         give_back(l, x->e[j].prev, x->e[j].prev_lap, B_SHOWN, fence);
     }
@@ -486,16 +511,22 @@ static void *serve(void *arg) {
                 words(who[j] - 100);
         }
         pthread_mutex_lock(&S.qmu);
-        struct tx *d = S.done, *in_order = 0;
+        struct ev *d = S.done, *in_order = 0;
         S.done = 0;
         pthread_mutex_unlock(&S.qmu);
         while (d) {                          /* oldest first */
-            struct tx *next = d->next;
+            struct ev *next = d->next;
             d->next = in_order, in_order = d, d = next;
         }
         while (in_order) {
-            struct tx *next = in_order->next;
-            finish(in_order);
+            struct ev *next = in_order->next;
+            struct tx *x = in_order->x;
+            if (in_order->what == 1)
+                commit(x);
+            else
+                complete(x);
+            if ((x->got |= in_order->what) == x->want)
+                free(x);
             free(in_order);
             in_order = next;
         }
@@ -522,7 +553,7 @@ static void unattach(void) {
     ASurfaceTransaction *t = ASurfaceTransaction_create();
     struct tx *x = calloc(1, sizeof *x);
     if (t && x) {
-        x->detach = 1;
+        x->detach = 1, x->want = 2;
         for (int i = 0; i < LAYERS; i++) {
             struct layer *l = &S.l[i];
             if (!l->sc)

@@ -154,6 +154,12 @@ compositor stacks the layers.
     it: its own mutex and the eventfd), the buffer it replaced comes back to zrun with its
     release fence, and the next ready one goes out. A HIDE gives the ready ones back
     unshown.
+  - Found on the phone (2026-12-08): waiting for each frame's completion (once presented,
+    about two refreshes) held the pages near 38 frames a second (2270 in a minute, zrun
+    waiting for a buffer on three frames in four). Now the next frame goes at the previous
+    one's commit (ASurfaceTransaction_setOnCommit: taken for the next refresh), and the
+    completion only gives back the frame replaced: a frame a refresh at most. The owner:
+    "It does feel a lot snapper".
   - Detached (the app in the background): the newest frame of each layer is kept for the
     next attach and the others come back to zrun 100 ms after they came, so the firmware
     draws ten to twenty frames a second unseen. HIDE and FRAME keep the layer's state.

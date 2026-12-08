@@ -23,6 +23,7 @@ import android.os.SystemClock
 import android.system.Os
 import android.system.OsConstants
 import android.util.Log
+import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -64,13 +65,39 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         }
     }
 
+    /** 1048, the owner's "ugly fps display in top right": the page frames shown in the last
+     *  second (the compositor's commits in mode 1, the frames copied from the file in mode 0),
+     *  white on black in the frame's top right corner, counted and drawn once a second. */
+    private var fps = 0
+    private var copied = 0
+    private var meterCount = 0
+    private var meterAt = 0L
+    private val meterText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.WHITE
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14f, resources.displayMetrics)
+    }
+    private val meterBack = Paint().apply { color = Color.BLACK }
+    private val meterTick = object : Runnable {
+        override fun run() {
+            val n = if (mode == 1) Zscreen.shown() else copied
+            val t = SystemClock.uptimeMillis()
+            if (meterAt > 0) fps = ((n - meterCount) * 1000L / maxOf(1L, t - meterAt)).toInt()
+            meterCount = n
+            meterAt = t
+            if (framed) invalidate()
+            postDelayed(this, 1000)
+        }
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         postOnAnimation(tick)
+        postDelayed(meterTick, 1000)
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
+        removeCallbacks(meterTick)
         super.onDetachedFromWindow()
     }
 
@@ -94,6 +121,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         val b = bitmap ?: return false
         m.position(HEAD)
         b.copyPixelsFromBuffer(m.slice())
+        copied++
         framed = true
         first()
         return true
@@ -162,11 +190,21 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
             canvas.clipOutRect(place(fw, fh))
             canvas.drawColor(Color.BLACK)
             canvas.restore()
-            return
+        } else {
+            canvas.drawColor(Color.BLACK)
+            val b = bitmap
+            if (b != null && framed) canvas.drawBitmap(b, null, place(fw, fh), paint) else splash(canvas)
         }
-        canvas.drawColor(Color.BLACK)
-        val b = bitmap
-        if (b != null && framed) canvas.drawBitmap(b, null, place(fw, fh), paint) else splash(canvas)
+        if (framed) meter(canvas)
+    }
+
+    private fun meter(canvas: Canvas) {
+        val r = place(fw, fh)
+        val text = "$fps fps"
+        val pad = meterText.textSize / 3
+        val w = meterText.measureText(text)
+        canvas.drawRect(r.right - w - 2 * pad, r.top.toFloat(), r.right.toFloat(), r.top + meterText.textSize + 2 * pad, meterBack)
+        canvas.drawText(text, r.right - w - pad, r.top + pad + meterText.textSize * 0.85f, meterText)
     }
 
     /** zsplash.exe's start (FUN_00011e48, FUN_00011c84), over and over until a frame comes: its
