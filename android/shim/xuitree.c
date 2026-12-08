@@ -8,9 +8,11 @@
  *   - an element's first child at +8, next sibling at +0x10, parent at +0x18, flags at
  *     +0x1c (1 shown, 0x40000000 hidden, 0x100000 dirty) and opacity at +0x20
  *     (FUN_41836b50, FUN_41836b94, FUN_41836d08).
- * Only where xuidll is mapped: gemstone. gwes.c calls z_xui_tree_dump 1.5 s after the
+ * Only where xuidll is mapped: gemstone, and for a tap script's "tree" services.exe too
+ * (zhud_serv's HUD: the media controls). gwes.c calls z_xui_tree_dump 1.5 s after the
  * last frame and z_xui_tree_poll at each wait, which dumps when a tap script's "tree"
  * line (touch.c) has counted z_tree_step up. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -68,10 +70,18 @@ static void walk(uint32_t e, int depth) {
         float opacity, box[4];                /* width, height (+0x24), x, y (+0x2c): FUN_41838dc4, FUN_41838da0 */
         memcpy(&opacity, U32(e) + 8, 4);
         memcpy(box, U32(e) + 9, sizeof box);
-        fprintf(stderr, "zrt: xui: %*s%s %08x flags %08x%s%s opacity %g at %g,%g size %gx%g anchor %x\n", 2 * depth, "",
+        char turn[96] = "";                   /* the rotation (+0x44, a quaternion, flag 0x200) and its
+                                               * pivot (+0x54, flag 0x800): FUN_41838fe4, FUN_418391a4 */
+        if (flags & 0x200) {
+            float q[4], p[3];
+            memcpy(q, U32(e) + 17, sizeof q);
+            memcpy(p, U32(e) + 21, sizeof p);
+            snprintf(turn, sizeof turn, " turned %g %g %g %g about %g,%g", q[0], q[1], q[2], q[3], p[0], p[1]);
+        }
+        fprintf(stderr, "zrt: xui: %*s%s %08x flags %08x%s%s opacity %g at %g,%g size %gx%g anchor %x%s\n", 2 * depth, "",
                 name[0] ? name : "?", e, flags, flags & 0x100000 ? " DIRTY" : "",
                 (flags & 1) && !(flags & 0x40000000) ? "" : " hidden", opacity, box[2], box[3], box[0], box[1],
-                U32(e)[0x4a]);   /* XuiElementGetAnchor: +0x128 */
+                U32(e)[0x4a], turn);   /* XuiElementGetAnchor: +0x128 */
         walk(U32(e)[2], depth + 1);
     }
 }
@@ -99,22 +109,27 @@ static void table(void) {
     }
 }
 
-void z_xui_tree_dump(void) {
-    if (strncmp(z_proc_name(z_proc), "gemstone", 8))
-        return;
+static void tree_dump(void) {
     table();
-    fprintf(stderr, "zrt: xui: %d elements; the trees:\n", n);
+    fprintf(stderr, "zrt: xui: %d elements in %s; the trees:\n", n, z_proc_name(z_proc));
     for (int i = 0; i < n; i++)
         if (!ok(U32(elems[i])[6]))
             walk(elems[i], 0);
 }
 
+void z_xui_tree_dump(void) {
+    if (!strncmp(z_proc_name(z_proc), "gemstone", 8))
+        tree_dump();
+}
+
 void z_xui_tree_poll(void) {
     static unsigned done;
     unsigned step = __atomic_load_n(z_tree_step, __ATOMIC_RELAXED);
+    const char *p = z_proc_name(z_proc);
     if (step != done) {
         done = step;
-        z_xui_tree_dump();
+        if (!strncmp(p, "gemstone", 8) || !strncmp(p, "services", 8))
+            tree_dump();
     }
 }
 
@@ -173,6 +188,10 @@ uint32_t shim_GetTickCount(void);
 
 static float tall, wide;         /* the screen's size: 0 until read */
 static uint32_t vec;             /* a position for SET_POSITION, in the arena */
+/* what fit_parts fits from: the old screen's size, the new width, and whether it is a
+ * sideways scene's (fit_turned: 480 by 272 to the screen turned) */
+static float old_w = OLD_W, old_h = OLD_H, new_w;
+static int sideways;
 
 static float f32(uint32_t e, int w) {
     float v;
@@ -301,6 +320,71 @@ static void keep_up(void) {
     }
 }
 
+/* Whether e is turned a quarter turn (90 degrees about z: its rotation, +0x44, the
+ * quaternion 0, 0, sin 45, cos 45; flag 0x200, FUN_41838fe4) */
+static int quarter(uint32_t e) {
+    return (U32(e)[7] & 0x200) && fabsf(f32(e, 17)) < 0.01f && fabsf(f32(e, 18)) < 0.01f &&
+           fabsf(f32(e, 19) - 0.70711f) < 0.01f && fabsf(f32(e, 20) - 0.70711f) < 0.01f;
+}
+
+/* e grown across from old to old + cw: what its timeline moves across about the old width
+ * is stretched with it. A slider (the video's scrub bar) places its knob and its fill by
+ * playing its look's timeline to the value's frame (xuidll FUN_4183bfd4), keyframes made for
+ * the old width. The timeline at +0x124 (FUN_41836d90): its subtimelines at +0x20, 0x44
+ * bytes each, +0x1c of them (XUITimeline_GotoFrame); a subtimeline's keyframes at +0x20,
+ * 0x1c bytes each, +0x1c of them, each with its values at +0x18, one per property (+0x34 of
+ * them), 0x14 bytes: a type (4 a float, 7 a vector) and the value (XUISubtimeline_GotoFrame,
+ * FUN_4181cc30). A float or a vector's x whose keyframes span the old width, give or take
+ * a fifth, is stretched from its least; each keyframe array once (a look made again may
+ * share them). */
+static void stretch_timeline(uint32_t e, float old, float cw) {
+    static uint32_t done[64];
+    static int ndone;
+    uint32_t tl = U32(e)[0x124 / 4];
+    if (!ok(tl) || old < BIG || !ok(U32(tl)[8]))
+        return;
+    for (int s = 0; s < (int)U32(tl)[7] && s < 64; s++) {
+        uint32_t sub = U32(tl)[8] + 0x44 * s, key0 = U32(sub)[8];
+        int keys = (int)U32(sub)[7], props = (int)U32(sub)[0xd], seen = 0;
+        if (keys < 2 || keys > 256 || props < 1 || props > 64 || !ok(key0))
+            continue;
+        for (int i = 0; i < ndone && !seen; i++)
+            seen = done[i] == key0;
+        if (seen || ndone == 64)
+            continue;
+        done[ndone++] = key0;
+        for (int p = 0; p < props; p++) {
+            uint32_t type = 0;
+            float lo = 0, hi = 0;
+            int same = 1;
+            for (int k = 0; k < keys && same; k++) {
+                uint32_t v = U32(key0 + 0x1c * k)[6] + 0x14 * p;
+                same = ok(v) && (k == 0 || U32(v)[0] == type);
+                type = ok(v) ? U32(v)[0] : 0;
+                float x = ok(v) ? f32(v, 1) : 0;
+                lo = k == 0 || x < lo ? x : lo, hi = k == 0 || x > hi ? x : hi;
+            }
+            if (!same || (type != 4 && type != 7) || fabsf(hi - lo - old) > old / 5)
+                continue;
+            for (int k = 0; k < keys; k++) {
+                uint32_t v = U32(key0 + 0x1c * k)[6] + 0x14 * p;
+                float x = lo + (f32(v, 1) - lo) * (old + cw) / old;
+                memcpy(U32(v) + 1, &x, 4);
+            }
+            fprintf(stderr, "zrt: xui: %08x's timeline: a %s from %g to %g stretched to %g (%d keyframes)\n", e,
+                    type == 4 ? "float" : "position", lo, hi, lo + (hi - lo) * (old + cw) / old, keys);
+        }
+    }
+}
+
+/* Whether each part of e keeps clear of e's sides (by NEAR_W) */
+static int clear(uint32_t e) {
+    for (uint32_t k = U32(e)[2]; ok(k); k = U32(k)[4])
+        if (f32(k, 11) < NEAR_W || f32(k, 11) + f32(k, 9) > f32(e, 9) - NEAR_W)
+            return 0;
+    return 1;
+}
+
 /* The parts of e, which grew by dw across and dh down, its corner at left, top on the
  * screen (as it was at the old size). */
 static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int depth) {
@@ -310,6 +394,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
     int touch = is_class(e, "XuiTouch");
     float was_h = f32(e, 10) - dh;
     for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
+        if (quarter(c))
+            continue;                        /* a sideways scene: fit_turned's */
         float w = f32(c, 9), h = f32(c, 10), x = f32(c, 11), y = f32(c, 12);
         float ax = left + x, ay = top + y, cw = 0, ch = 0;
         float to[4] = {w, h, x, y};
@@ -320,18 +406,22 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 last = k == c || f32(k, 12) < y + h - 0.5f || (f32(k, 12) > -0.5f && f32(k, 12) < 0.5f && f32(k, 10) == was_h);
             if (frame || (last && h >= BIG && h <= was_h && y + h >= was_h - NEAR))
                 to[1] = h + dh, ch = dh;     /* its frame, or the list that ends its stack (a grid) */
+        } else if (sideways && x == 0 && y == 0 && w == f32(e, 9) && h == f32(e, 10)) {
+            cw = dw, ch = dh;                /* a control's look, sized with the control by xuidll: its parts */
         } else if (!touch) {
             if (dw && (a & ACROSS_ANCHOR)) {
                 if ((a & 5) == 5)
                     cw = dw;                 /* stretched by xuidll: its parts */
             } else if (dw && !is_class(c, "XuiTouch")) {
-                int reaches = ax < OLD_W - 0.5f && ax + w >= OLD_W - NEAR_W;
-                int edge = reaches && ax + w <= OLD_W + NEAR_W, small = w <= SMALL;
-                int square = w <= OLD_W + 0.5f && w - h < 0.5f && h - w < 0.5f;
-                int centred = ax > 0.5f && ax + w / 2 - OLD_W / 2 < 1 && OLD_W / 2 - ax - w / 2 < 1;
+                int reaches = ax < old_w - 0.5f && ax + w >= old_w - NEAR_W;
+                int edge = reaches && ax + w <= old_w + NEAR_W, small = w <= SMALL;
+                int square = w <= old_w + 0.5f && w - h < 0.5f && h - w < 0.5f;
+                int centred = ax > 0.5f && ax + w / 2 - old_w / 2 < 1 && old_w / 2 - ax - w / 2 < 1;
                 int parts = ok(U32(c)[2]);
-                if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
-                    if (ax + w < wide - NEAR_W)
+                if (sideways && reaches && w >= BIG && parts && clear(c))
+                    to[2] = x + dw / 2;      /* a group of buttons (some the firmware slides into place) */
+                else if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
+                    if (ax + w < new_w - NEAR_W)
                         to[0] = w + dw, cw = dw;
                     else if (w == 480 && h == OLD_H)
                         cw = dw;             /* ready to turn sideways: wider already, its parts not */
@@ -344,13 +434,15 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 if ((a & 0xa) == 0xa)
                     ch = dh;
             } else if (dh) {
-                if (ay >= OLD_H - 0.5f)
+                if (ay >= old_h - 0.5f)
                     to[3] = y + dh;
-                else if (ay + h >= OLD_H - NEAR) {
+                else if (sideways && h >= BIG && ay > 0.5f && ay + h < old_h - 0.5f)
+                    to[3] = y + dh / 2;      /* between the top's and the bottom's: kept between */
+                else if (ay + h >= old_h - NEAR) {
                     if (h >= BIG)
                         to[1] = h + dh, ch = dh;
-                    else if (ay + h <= OLD_H + 0.5f)
-                        to[3] = y + dh;
+                    else if (ay + h <= old_h + (sideways ? 2.0f : 0.5f))
+                        to[3] = y + dh;      /* (the video's time, 12,248 100x25 of 272) */
                 }
             }
         }
@@ -361,9 +453,60 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                     memcpy(U32(k) + PARENT_W0, &pw, 4);
                 }
         set(c, to, depth + 1);
+        if (cw > 0)
+            stretch_timeline(c, to[0] - cw, cw);
         if (cw > 0 || ch > 0)
             fit_parts(c, ax, ay, cw, ch, depth + 1);
     }
+}
+
+/* zhud_serv's video controls (HudMediaControllerBaseScene, made when a video plays) are a
+ * 480 by 272 scene turned a quarter turn about 136,136 (its rotation and its pivot, +0x54,
+ * FUN_418391a4) onto the 272 by 480 screen: a point's x on the screen is 272 less its y, its
+ * y the point's x. Made under a page fitted before, so looked for on its own, a few levels
+ * under each page: it becomes the screen turned (tall by wide), turned about wide / 2,
+ * wide / 2, and its parts are fitted as a page's, across from 480 to tall and down from 272
+ * to wide; a large part between its top and its bottom (the buttons) moves down by half, so
+ * it stays between the top's parts and the bottom's (the scrub bar). */
+#define SET_PIVOT 0x418391a4u
+
+static int turned_page(uint32_t c) {
+    return quarter(c) && f32(c, 9) == 480 && f32(c, 10) == OLD_W && f32(c, 11) == 0 && f32(c, 12) == 0 &&
+           f32(c, 21) == OLD_W / 2 && f32(c, 22) == OLD_W / 2;
+}
+
+/* c, a sideways scene under e, fitted (1) unless it was before (0: set back, the firmware's) */
+static int fit_sideways(uint32_t c, uint32_t e) {
+    static uint32_t done[16][2];
+    static int next;
+    for (int i = 0; i < 16; i++)
+        if (done[i][0] == c && done[i][1] == U32(c)[0])
+            return 0;
+    done[next][0] = c, done[next][1] = U32(c)[0];
+    next = (next + 1) % 16;
+    char name[64];
+    class_of(c, name, sizeof name);
+    fprintf(stderr, "zrt: xui: fitting %s %08x sideways (480x272 turned, under %08x) in %s\n", name, c, e,
+            z_proc_name(z_proc));
+    float to[4] = {tall, wide, 0, 0}, pivot[3] = {wide / 2, wide / 2, 0};
+    set(c, to, 0);
+    memcpy(U32(vec), pivot, sizeof pivot);
+    z_call(SET_PIVOT)(c, vec);
+    old_w = 480, old_h = OLD_W, new_w = tall, sideways = 1;
+    fit_parts(c, 0, 0, tall - 480, wide - OLD_W, 1);
+    old_w = OLD_W, old_h = OLD_H, new_w = wide, sideways = 0;
+    return 1;
+}
+
+/* The sideways scenes a few levels under e (a page whose parts were fitted already) */
+static int fit_turned(uint32_t e, int levels) {
+    int fitted = 0;
+    for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4])
+        if (turned_page(c))
+            fitted += fit_sideways(c, e);
+        else if (levels > 1)
+            fitted += fit_turned(c, levels - 1);
+    return fitted;
 }
 
 /* The pages not fitted yet under e, its top at `top` on the screen. */
@@ -372,7 +515,9 @@ static int fit_walk(uint32_t e, float top, int depth) {
     for (uint32_t c = U32(e)[2]; ok(c) && depth < 40; c = U32(c)[4]) {
         float y = top + f32(c, 12), w = f32(c, 9), h = f32(c, 10);
         float nw = w == OLD_W ? wide : w;   /* a 480-wide one keeps its width (and a wide one) */
-        if (h == OLD_H && y > -0.5f && y < 0.5f && (w == OLD_W || w == 480 || w == wide)) {
+        if (turned_page(c))
+            fitted += fit_sideways(c, e);
+        else if (h == OLD_H && y > -0.5f && y < 0.5f && (w == OLD_W || w == 480 || w == wide)) {
             /* one fitted before and set back (a HUD element in services.exe is, at every
              * frame): only its own size again, its parts are fitted already; known by the
              * element and its first part (a new page made where an old one was has new parts) */
@@ -383,6 +528,7 @@ static int fit_walk(uint32_t e, float top, int depth) {
                 again = done[i][0] == c && done[i][1] == U32(c)[2];
             if (again) {
                 z_call(SET_SIZE)(c, bits(nw), bits(tall));
+                fitted += fit_turned(c, 3);
                 continue;
             }
             done[next][0] = c, done[next][1] = U32(c)[2];
@@ -399,6 +545,7 @@ static int fit_walk(uint32_t e, float top, int depth) {
             float to[4] = {nw, tall, f32(c, 11), f32(c, 12)};
             set(c, to, depth);
             fit_parts(c, 0, y, wide - OLD_W, tall - OLD_H, depth + 1);   /* a 480-wide one's parts too */
+            fitted += fit_turned(c, 3);
         } else if (h == tall)
             fitted += fit_walk(c, y, depth + 1);
     }
@@ -411,7 +558,7 @@ void z_xui_fit(void) {
         const char *p = z_proc_name(z_proc);   /* gemstone's pages, services.exe's HUD (zhud_serv) */
         int ours = !strncmp(p, "gemstone", 8) || !strncmp(p, "services", 8);
         tall = ours ? (float)z_screen_h() : OLD_H;
-        wide = ours ? (float)z_screen_w() : OLD_W;
+        wide = new_w = ours ? (float)z_screen_w() : OLD_W;
         if (tall != OLD_H || wide != OLD_W)
             vec = z_alloc(12);
     }

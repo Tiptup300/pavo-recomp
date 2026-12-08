@@ -462,6 +462,12 @@ __attribute__((constructor)) static void init_snap(void) {
 
 uint32_t z_last_swap;                        /* GetTickCount of the last swap, for gwes.c */
 
+/* Whether a step frame is owed: gwes.c's waits wake for it every 50 ms (gemstone sleeps
+ * through a video, and its steps went unsaved) */
+int z_snap_owed(void) {
+    return last_px && __atomic_load_n(z_snap_step, __ATOMIC_RELAXED) != snapped;
+}
+
 /* For a step whose screen doesn't change (gwes.c calls this at each wait): when 150 ms
  * pass with no swap after the step began, the step frame is the last frame shown. */
 void z_snap_poll(void) {

@@ -1,0 +1,22 @@
+# 1030 in the app (tools/apptest.py --video --live): the video controls and a video's end with
+# the video straight to the compositor (phase 2 of 1047) and the controls fitted sideways
+# (xuitree.c fit_turned: 858 by 408 turned, the scrub bar along the left edge, x 16, y 116 to
+# the bottom, its knob's dot at y 122 + 742 * t / 95 s). A scrub starts on the knob, so the
+# video is paused first (the play key: taps reach the slow emulator late), the knob still
+25000 snap               # the main menu
+3000 115 163             # videos
+8000 snap
+2000 60 195              # the series Trips: its one video plays
+4000 key play            # paused near the start
+4000 snap                # paused
+1000 300 600             # a tap on the picture: the controls
+0 drag 16 145 16 800 3000        # at once (they hide 3 s after a tap): the knob (paused at 2.7 to
+                         # 3.4 s: y 142 to 148; the firmware takes it only within a few pixels)
+                         # along the bar, slowly (a fast one, its moves bunched by the emulator,
+                         # was a flick: the next video), near the end: about 1:27
+3000 snap                # paused there: the picture and the time from the seek
+2000 snap
+0 key play               # play on: the end
+6000 snap
+6000 snap                # the series again
+4000 snap

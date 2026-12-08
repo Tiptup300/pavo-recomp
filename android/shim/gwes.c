@@ -581,7 +581,14 @@ static uint32_t wait_input(uint32_t n, const uint32_t *handles, uint32_t ms) {
             uint32_t gone = shim_GetTickCount() - start;
             left = gone >= ms ? 0 : ms - gone;
         }
-        uint32_t r = z_wait(n, handles, next < left ? next : left, input);
+        int z_snap_owed(void);               /* egl.c: a tap script's step frame */
+        void z_snap_poll(void);
+        uint32_t wait = next < left ? next : left, cap = z_snap_owed() ? 50 : INFINITE;
+        uint32_t r = z_wait(n, handles, wait < cap ? wait : cap, input);
+        if (r == WAIT_TIMEOUT && cap < wait) {
+            z_snap_poll();
+            continue;
+        }
         if (r != WAIT_TIMEOUT || next >= left)
             return r;
     }

@@ -1,0 +1,28 @@
+# 1030 at the phone's width (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=858", with android/library/videos.tsv):
+# the video controls (zhud_serv's HudMediaControllerBaseScene, in services.exe: 480 by 272,
+# turned a quarter turn) fitted sideways to 858 by 408 (xuitree.c fit_turned): pause in the
+# middle (214,429), the scrub bar along the left edge (x 16, y 116 to the bottom), its knob
+# placed by the slider's timeline, stretched with the bar (the knob at y 116 + 4 + 742 * t /
+# 95 s); a scrub starts on the knob, so the video is paused first, the knob still
+15000 snap               # the main menu
+3000 115 163             # videos
+3000 60 195              # the first series (Harbor at Dusk)
+3000 60 195              # its play arrow: the episode plays
+6000 snap
+1000 100 400             # a tap on the picture: the controls
+600 snap
+1000 snap
+200 tree
+300 214 429              # pause (about 0:10)
+1500 snap
+3000 snap                # still paused: the same picture and time
+500 100 400              # the controls
+600 snap                 # the knob, about 16,198
+300 drag 16 198 16 800 800       # the knob along the bar, near the end: about 1:27
+1500 snap
+1000 snap
+500 214 429              # play
+3000 snap
+5000 snap
+5000 snap                # the end: the series again
+3000 snap

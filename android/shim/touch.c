@@ -35,7 +35,8 @@
  *   WAIT screen off|on         the display off or on, as the app says it (display())
  *   WAIT down X Y | WAIT up X Y  the finger down, or up, alone: snaps in between see a press
  *   WAIT snap                  nothing but the frame
- *   WAIT tree                  gemstone prints its element trees (xuitree.c)
+ *   WAIT tree                  gemstone and services.exe (the HUD) print their element
+ *                              trees (xuitree.c)
  * No file, no taps.
  *
  * Under the host app (android/host, Firmware.kt) ZINPUT names a pipe the app writes its
