@@ -110,6 +110,20 @@ class MainActivity : Activity() {
         Thread { Firmware.start(this, root(this)) }.start()
     }
 
+    /** Back in sight after being out of it: the firmware's display on again (phase 2 of 1047). */
+    override fun onStart() {
+        super.onStart()
+        if (away.getAndSet(false)) screen.display(true)
+    }
+
+    /** Out of sight (home, another app, the phone's screen off): the firmware's display off,
+     *  so it stops drawing until the app is back (the playback goes on). */
+    override fun onStop() {
+        away.set(true)
+        screen.display(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         handler.postDelayed(report, REPORT_MS)
@@ -156,6 +170,9 @@ class MainActivity : Activity() {
         )
         private val scanned = AtomicBoolean()
         private val started = AtomicBoolean()
+        /** The firmware was told its display is off (per process, as the firmware is: an
+         *  activity made again while away still turns it back on). */
+        private val away = AtomicBoolean()
 
         /** The firmware's file system root ($ZFS, android/shim/files.c) in the app's files. */
         fun root(activity: Activity) = File(activity.filesDir, "zfs")

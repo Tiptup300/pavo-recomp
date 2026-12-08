@@ -165,6 +165,23 @@ int z_present_hide(struct present *p);
 uint32_t *z_present_lock(struct present *p, int *stride);
 int z_present_unlock(struct present *p);
 void z_present_close(struct present *p);
+/* The video's pictures in buffers of zrun's own (phase 2: the decoder's, dshow.c): open
+ * (back() takes each tag the app gives back, with the fence its reading ends with, or -1;
+ * 0 without the app or when it says no); put one on (geom: the picture's part of the buffer,
+ * left top right bottom; where it goes on the layer, the same; Android's buffer transform;
+ * Android's dataspace), taking the fence (0: the app is gone, and tag wasn't taken); poll
+ * the app's messages, waiting up to ms (0: the app is gone); reclaim the one at the app
+ * longest (no word from it: the valve). z_present_close gives back what is still out. */
+struct AHardwareBuffer;
+struct present *z_present_own(int layer, int w, int h, void (*back)(void *tag, int fence));
+int z_present_put(struct present *p, struct AHardwareBuffer *hb, int fence, const int32_t *geom, void *tag);
+int z_present_poll(struct present *p, int ms);
+void z_present_reclaim(struct present *p);
+/* touch.c: whether the app is out of sight (it said "screen off"): the firmware was told the
+ * display is off, and the video draws nothing (dshow.c) */
+int z_screen_off(void);
+/* egl.c: the frames gemstone's pages and the HUD have drawn so far */
+void z_frames_drawn(unsigned *pages, unsigned *hud);
 /* glyphs.c: text at the scale */
 void z_glyph_drawn(uint8_t *lo, int bw, int bh, uint8_t *hi, int hw, int hh);
 int z_glyph_image(uint32_t level, uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *px, int stride);

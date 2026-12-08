@@ -17,8 +17,15 @@
  * not yet complete), shown, or held (going back); its lap, counted by zrun at each
  * hand-over, tells its turns apart.
  *
+ * The video's pictures may come in zrun's own buffers instead (phase 2: the decoder's, from
+ * an image reader, so nothing converts or copies them): HELLO version 2, answered OWN with
+ * the slots kept here; each buffer comes once (NEW, then the buffer) into its slot, and each
+ * frame says the picture's part of it, where it goes on the layer, its turn and its colours,
+ * which the layer's geometry takes (own_geometry).
+ *
  * Messages (SOCK_SEQPACKET, words, the first a tag; see present.c): from zrun HELLO, FRAME,
- * HIDE; from here BUFFERS (0: no), FREE, LOG (into zrun.log, as are the errors here). */
+ * HIDE, NEW; from here BUFFERS (0: no), OWN, FREE, LOG (into zrun.log, as are the errors
+ * here). */
 #include <android/data_space.h>
 #include <android/hardware_buffer.h>
 #include <android/log.h>
@@ -48,23 +55,34 @@
 #define M_FREE    TAG('Z', 'S', 'F', 'E')
 #define M_HIDE    TAG('Z', 'S', 'H', 'D')
 #define M_LOG     TAG('Z', 'S', 'L', 'G')
+#define M_OWN     TAG('Z', 'S', 'O', 'W')
+#define M_NEW     TAG('Z', 'S', 'N', 'B')
 
 enum { PAGES, HUD, VIDEO, LAYERS };
 static const char *const NAME[LAYERS] = {"pages", "hud", "video"};
 static const char *const SURFACE[LAYERS] = {"zune pages", "zune hud", "zune video"};
 static const int Z[LAYERS] = {1, 2, 0};      /* bottom to top: video, pages, HUD */
-#define NBUF 3
+#define NALLOC 3                             /* the buffers made here for a layer */
+#define NBUF 32                              /* slots: those, or zrun's own (the video's) */
 #define MAXCONN 8
 #define HOLD_MS 100
 #define WORDS 72
 
 enum { B_FREE, B_READY, B_PENDING, B_SHOWN, B_HELD };
 
-struct buf { AHardwareBuffer *hb; int state, fence; unsigned lap; int64_t came; };
+struct buf {
+    AHardwareBuffer *hb;
+    int state, fence;
+    unsigned lap;
+    int64_t came;
+    ARect crop, dest;                        /* zrun's own: the picture's part, its place on the layer */
+    int transform, space;                    /* its turn, its colours */
+};
 
 struct tx;
 struct layer {
     int fd, w, h;                            /* zrun's connection, -1 */
+    int own;                                 /* the buffers are zrun's (the video's decoder's) */
     unsigned epoch;                          /* a connection's turn: completions of an earlier one are ignored */
     struct buf b[NBUF];
     int ready[NBUF], nready;                 /* oldest first */
@@ -211,14 +229,40 @@ static void hold_older(struct layer *l) {
     }
 }
 
+/* A picture of zrun's own onto the frame's place: the part that is the picture, turned and
+ * scaled into where it goes (in the layer's pixels, the frame's at its size), in its colours. */
+static void own_geometry(ASurfaceTransaction *t, struct layer *l, const struct buf *b) {
+    if (!S.placed || l->w <= 0 || !l->sc)
+        return;
+    float sx = (float)(S.at.right - S.at.left) / (float)l->w, sy = (float)(S.at.bottom - S.at.top) / (float)l->h;
+    ARect to = {S.at.left + (int)(b->dest.left * sx + 0.5f), S.at.top + (int)(b->dest.top * sy + 0.5f),
+                S.at.left + (int)(b->dest.right * sx + 0.5f), S.at.top + (int)(b->dest.bottom * sy + 0.5f)};
+    if (to.right <= to.left || to.bottom <= to.top || b->crop.right <= b->crop.left || b->crop.bottom <= b->crop.top)
+        return;
+    ASurfaceTransaction_setGeometry(t, l->sc, &b->crop, &to, b->transform);
+    ASurfaceTransaction_setBufferDataSpace(t, l->sc, (enum ADataSpace)b->space);
+}
+
 static void geometry(ASurfaceTransaction *t, int i) {
     struct layer *l = &S.l[i];
     if (!S.placed || l->w <= 0 || !l->sc)
         return;
+    if (i == VIDEO && l->own) {
+        int k = l->pending >= 0 ? l->pending : l->shown;
+        if (k >= 0)
+            own_geometry(t, l, &l->b[k]);
+        return;
+    }
+    if (i == VIDEO) {                        /* the processor's pictures, the frame's size */
+        ARect all = {0, 0, l->w, l->h};
+        ASurfaceTransaction_setGeometry(t, l->sc, &all, &S.at, 0);
+        ASurfaceTransaction_setBufferDataSpace(t, l->sc, ADATASPACE_SRGB);
+        return;
+    }
     ASurfaceTransaction_setPosition(t, l->sc, S.at.left, S.at.top);
     ASurfaceTransaction_setScale(t, l->sc, (float)(S.at.right - S.at.left) / (float)l->w,
                                  (float)(S.at.bottom - S.at.top) / (float)l->h);
-    ASurfaceTransaction_setBufferTransform(t, l->sc, i == VIDEO ? 0 : ANATIVEWINDOW_TRANSFORM_MIRROR_VERTICAL);
+    ASurfaceTransaction_setBufferTransform(t, l->sc, ANATIVEWINDOW_TRANSFORM_MIRROR_VERTICAL);
 }
 
 static void committed(void *ctx, ASurfaceTransactionStats *stats);
@@ -247,7 +291,10 @@ static void push(int i) {
         x->e[0].layer = i, x->e[0].epoch = l->epoch, x->e[0].sc = l->sc, x->e[0].fence = -2;
         x->e[0].set = k, x->e[0].set_lap = b->lap;
         x->e[0].prev = l->shown, x->e[0].prev_lap = l->shown >= 0 ? l->b[l->shown].lap : 0;
-        geometry(t, i);
+        if (l->own)
+            own_geometry(t, l, b);
+        else
+            geometry(t, i);
         ASurfaceTransaction_setBuffer(t, l->sc, b->hb, b->fence);   /* it has the fence now */
         b->fence = -1, b->state = B_PENDING;
         l->pending = k, l->tx = x;
@@ -348,7 +395,7 @@ static void drop(int i) {
         memset(b, 0, sizeof *b);
         b->fence = -1;
     }
-    l->w = l->h = 0, l->nready = 0, l->pending = l->shown = -1, l->tx = 0, l->epoch++;
+    l->w = l->h = 0, l->own = 0, l->nready = 0, l->pending = l->shown = -1, l->tx = 0, l->epoch++;
     l->hidden = 1;
     push(i);
 }
@@ -365,42 +412,53 @@ static int hello(int fd, const uint32_t *m) {
         tell("%s: a new connection takes the place of the one before", NAME[i]);
         drop(i);
     }
+    if (m[1] == 2) {                         /* zrun's own buffers: none made here */
+        uint32_t own[2] = {M_OWN, NBUF};
+        if (!say(fd, own, sizeof own, -1))
+            return 0;
+        l->fd = fd, l->w = (int)w, l->h = (int)h, l->own = 1, l->epoch++;
+        for (int k = 0; k < NBUF; k++)
+            l->b[k].state = B_FREE, l->b[k].fence = -1, l->b[k].lap = 0;
+        l->nready = 0, l->pending = l->shown = -1, l->tx = 0, l->hidden = 0;
+        tell("%s: zrun's own buffers, %ux%u, up to %d", NAME[i], w, h, NBUF);
+        return 1;
+    }
     AHardwareBuffer_Desc d = {.width = w, .height = h, .layers = 1, .format = AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM};
     int k = 0;
-    for (int overlay = 1; overlay >= 0 && k < NBUF; overlay--) {
+    for (int overlay = 1; overlay >= 0 && k < NALLOC; overlay--) {
         d.usage = (i == VIDEO ? AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN : AHARDWAREBUFFER_USAGE_GPU_FRAMEBUFFER) |
                   AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | (overlay ? AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY : 0);
-        for (k = 0; k < NBUF; k++)
+        for (k = 0; k < NALLOC; k++)
             if (AHardwareBuffer_allocate(&d, &l->b[k].hb)) {
                 l->b[k].hb = 0;
                 break;
             }
-        if (k < NBUF)
+        if (k < NALLOC)
             for (int j = 0; j < k; j++)
                 AHardwareBuffer_release(l->b[j].hb), l->b[j].hb = 0;
     }
-    uint32_t yes[2] = {M_BUFFERS, NBUF};
-    int ok = k == NBUF && say(fd, yes, sizeof yes, -1);
-    for (k = 0; ok && k < NBUF; k++)
+    uint32_t yes[2] = {M_BUFFERS, NALLOC};
+    int ok = k == NALLOC && say(fd, yes, sizeof yes, -1);
+    for (k = 0; ok && k < NALLOC; k++)
         ok = !AHardwareBuffer_sendHandleToUnixSocket(l->b[k].hb, fd);
     if (!ok) {
         __android_log_print(ANDROID_LOG_WARN, "zune", "screen: %s: no buffers %ux%u for zrun", NAME[i], w, h);
         say(fd, no, sizeof no, -1);
-        for (k = 0; k < NBUF; k++)
+        for (k = 0; k < NALLOC; k++)
             if (l->b[k].hb)
                 AHardwareBuffer_release(l->b[k].hb), l->b[k].hb = 0;
         return 0;
     }
     l->fd = fd, l->w = (int)w, l->h = (int)h, l->epoch++;
-    for (k = 0; k < NBUF; k++)
+    for (k = 0; k < NALLOC; k++)
         l->b[k].state = B_FREE, l->b[k].fence = -1, l->b[k].lap = 0;
     l->nready = 0, l->pending = l->shown = -1, l->tx = 0, l->hidden = 0;
-    tell("%s: %d buffers %ux%u for zrun%s", NAME[i], NBUF, w, h,
+    tell("%s: %d buffers %ux%u for zrun%s", NAME[i], NALLOC, w, h,
          d.usage & AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY ? "" : " (not for the display's own planes)");
     return 1;
 }
 
-static void frame(int i, const uint32_t *m, int fence) {
+static void frame(int i, const uint32_t *m, int len, int fence) {
     struct layer *l = &S.l[i];
     uint32_t k = m[1];
     if (k >= NBUF || !l->b[k].hb) {
@@ -414,11 +472,40 @@ static void frame(int i, const uint32_t *m, int fence) {
     if (b->fence >= 0)
         close(b->fence);
     b->state = B_READY, b->lap = m[2], b->fence = fence, b->came = now_ms();
+    if (l->own && len >= 56) {
+        const int32_t *g = (const int32_t *)m + 4;
+        b->crop = (ARect){g[0], g[1], g[2], g[3]}, b->dest = (ARect){g[4], g[5], g[6], g[7]};
+        b->transform = g[8], b->space = g[9];
+    }
     l->ready[l->nready++] = (int)k;
     l->hidden = 0;
     if (!S.win)
         hold_older(l);
     push(i);
+}
+
+/* zrun's buffer for slot k, which comes next on the connection (its own buffers): the
+ * slot's earlier one is zrun's again (given back, or taken back by its valve; a frame of it
+ * still on the screen stays the compositor's until replaced). */
+static int fresh(int i, uint32_t k) {
+    struct layer *l = &S.l[i];
+    AHardwareBuffer *hb = 0;
+    if (!l->own || k >= NBUF || AHardwareBuffer_recvHandleFromUnixSocket(l->fd, &hb) || !hb) {
+        tell("%s: a buffer of zrun's didn't come (slot %u)", NAME[i], k);
+        if (hb)
+            AHardwareBuffer_release(hb);
+        return 0;
+    }
+    struct buf *b = &l->b[k];
+    unready(l, k);
+    if (b->fence >= 0)
+        close(b->fence);
+    if (b->hb)
+        AHardwareBuffer_release(b->hb);
+    b->hb = hb, b->fence = -1, b->lap = 0;
+    if (b->state != B_SHOWN && b->state != B_PENDING)
+        b->state = B_FREE;
+    return 1;
 }
 
 static void hide(int i) {
@@ -442,8 +529,15 @@ static void words(int i) {
             return;
         }
         if (r >= 12 && m[0] == M_FRAME)
-            frame(i, m, fence);
-        else {
+            frame(i, m, r, fence);
+        else if (r >= 8 && m[0] == M_NEW) {
+            if (fence >= 0)
+                close(fence);
+            if (!fresh(i, m[1])) {
+                drop(i);
+                return;
+            }
+        } else {
             if (fence >= 0)
                 close(fence);
             if (r >= 4 && m[0] == M_HIDE)
@@ -461,7 +555,7 @@ static void first_words(int c) {
     if (r == 0)
         return;
     S.conn[c] = -1;
-    if (r < 24 || m[0] != M_HELLO || m[1] != 1 || m[2] >= LAYERS || !hello(fd, m))
+    if (r < 24 || m[0] != M_HELLO || m[2] >= LAYERS || (m[1] != 1 && !(m[1] == 2 && m[2] == VIDEO)) || !hello(fd, m))
         close(fd);
 }
 

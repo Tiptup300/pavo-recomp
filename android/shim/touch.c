@@ -32,6 +32,7 @@
  *                              a move every 16 ms
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown, next, prev or a
  *                              number, held HOLD ms (repeating)
+ *   WAIT screen off|on         the display off or on, as the app says it (display())
  *   WAIT snap                  nothing but the frame
  *   WAIT tree                  gemstone prints its element trees (xuitree.c)
  * No file, no taps.
@@ -42,7 +43,8 @@
  *                              time T (ms, Android's uptime clock): the packets carry the
  *                              times the finger was there, taken onto the tick count at
  *                              each down, so a flick's speed survives the pipe's bunching
- *   key VK down | key VK up           a button, by name as above or a number */
+ *   key VK down | key VK up           a button, by name as above or a number
+ *   screen off | screen on            the app out of sight and back: the display (display()) */
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -92,6 +94,42 @@ static void post_to(uint32_t packet, int x, int y, uint32_t flags) {
 
 static void post(int x, int y, uint32_t flags) {
     post_to(packet, x, y, flags);
+}
+
+/* The display off and on, as the firmware hears of its own going off: a system event (type
+ * 6, kind 5, then 1 on or 0 off) through zam_serv's API (request 0x26 on IOCTL 0x204,
+ * FUN_41899718: into the first of the shell's queues that takes system events, from where
+ * the HUD passes it on). The HUD (FUN_419b7c04, +0x58) and gemstone (FUN_0001ef90, +0xa8)
+ * keep it as a flag, and their loops (FUN_0001ff98 and the HUD's) then wait for a message
+ * instead of drawing their animations on a timer; back on, the pages are set dirty and
+ * drawn. The app says so when it goes out of sight and comes back (MainActivity). */
+#define IOCTL_ZAM_API 0x204u
+#define ZAM_POST 0x26u
+
+static int dark;
+int z_screen_off(void) { return __atomic_load_n(&dark, __ATOMIC_ACQUIRE); }
+
+static void display(int on) {
+    static uint32_t req;                     /* the request, 84 bytes in the arena */
+    if (!req && !(req = z_alloc(0x54)))
+        return;
+    uint32_t *r = U32(req);
+    memset(r, 0, 0x54);
+    r[0] = ZAM_POST;                         /* the code (16 bits); +4 the answer */
+    r[3] = 0;                                /* from queue 0: the first that takes it */
+    r[4] = 6, r[6] = 5, r[7] = (uint32_t)on; /* the event (64 bytes at +0x10) */
+    r[20] = req + 0x10;                      /* the caller's copy: nonzero, the event is there */
+    static unsigned pages, hud;              /* drawn before it went off */
+    unsigned p, h;
+    z_frames_drawn(&p, &h);
+    __atomic_store_n(&dark, !on, __ATOMIC_RELEASE);
+    uint32_t ok = shim_DeviceIoControl(zam, IOCTL_ZAM_API, 0, 0, req, 0x54, 0, 0);
+    if (on)
+        fprintf(stderr, "zrt: touch: the display on%s; while it was off %u page frames and %u of the HUD's\n",
+                ok ? "" : " (refused)", p - pages, h - hud);
+    else
+        fprintf(stderr, "zrt: touch: the display off%s\n", ok ? "" : " (refused)");
+    pages = p, hud = h;
 }
 
 extern unsigned *z_snap_step;   /* egl.c */
@@ -161,6 +199,10 @@ static void *run(void *arg) {
         snap();
         if (!strcmp(word, "snap"))
             continue;
+        if (!strcmp(word, "screen")) {
+            display(!strncmp(line + at, "on", 2));
+            continue;
+        }
         if (!strcmp(word, "drag")) {
             int rest = 0;
             if (sscanf(line + at, "%d %d %d %d %d %d", &x, &y, &x2, &y2, &ms, &rest) >= 4)
@@ -201,6 +243,10 @@ static void *live(void *arg) {
     long long t;
     uint32_t off = 0;                        /* the tick count less the app's clock, from each down */
     while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "screen ", 7)) {
+            display(!strncmp(line + 7, "on", 2));
+            continue;
+        }
         if (sscanf(line, "key %15s %15s", word, what) == 2) {
             key_to(live_packet, (unsigned)key_code(word), !strcmp(what, "up") ? KEY_UP : KEY_DOWN);
         } else {

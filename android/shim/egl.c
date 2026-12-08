@@ -182,6 +182,7 @@ struct layer {
     pthread_mutex_t lock;
     int on, ui_ok, hud_ok;
     int presented, old;
+    unsigned drawn[2];                       /* frames gemstone's pages and the HUD drew, for the log */
     uint32_t px[];                           /* ui, video, hud */
 };
 static struct layer *layer;
@@ -624,6 +625,27 @@ void z_video_off(void) {
     pthread_mutex_unlock(&video_lock);
 }
 
+/* the frames drawn so far by gemstone's pages and by the HUD (touch.c's log) */
+void z_frames_drawn(unsigned *pages, unsigned *hud) {
+    *pages = __atomic_load_n(&layer->drawn[0], __ATOMIC_RELAXED);
+    *hud = __atomic_load_n(&layer->drawn[1], __ATOMIC_RELAXED);
+}
+
+/* Phase 2: whether a video's pictures may go to the app in the decoder's own buffers
+ * (dshow.c): only while the app shows the layers (not the old way, which composes them
+ * here). The video presenter above, if one is open, makes way: the app keeps one
+ * connection per layer, and a new one would end it. */
+int z_video_own_ok(void) {
+    if (!getenv("ZSOCKET") || __atomic_load_n(&layer->old, __ATOMIC_ACQUIRE))
+        return 0;
+    pthread_mutex_lock(&video_lock);
+    if (video)
+        z_present_close(video), video = 0;
+    video_tried = 0;
+    pthread_mutex_unlock(&video_lock);
+    return 1;
+}
+
 /* px (RGBA, bottom row first, gemstone's) with the picture under it while a video is on and
  * the HUD's frame over it */
 static void layered(uint8_t *px, int w, int h) {
@@ -653,6 +675,8 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     pthread_mutex_unlock(&elock);
     who_am_i(who, sizeof who);
     int pages = w && !strcmp(who, "gemstone"), hud = w == LAYER_W && h == LAYER_H && !strcmp(who, "services");
+    if (pages || hud)
+        __atomic_add_fetch(&layer->drawn[hud], 1, __ATOMIC_RELAXED);
     /* a presenter failed somewhere: this frame is read back from the app's buffer the old
      * way, and the surface goes the old way after it */
     int old = pr && __atomic_load_n(&layer->old, __ATOMIC_ACQUIRE);

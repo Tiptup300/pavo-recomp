@@ -33,7 +33,10 @@
  * thread that reads the song's end logs its next 400 indirect calls (z_call_log). */
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
+#include <android/hardware_buffer.h>
+#include <android/native_window.h>
 #include <fcntl.h>
+#include <media/NdkImageReader.h>
 #include <media/NdkMediaCodec.h>
 #include <media/NdkMediaExtractor.h>
 #include <time.h>
@@ -52,6 +55,7 @@ int32_t z_wave_volume(void);
 uint32_t *z_video_begin(int *stride);        /* egl.c: the video layer, or the app's buffer */
 void z_video_end(int on);
 void z_video_off(void);
+int z_video_own_ok(void);
 
 #define S_FALSE        1u
 #define E_NOTIMPL      0x80004001u
@@ -113,6 +117,9 @@ struct player {
     pthread_t vt;
     int vrun, vfd;
     int64_t vseek;                           /* a seek for the pictures (us), -1 none */
+    int vexact;                              /* the seek shows from its time, not the key frame's */
+    AImageReader *vr;                        /* the decoder's pictures, for the app (vp), or 0 */
+    struct present *vp;
     uint32_t rotate;                         /* the renderer's property 5: degrees, 0 unset */
     uint32_t owner, drain, visible;          /* IVideoWindow's put_Owner, put_MessageDrain, put_Visible */
     char path[600];                          /* the file loaded, for tell() */
@@ -348,11 +355,113 @@ static void picture(int fd, off_t size, uint32_t *w, uint32_t *h) {
  * the service sets as the renderer's property 5 (IKsPropertySet, FUN_41a47dec: 270 on the
  * device, 0x10e, unless FUN_41a4c084 says 3). 270 puts the picture's top at the screen's
  * right, as the HUD's video controls (MediaControllerVideo, drawn sideways over the picture)
- * have theirs; 90 at its left. */
+ * have theirs; 90 at its left.
+ *
+ * Under the host app (phase 2 of 1047) the decoder writes the pictures straight into
+ * buffers the app's compositor layer shows (an AImageReader's, z_present_own): nothing
+ * converts or copies them, and the turn and the scaling are the layer's (own_show). Without
+ * the app, or when that can't be had, the processor converts each picture into the video
+ * layer as before (show). While the app is out of sight (z_screen_off) the pictures are
+ * decoded in time with the sound but not shown; a paused video, back in sight, shows where
+ * it is (a seek to the sound's time, exact). */
 #define SCREEN_W z_screen_w()
 #define SCREEN_H z_screen_h()
+#define OWN_USAGE (AHARDWAREBUFFER_USAGE_GPU_SAMPLED_IMAGE | AHARDWAREBUFFER_USAGE_COMPOSER_OVERLAY)
+#define OWN_IMAGES 6                         /* pictures at the app or on their way at once */
 
 struct yuv { int format, w, h, stride, rows; };   /* the decoder's output: 19 planar, 21 NV12 */
+
+static void nap(long ms) {
+    struct timespec t = {0, ms * 1000000L};
+    nanosleep(&t, 0);
+}
+
+/* Where IBasicVideo's destination lies on the upright layer (the screen at the drawing
+ * scale, W by H): r is left, top, right, bottom; the answer whether the picture's top goes
+ * to the right (270). */
+static int placed(struct player *p, int r[4]) {
+    pthread_mutex_lock(&p->lock);
+    int dx = (int)p->dest[0], dy = (int)p->dest[1], dw = (int)p->dest[2], dh = (int)p->dest[3];
+    int right = p->rotate == 270;
+    pthread_mutex_unlock(&p->lock);
+    if (dw <= 0 || dh <= 0)
+        dx = 0, dy = 0, dw = SCREEN_H, dh = SCREEN_W;
+    int W, H;
+    z_layer_size(&W, &H);
+    int x0 = z_scaled(dx), y0 = z_scaled(dy);
+    dw = z_scaled(dx + dw) - x0, dh = z_scaled(dy + dh) - y0, dx = x0, dy = y0;
+    if (right)                               /* show(): lx = py, ly = W - 1 - px */
+        r[0] = W - dy - dh, r[1] = dx, r[2] = W - dy, r[3] = dx + dw;
+    else                                     /* lx = H - 1 - py, ly = px */
+        r[0] = dy, r[1] = H - dx - dw, r[2] = dy + dh, r[3] = H - dx;
+    return right;
+}
+
+/* Android's dataspace for the decoder's colours (its output format): MediaFormat's
+ * standards and ranges number as the dataspace's do (BT.709 1, BT.601 2 and 4, BT.2020 6;
+ * full 1, limited 2); unsaid (or no format yet), BT.709 from 720 lines up, else BT.601, in
+ * video range. */
+static int32_t colours(AMediaFormat *m, int h) {
+    int32_t standard = 0, range = 0, transfer = 0;
+    if (m) {
+        AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_COLOR_STANDARD, &standard);
+        AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_COLOR_RANGE, &range);
+        AMediaFormat_getInt32(m, AMEDIAFORMAT_KEY_COLOR_TRANSFER, &transfer);
+    }
+    if (standard != 1 && standard != 2 && standard != 4 && standard != 6)
+        standard = h >= 720 ? 1 : 2;
+    if (range != 1)
+        range = 2;
+    int t = transfer == 1 ? 1 : transfer == 6 ? 7 : transfer == 7 ? 8 : 3;   /* else SMPTE 170M */
+    return standard << 16 | t << 22 | range << 27;
+}
+
+/* a picture the app gave back (present.c's back): the decoder may write it again once the
+ * fence says the compositor has done reading it */
+static void own_back(void *tag, int fence) {
+    if (tag)
+        AImage_deleteAsync(tag, fence);
+    else if (fence >= 0)
+        close(fence);
+}
+
+/* The picture just rendered to the image reader, to the app (phase 2). */
+static void own_show(struct player *p, int32_t space) {
+    AImage *img = 0;
+    int fence = -1, waited = 0;
+    for (;;) {
+        media_status_t r = AImageReader_acquireLatestImageAsync(p->vr, &img, &fence);
+        if (r == AMEDIA_OK)
+            break;
+        if (r == AMEDIA_IMGREADER_MAX_IMAGES_ACQUIRED) {   /* all at the app: one back first */
+            if (!z_present_poll(p->vp, 20))
+                return;
+            if ((waited += 20) >= 250)
+                z_present_reclaim(p->vp), waited = 0;
+            continue;
+        }
+        if (r != AMEDIA_IMGREADER_NO_BUFFER_AVAILABLE || ++waited > 200) {
+            fprintf(stderr, "zrt: dshow: no picture from the decoder's image reader (%d)\n", (int)r);
+            return;
+        }
+        nap(1);                              /* the decoder queues it a moment after the release */
+    }
+    AHardwareBuffer *hb = 0;
+    AImageCropRect crop = {0, 0, 0, 0};
+    int32_t w = 0, h = 0;
+    AImage_getHardwareBuffer(img, &hb);
+    AImage_getWidth(img, &w), AImage_getHeight(img, &h);
+    if (AImage_getCropRect(img, &crop) != AMEDIA_OK || crop.right <= crop.left || crop.bottom <= crop.top)
+        crop = (AImageCropRect){0, 0, w, h};
+    int32_t g[10] = {crop.left, crop.top, crop.right, crop.bottom};
+    g[8] = placed(p, g + 4) ? ANATIVEWINDOW_TRANSFORM_ROTATE_90 : ANATIVEWINDOW_TRANSFORM_ROTATE_270;
+    g[9] = space;
+    if (!hb || !z_present_put(p->vp, hb, fence, g, img)) {
+        if (!hb && fence >= 0)
+            close(fence);
+        AImage_delete(img);
+    }
+}
 
 static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     pthread_mutex_lock(&p->lock);
@@ -394,23 +503,26 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     z_video_end(1);
 }
 
-static void nap(long ms) {
-    struct timespec t = {0, ms * 1000000L};
-    nanosleep(&t, 0);
-}
-
 static void *video(void *arg) {
     struct player *p = arg;
     AMediaExtractor *x = p->vx;
     AMediaCodec *c = p->vc;
     struct yuv f = {19, (int)p->width, (int)p->height, (int)p->width, (int)p->height};
+    int32_t space = colours(0, (int)p->height);
     int64_t from = 0;                        /* the time to show from (a seek's) */
-    int first = 1, in_done = 0, shown = 0;
+    int first = 1, in_done = 0, shown = 0, dark = 0;
     for (;;) {
+        int dark_now = z_screen_off();
         pthread_mutex_lock(&p->lock);
-        int run = p->vrun;
+        if (dark && !dark_now && p->state != 2 && p->play && p->vseek < 0) {   /* back in sight, paused */
+            SLmillisecond at = 0;
+            (*p->play)->GetPosition(p->play, &at);
+            p->vseek = (int64_t)at * 1000, p->vexact = 1;
+        }
+        dark = dark_now;
+        int run = p->vrun, exact = p->vexact;
         int64_t seek = p->vseek;
-        p->vseek = -1;
+        p->vseek = -1, p->vexact = 0;
         pthread_mutex_unlock(&p->lock);
         if (!run)
             break;
@@ -418,7 +530,11 @@ static void *video(void *arg) {
             AMediaExtractor_seekTo(x, seek, AMEDIAEXTRACTOR_SEEK_PREVIOUS_SYNC);
             AMediaCodec_flush(c);
             int64_t key = AMediaExtractor_getSampleTime(x);
-            from = key >= 0 ? key : seek, first = 1, in_done = 0;
+            from = key >= 0 && !exact ? key : seek, first = 1, in_done = 0;
+        }
+        if (p->vp && !z_present_poll(p->vp, 0)) {   /* the pictures the app gave back */
+            z_present_close(p->vp), p->vp = 0;
+            fprintf(stderr, "zrt: dshow: the app's end of the pictures closed, so they go unseen\n");
         }
         if (!in_done) {
             ssize_t i = AMediaCodec_dequeueInputBuffer(c, 2000);
@@ -448,14 +564,17 @@ static void *video(void *arg) {
                 f.h = v;
             f.stride = AMediaFormat_getInt32(m, "stride", &v) && v >= f.w ? v : f.w;
             f.rows = AMediaFormat_getInt32(m, "slice-height", &v) && v >= f.h ? v : f.h;
-            fprintf(stderr, "zrt: dshow: pictures %dx%d, color format %d, stride %d, %d rows\n", f.w, f.h, f.format,
-                    f.stride, f.rows);
+            space = colours(m, f.h);
+            fprintf(stderr, "zrt: dshow: pictures %dx%d, color format %d, stride %d, %d rows, dataspace 0x%x%s\n", f.w,
+                    f.h, f.format, f.stride, f.rows, (unsigned)space, p->vr ? ", straight to the app" : "");
             AMediaFormat_delete(m);
             continue;
         }
         if (o < 0)
             continue;
-        if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM || info.presentationTimeUs < from || !info.size) {
+        /* into an image reader the decoder may give no size; the processor's way needs one */
+        if (info.flags & AMEDIACODEC_BUFFER_FLAG_END_OF_STREAM || info.presentationTimeUs < from ||
+            (!info.size && !p->vr)) {
             AMediaCodec_releaseOutputBuffer(c, (size_t)o, 0);
             continue;
         }
@@ -476,32 +595,65 @@ static void *video(void *arg) {
                         (long long)(info.presentationTimeUs / 1000), (unsigned)at);
             nap(running ? 4 : 20);
         }
+        int render = 0;
         if (!stale) {
-            size_t size;
-            uint8_t *b = AMediaCodec_getOutputBuffer(c, (size_t)o, &size);
-            if (b && (size_t)f.stride * f.rows * 3 / 2 <= size + info.offset)
-                show(p, b + info.offset, &f);
+            dark = z_screen_off();
+            if (p->vr)                       /* the decoder's buffer itself goes on (own_show) */
+                render = !dark && p->vp;
+            else if (!dark) {
+                size_t size;
+                uint8_t *b = AMediaCodec_getOutputBuffer(c, (size_t)o, &size);
+                if (b && (size_t)f.stride * f.rows * 3 / 2 <= size + info.offset)
+                    show(p, b + info.offset, &f);
+            }
             if (!shown++)
-                fprintf(stderr, "zrt: dshow: the first picture, at %lld ms\n", (long long)(info.presentationTimeUs / 1000));
+                fprintf(stderr, "zrt: dshow: the first picture, at %lld ms%s\n", (long long)(info.presentationTimeUs / 1000),
+                        dark ? " (out of sight: not shown)" : "");
             first = 0;
         }
-        AMediaCodec_releaseOutputBuffer(c, (size_t)o, 0);
+        AMediaCodec_releaseOutputBuffer(c, (size_t)o, render);
+        if (render)
+            own_show(p, space);
     }
     return 0;
 }
 
-/* the video's decoder and its thread, for a file with a picture (p isn't locked) */
+/* The video's decoder and its thread, for a file with a picture (p isn't locked). Under the
+ * app it decodes into an image reader whose buffers go to the app's video layer (phase 2);
+ * else, or when that fails, into memory for the processor's conversion. */
 static void video_start(struct player *p, const char *path) {
     int fd = open(path, O_RDONLY);
     AMediaExtractor *x = fd >= 0 ? AMediaExtractor_new() : 0;
     AMediaCodec *c = 0;
+    AImageReader *r = 0;
+    struct present *own = 0;
     if (x && AMediaExtractor_setDataSourceFd(x, fd, 0, lseek(fd, 0, SEEK_END)) == AMEDIA_OK)
         for (size_t i = 0; i < AMediaExtractor_getTrackCount(x) && !c; i++) {
             AMediaFormat *f = AMediaExtractor_getTrackFormat(x, i);
             const char *mime = 0;
+            int32_t w = 0, h = 0;
             if (AMediaFormat_getString(f, AMEDIAFORMAT_KEY_MIME, &mime) && !strncmp(mime, "video/", 6)) {
                 c = AMediaCodec_createDecoderByType(mime);
-                if (c && (AMediaCodec_configure(c, f, 0, 0, 0) != AMEDIA_OK || AMediaCodec_start(c) != AMEDIA_OK)) {
+                ANativeWindow *win = 0;
+                int W, H;
+                z_layer_size(&W, &H);
+                if (c && AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_WIDTH, &w) &&
+                    AMediaFormat_getInt32(f, AMEDIAFORMAT_KEY_HEIGHT, &h) && w > 0 && h > 0 && z_video_own_ok() &&
+                    AImageReader_newWithUsage(w, h, AIMAGE_FORMAT_PRIVATE, OWN_USAGE, OWN_IMAGES, &r) == AMEDIA_OK &&
+                    AImageReader_getWindow(r, &win) == AMEDIA_OK && !(own = z_present_own(Z_VIDEO, W, H, own_back)))
+                    win = 0;
+                if (c && win && (AMediaCodec_configure(c, f, win, 0, 0) != AMEDIA_OK || AMediaCodec_start(c) != AMEDIA_OK)) {
+                    fprintf(stderr, "zrt: dshow: the decoder doesn't write to an image reader, so the processor converts\n");
+                    AMediaCodec_delete(c);
+                    c = AMediaCodec_createDecoderByType(mime);
+                    win = 0;
+                }
+                if (!win) {
+                    z_present_close(own), own = 0;
+                    if (r)
+                        AImageReader_delete(r), r = 0;
+                }
+                if (c && !win && (AMediaCodec_configure(c, f, 0, 0, 0) != AMEDIA_OK || AMediaCodec_start(c) != AMEDIA_OK)) {
                     fprintf(stderr, "zrt: dshow: no decoder starts for %s\n", mime);
                     AMediaCodec_delete(c), c = 0;
                 }
@@ -511,6 +663,9 @@ static void video_start(struct player *p, const char *path) {
             AMediaFormat_delete(f);
         }
     if (!c) {
+        z_present_close(own);
+        if (r)
+            AImageReader_delete(r);
         if (x)
             AMediaExtractor_delete(x);
         if (fd >= 0)
@@ -518,12 +673,15 @@ static void video_start(struct player *p, const char *path) {
         return;
     }
     pthread_mutex_lock(&p->lock);
-    p->vx = x, p->vc = c, p->vfd = fd, p->vrun = 1, p->vseek = -1;
+    p->vx = x, p->vc = c, p->vfd = fd, p->vrun = 1, p->vseek = -1, p->vexact = 0, p->vr = r, p->vp = own;
     pthread_mutex_unlock(&p->lock);
     if (pthread_create(&p->vt, 0, video, p)) {
         p->vrun = 0;
         AMediaCodec_delete(c), AMediaExtractor_delete(x), close(fd);
-        p->vc = 0, p->vx = 0;
+        z_present_close(own);
+        if (r)
+            AImageReader_delete(r);
+        p->vc = 0, p->vx = 0, p->vr = 0, p->vp = 0;
     }
 }
 
@@ -539,7 +697,12 @@ static void video_stop(struct player *p) {   /* p isn't locked */
     AMediaCodec_delete(p->vc);
     AMediaExtractor_delete(p->vx);
     close(p->vfd);
-    p->vc = 0, p->vx = 0;
+    if (p->vp && !z_present_hide(p->vp))
+        fprintf(stderr, "zrt: dshow: the app's end of the pictures is gone\n");
+    z_present_close(p->vp);                  /* the pictures still at the app go back to the reader */
+    if (p->vr)
+        AImageReader_delete(p->vr);
+    p->vc = 0, p->vx = 0, p->vr = 0, p->vp = 0;
     z_video_off();
 }
 

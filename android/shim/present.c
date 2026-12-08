@@ -18,12 +18,23 @@
  * width height pid, FRAME "ZSFR" k lap fence? (the fence as SCM_RIGHTS), HIDE "ZSHD"; from
  * the app BUFFERS "ZSBF" n then the n buffers (n 0: no), FREE "ZSFE" k lap fence?, LOG "ZSLG"
  * text (into zrun.log). A buffer's lap counts its hand-overs, so that a FREE for an earlier
- * one (the buffer taken back meanwhile) is told apart. */
+ * one (the buffer taken back meanwhile) is told apart.
+ *
+ * The video's pictures can come in buffers of zrun's own instead (phase 2, z_present_own):
+ * the decoder's, from an AImageReader (dshow.c), shown by the compositor as they are, so
+ * nothing converts or copies them. HELLO's version is then 2, and the app answers OWN "ZSOW"
+ * n (it keeps up to n of them); each buffer goes over once, NEW "ZSNB" k and then the buffer,
+ * and from then on by its slot k: FRAME "ZSFR" k lap fence? and ten words more, the part of
+ * the buffer that is the picture (left top right bottom), where it goes on the layer (left
+ * top right bottom, in the layer's pixels), its turn (Android's buffer transform) and its
+ * colours (Android's dataspace). Each FREE hands the picture back (back(), with the fence
+ * the compositor's reading ends with). */
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
 #include <GLES2/gl2ext.h>
 #include <android/hardware_buffer.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <poll.h>
 #include <stdio.h>
@@ -43,8 +54,11 @@
 #define M_FREE    TAG('Z', 'S', 'F', 'E')
 #define M_HIDE    TAG('Z', 'S', 'H', 'D')
 #define M_LOG     TAG('Z', 'S', 'L', 'G')
+#define M_OWN     TAG('Z', 'S', 'O', 'W')
+#define M_NEW     TAG('Z', 'S', 'N', 'B')
 
 #define NBUF 4                               /* the most the app may give */
+#define NOWN 32                              /* the most of ours it may keep */
 #define VALVE_MS 250
 #define WORDS 72                             /* the longest message (a LOG line) */
 
@@ -66,6 +80,17 @@ struct present {
     EGLContext ctx;                          /* where the images and framebuffers are */
     unsigned frames, waits, valves;          /* since the last minute line */
     uint64_t minute;
+    /* the buffers are ours (z_present_own): the slots the app knows them by */
+    int no;
+    struct oslot {
+        uint64_t id;                         /* the buffer's (0: none yet) */
+        void *tag;                           /* what it came with, for back() */
+        int out;
+        unsigned lap;
+        uint64_t since, used;
+    } *o;
+    uint64_t clock;                          /* counts hand-overs: the slot used longest ago goes first */
+    void (*back)(void *tag, int fence);
 };
 
 static uint64_t now_ms(void) {
@@ -136,6 +161,13 @@ static int drain(struct present *p) {
             if (b->fence >= 0)
                 close(b->fence);
             b->fence = fence;
+            continue;
+        }
+        if (r >= 12 && m[0] == M_FREE && m[1] < (uint32_t)p->no && p->o[m[1]].out && p->o[m[1]].lap == m[2]) {
+            struct oslot *o = &p->o[m[1]];
+            o->out = 0;
+            p->back(o->tag, fence);          /* it has the fence now */
+            o->tag = 0;
             continue;
         }
         if (fence >= 0)
@@ -446,9 +478,132 @@ int z_present_unlock(struct present *p) {
     return ok;
 }
 
+/* ---- the video's own buffers (phase 2) ---- */
+
+struct present *z_present_own(int layer, int w, int h, void (*back)(void *tag, int fence)) {
+    const char *name = getenv("ZSOCKET");
+    struct sockaddr_un a = {.sun_family = AF_UNIX};
+    if (!name || !*name || strlen(name) + 1 >= sizeof a.sun_path)
+        return 0;
+    memcpy(a.sun_path + 1, name, strlen(name));
+    socklen_t len = (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + strlen(name));
+    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+    struct present *p = calloc(1, sizeof *p);
+    uint32_t m[WORDS];
+    int fence = -1;
+    const char *why = "no app at the socket";
+    if (fd < 0 || !p || connect(fd, (struct sockaddr *)&a, len))
+        goto fail;
+    struct timeval tv = {2, 0};
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    uint32_t hello[6] = {M_HELLO, 2, (uint32_t)layer, (uint32_t)w, (uint32_t)h, (uint32_t)getpid()};
+    why = "no answer from the app";
+    if (!say(fd, hello, 6, -1) || hear(fd, m, WORDS, &fence, 0) < 8)
+        goto fail;
+    why = "the app said no";
+    if (m[0] != M_OWN || m[1] < 4)
+        goto fail;
+    p->no = m[1] < NOWN ? (int)m[1] : NOWN;
+    if (!(p->o = calloc((size_t)p->no, sizeof *p->o)))
+        goto fail;
+    p->fd = fd, p->layer = layer, p->w = w, p->h = h, p->cur = -1, p->back = back;
+    tv.tv_sec = 0;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv);
+    if (fence >= 0)
+        close(fence);
+    fprintf(stderr, "zrt: screen: %s: the decoder's own buffers to the app (%d at most)\n", LAYER_NAME[layer], p->no);
+    return p;
+fail:
+    fprintf(stderr, "zrt: screen: %s: %s (errno %d), so the pictures go the old way\n", LAYER_NAME[layer], why, errno);
+    if (fence >= 0)
+        close(fence);
+    if (fd >= 0)
+        close(fd);
+    if (p)
+        free(p->o);
+    free(p);
+    return 0;
+}
+
+/* A buffer's lasting name: Android's id (API 31, so looked up: zrun is built for 29), else
+ * its address, which stays while the image reader keeps the buffer in its slot. */
+static uint64_t buffer_id(AHardwareBuffer *hb) {
+    static int (*get_id)(const AHardwareBuffer *, uint64_t *);
+    static int looked;
+    if (!looked++)
+        get_id = (int (*)(const AHardwareBuffer *, uint64_t *))dlsym(RTLD_DEFAULT, "AHardwareBuffer_getId");
+    uint64_t id = 0;
+    if (!get_id || get_id(hb, &id) || !id)
+        id = (uint64_t)(uintptr_t)hb;
+    return id;
+}
+
+int z_present_put(struct present *p, AHardwareBuffer *hb, int fence, const int32_t *geom, void *tag) {
+    uint64_t id = buffer_id(hb);
+    int k = -1, spare = -1;
+    for (int i = 0; i < p->no && k < 0; i++)
+        if (p->o[i].id == id)
+            k = i;
+        else if (!p->o[i].out && (spare < 0 || p->o[i].used < p->o[spare].used))
+            spare = i;
+    if (k < 0) {                             /* a buffer the app hasn't had: over it goes, once */
+        uint32_t m[2] = {M_NEW, (uint32_t)spare};
+        if (spare < 0 || !say(p->fd, m, 2, -1) || AHardwareBuffer_sendHandleToUnixSocket(hb, p->fd)) {
+            fprintf(stderr, "zrt: screen: %s: a buffer of ours didn't go to the app (slot %d, errno %d)\n",
+                    LAYER_NAME[p->layer], spare, errno);
+            if (fence >= 0)
+                close(fence);
+            return 0;
+        }
+        k = spare, p->o[k].id = id;
+    }
+    struct oslot *o = &p->o[k];
+    uint32_t m[14] = {M_FRAME, (uint32_t)k, ++o->lap, fence >= 0};
+    memcpy(m + 4, geom, 10 * sizeof m[0]);
+    int ok = say(p->fd, m, 14, fence);
+    if (fence >= 0)
+        close(fence);
+    if (!ok) {
+        fprintf(stderr, "zrt: screen: %s: the app's end is gone\n", LAYER_NAME[p->layer]);
+        return 0;
+    }
+    o->out = 1, o->tag = tag, o->since = now_ms(), o->used = ++p->clock;
+    p->frames++;
+    minute(p);
+    return 1;
+}
+
+int z_present_poll(struct present *p, int ms) {
+    if (ms > 0) {
+        struct pollfd q = {p->fd, POLLIN, 0};
+        if (poll(&q, 1, ms) == 0)
+            p->waits++;
+    }
+    return drain(p) == 0;
+}
+
+void z_present_reclaim(struct present *p) {
+    int old = -1;
+    for (int i = 0; i < p->no; i++)
+        if (p->o[i].out && (old < 0 || p->o[i].since < p->o[old].since))
+            old = i;
+    if (old < 0)
+        return;
+    if (!p->valves++)
+        fprintf(stderr, "zrt: screen: %s: no picture back from the app in %d ms, so slot %d is taken back "
+                "(logged once a minute)\n", LAYER_NAME[p->layer], VALVE_MS, old);
+    p->o[old].out = 0;
+    p->back(p->o[old].tag, -1);
+    p->o[old].tag = 0;
+}
+
 void z_present_close(struct present *p) {
     if (!p)
         return;
+    for (int i = 0; i < p->no; i++)          /* ours at the app: back without its word */
+        if (p->o[i].out)
+            p->o[i].out = 0, p->back(p->o[i].tag, -1);
+    free(p->o);
     int gl = p->ctx && eglGetCurrentContext() == p->ctx;
     for (int i = 0; i < p->n; i++) {
         struct pbuf *b = &p->b[i];

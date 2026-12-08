@@ -345,6 +345,11 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     /** A button by touch.c's name (back, home, play, volup, voldown). */
     fun key(name: String, down: Boolean) = send("key $name ${if (down) "down" else "up"}")
 
+    /** The firmware's display off while the app is out of sight, on again when it's back
+     *  (touch.c display(): the firmware then draws nothing on its own, as with the Zune's
+     *  screen off, and the video's pictures aren't shown). */
+    fun display(on: Boolean) = send("screen ${if (on) "on" else "off"}")
+
     /** A line down the pipe, off the UI thread (opened read-write: never waits for zrun). */
     private fun send(line: String) {
         writer.execute {
