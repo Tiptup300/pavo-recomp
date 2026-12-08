@@ -11,7 +11,8 @@
  * Only where xuidll is mapped: gemstone, and for a tap script's "tree" services.exe too
  * (zhud_serv's HUD: the media controls). gwes.c calls z_xui_tree_dump 1.5 s after the
  * last frame and z_xui_tree_poll at each wait, which dumps when a tap script's "tree"
- * line (touch.c) has counted z_tree_step up. */
+ * line (touch.c) has counted z_tree_step up. ZTLDUMP=1 adds each element's timeline;
+ * ZPAGERLOG=1 logs a screen-sized pager's offset as it moves. */
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,12 @@ static uint32_t elems[4096], names[4096];
 static int n;
 
 static int ok(uint32_t a) { return a >= 0x10000 && a < 0xf0000000u; }
+
+static float f32v(uint32_t a, int w) {
+    float v;
+    memcpy(&v, U32(a) + w, 4);
+    return v;
+}
 
 static void name_of(uint32_t cls, char *out, int size) {
     int i = 0;
@@ -62,6 +69,83 @@ static void class_of(uint32_t e, char *name, int size) {
         name_of(U32(o)[4], name, size);
 }
 
+/* The element a handle names (its slot's object, or the one it is built on, +4, down to the
+ * base, holds it at +0x18: as table() finds them), or 0 */
+static uint32_t element_of(uint32_t h) {
+    uint32_t i = h & 0xffff;
+    if (i >= U32(COUNT)[0] || !ok(U32(BLOCKS)[i >> 8]))
+        return 0;
+    uint32_t slot = U32(BLOCKS)[i >> 8] + (i & 0xff) * 8, base = U32(slot)[1];
+    if (U32(slot)[0] != h >> 16 || !ok(base))
+        return 0;
+    for (int k = 0; k < 8 && ok(U32(base)[1]); k++)
+        base = U32(base)[1];
+    return ok(U32(base)[6]) ? U32(base)[6] : 0;
+}
+
+/* A timeline (an element's +0x124, FUN_41836d90): its subtimelines at +0x20, 0x44 bytes each,
+ * +0x1c of them (XUITimeline_GotoFrame). A subtimeline (XUISubtimeline_GotoFrame): the
+ * handle of the element it sets at +0x18; its keyframes at +0x20, +0x1c of them, 0x1c bytes
+ * each, the frame at +0 and the values at +0x18, one per property, 0x14 bytes: a type (2 an
+ * integer, 4 a float, 6 a colour, 7 a vector) and the value (FUN_4181cc30); its properties at
+ * +0x38, +0x34 of them, 0xc bytes each: an object or 0, the property's definition (its
+ * name at +0x10), an index. */
+static uint32_t subtimeline(uint32_t e, int s, int *keys, int *props) {
+    uint32_t tl = U32(e)[0x124 / 4];
+    if (!ok(tl) || !ok(U32(tl)[8]) || s >= (int)U32(tl)[7] || s >= 64)
+        return 0;
+    uint32_t sub = U32(tl)[8] + 0x44 * s;
+    *keys = (int)U32(sub)[7], *props = (int)U32(sub)[0xd];
+    return *keys >= 1 && *keys <= 256 && *props >= 1 && *props <= 64 && ok(U32(sub)[8]) && ok(U32(sub)[0xe]) ? sub : 1;
+}
+
+static uint32_t value_of(uint32_t sub, int k, int p) {
+    uint32_t v = U32(U32(sub)[8] + 0x1c * k)[6];
+    return ok(v) ? v + 0x14 * p : 0;
+}
+
+static void prop_name(uint32_t sub, int p, char *out, int size) {
+    uint32_t def = U32(U32(sub)[0xe] + 0xc * p)[1], nm = ok(def) ? U32(def)[4] : 0;
+    int i = 0;
+    for (; ok(nm) && i < size - 1 && W16(nm)[i]; i++)
+        out[i] = (char)W16(nm)[i];
+    out[i] = 0;
+}
+
+/* ZTLDUMP=1: each element's timeline with the tree */
+static void timeline_dump(uint32_t e, int depth) {
+    static int on = -1;
+    if (on < 0)
+        on = getenv("ZTLDUMP") && atoi(getenv("ZTLDUMP"));
+    int keys, props;
+    for (int s = 0; on && subtimeline(e, s, &keys, &props); s++) {
+        uint32_t sub = subtimeline(e, s, &keys, &props);
+        if (sub == 1)
+            continue;
+        fprintf(stderr, "zrt: xui: %*s  timeline %d sets %08x: %d keyframes at", 2 * depth, "", s, element_of(U32(sub)[6]), keys);
+        for (int k = 0; k < keys && k < 24; k++)
+            fprintf(stderr, " %u", U32(U32(sub)[8] + 0x1c * k)[0]);
+        fprintf(stderr, "\n");
+        for (int p = 0; p < props; p++) {
+            char name[32];
+            prop_name(sub, p, name, sizeof name);
+            fprintf(stderr, "zrt: xui: %*s    %s:", 2 * depth, "", name);
+            for (int k = 0; k < keys && k < 24; k++) {
+                uint32_t v = value_of(sub, k, p);
+                if (!v)
+                    break;
+                if (U32(v)[0] == 4)
+                    fprintf(stderr, " %g", f32v(v, 1));
+                else if (U32(v)[0] == 7)
+                    fprintf(stderr, " %g,%g", f32v(v, 1), f32v(v, 2));
+                else
+                    fprintf(stderr, " t%u:%x", U32(v)[0], U32(v)[1]);
+            }
+            fprintf(stderr, "\n");
+        }
+    }
+}
+
 static void walk(uint32_t e, int depth) {
     for (; ok(e) && depth < 40; e = U32(e)[4]) {
         char name[64];
@@ -82,6 +166,7 @@ static void walk(uint32_t e, int depth) {
                 name[0] ? name : "?", e, flags, flags & 0x100000 ? " DIRTY" : "",
                 (flags & 1) && !(flags & 0x40000000) ? "" : " hidden", opacity, box[2], box[3], box[0], box[1],
                 U32(e)[0x4a], turn);   /* XuiElementGetAnchor: +0x128 */
+        timeline_dump(e, depth);
         walk(U32(e)[2], depth + 1);
     }
 }
@@ -157,13 +242,21 @@ void z_xui_tree_poll(void) {
  *    own, an album's songs, scaled to their size: a narrow one would stretch; a square
  *    one, a picture, stays); a small or square one that ends there moves right with the
  *    edge; a small or square one centred on the old screen moves to the new centre.
+ * One xuidll keeps at the bottom (anchor 8) that was centred on the old screen moves up by
+ * half instead, centred again (the open picture's play button, over the picture's middle).
  * A list's rows are the list's, a pivot's headings (XuiTwist) the pivot's, and a touch
  * scroller's parts its own: it stacks them (an artist page's title, albums and songs), and
  * moving or growing them left gaps and overlaps (1040). Only two grow with it: its frame, as
  * tall as it was, and the last part of its stack, nothing below it, when that is 200 or more
  * tall, no taller than the scroller was and ends near its bottom (a grid of albums, which
  * shows the rows its height has room for). A touch scroller keeps its width (made wider, it showed its lists
- * moved 18 pixels left, cut at the left edge), so lists stay as wide as they were made.
+ * moved 18 pixels left, cut at the left edge), so lists stay as wide as they were made;
+ * but one as big as the old screen is a pager (the open picture's: a swipe moves it by its
+ * own width, FUN_00053b90, and the pictures either side are placed from it, FUN_000545a0):
+ * it grows across too, and so does its page (its frame).
+ * Two more things follow a page's fit: parts side by side, each stretched across, are scaled
+ * instead (side_by_side), and the page's timelines carry its parts' new places and sizes
+ * (carry).
  * What was set is kept: the firmware lays some parts out again later as they were made
  * (when a parent's size changes), so at each wait a part found back at the size or place it
  * had is set again, at most TRIES times (one the firmware sets back at every frame, an
@@ -178,6 +271,7 @@ void z_xui_tree_poll(void) {
 #define NEAR_W       30.0f       /* "at the right edge" */
 #define BIG          200.0f      /* a part this wide or tall grows rather than moves */
 #define SMALL        64.0f       /* a button, an icon */
+#define CENTRED      4.0f        /* "centred": its middle this close to the screen's */
 #define PARENT_W0    (0x150 / 4) /* a part's parent's width when the part was set, for its anchor */
 #define ANCHOR       (0x128 / 4)
 #define ACROSS_ANCHOR 0x114u     /* bits xuidll places a part across by: 4, 0x10, 0x100 */
@@ -391,7 +485,7 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
     said("the parts of", e, left, top, depth);
     if (depth > 40 || is_class(e, "XuiList") || is_class(e, "XuiTwist"))
         return;
-    int touch = is_class(e, "XuiTouch");
+    int touch = is_class(e, "XuiTouch"), pager = touch && dw > 0;   /* only a pager grows across */
     float was_h = f32(e, 10) - dh;
     for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
         if (quarter(c))
@@ -400,19 +494,22 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
         float ax = left + x, ay = top + y, cw = 0, ch = 0;
         float to[4] = {w, h, x, y};
         uint32_t a = U32(c)[ANCHOR];
+        int screen = w == old_w && h == old_h && ax > -0.5f && ax < 0.5f && ay > -0.5f && ay < 0.5f;
         if (touch && dh) {
             int frame = y > -0.5f && y < 0.5f && h == was_h, last = !frame;
             for (uint32_t k = U32(e)[2]; ok(k) && last; k = U32(k)[4])
                 last = k == c || f32(k, 12) < y + h - 0.5f || (f32(k, 12) > -0.5f && f32(k, 12) < 0.5f && f32(k, 10) == was_h);
             if (frame || (last && h >= BIG && h <= was_h && y + h >= was_h - NEAR))
                 to[1] = h + dh, ch = dh;     /* its frame, or the list that ends its stack (a grid) */
+            if (frame && pager && x > -0.5f && x < 0.5f && w == f32(e, 9) - dw)
+                to[0] = w + dw, cw = dw;     /* a pager's page */
         } else if (sideways && x == 0 && y == 0 && w == f32(e, 9) && h == f32(e, 10)) {
             cw = dw, ch = dh;                /* a control's look, sized with the control by xuidll: its parts */
         } else if (!touch) {
             if (dw && (a & ACROSS_ANCHOR)) {
                 if ((a & 5) == 5)
                     cw = dw;                 /* stretched by xuidll: its parts */
-            } else if (dw && !is_class(c, "XuiTouch")) {
+            } else if (dw && (!is_class(c, "XuiTouch") || screen)) {   /* a touch as big as the screen: a pager */
                 int reaches = ax < old_w - 0.5f && ax + w >= old_w - NEAR_W;
                 int edge = reaches && ax + w <= old_w + NEAR_W, small = w <= SMALL;
                 int square = w <= old_w + 0.5f && w - h < 0.5f && h - w < 0.5f;
@@ -433,6 +530,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
             if (dh && (a & DOWN_ANCHOR)) {
                 if ((a & 0xa) == 0xa)
                     ch = dh;
+                else if ((a & DOWN_ANCHOR) == 8 && fabsf(ay - dh + h / 2 - old_h / 2) <= CENTRED)
+                    to[3] = y - dh / 2;      /* kept at the bottom by xuidll, but it was centred (a picture's play button) */
             } else if (dh) {
                 if (ay >= old_h - 0.5f)
                     to[3] = y + dh;
@@ -509,6 +608,100 @@ static int fit_turned(uint32_t e, int levels) {
     return fitted;
 }
 
+/* A page's elements as they were before its fit (at most 1024), for what the fit carries
+ * along: side by side parts and timelines. */
+static struct shot {
+    uint32_t e;
+    float box[4];                        /* w, h, x, y */
+} shots[1024];
+static int nshots;
+
+static void shoot(uint32_t e, int depth) {
+    for (; ok(e) && depth < 40 && nshots < 1024; e = U32(e)[4]) {
+        shots[nshots].e = e;
+        memcpy(shots[nshots++].box, U32(e) + 9, sizeof shots[0].box);
+        shoot(U32(e)[2], depth + 1);
+    }
+}
+
+/* Parts side by side, each stretched across with their parent (anchor 5), would overlap as it
+ * grows (the pictures either side of an open one, two to a strip as wide as two screens,
+ * which the firmware sizes from the pager's width, FUN_000545a0): they are scaled across
+ * with it instead (0x100: xuidll's FUN_41844a10 scales the place and the width they were set
+ * with by the parent's width over its width then). Before the fit, while they don't overlap. */
+static void side_by_side(void) {
+    for (int i = 0; i < nshots; i++) {
+        uint32_t e = shots[i].e, kids[8];
+        int nk = 0, all = 1;
+        for (uint32_t k = U32(e)[2]; ok(k) && all; k = U32(k)[4])
+            if ((all = nk < 8 && (U32(k)[ANCHOR] & 0x105) == 5))
+                kids[nk++] = k;
+        for (int p = 0; p < nk && all; p++)
+            for (int q = p + 1; q < nk && all; q++)
+                all = f32(kids[p], 11) + f32(kids[p], 9) <= f32(kids[q], 11) + 0.5f ||
+                      f32(kids[q], 11) + f32(kids[q], 9) <= f32(kids[p], 11) + 0.5f;
+        if (!all || nk < 2)
+            continue;
+        for (int p = 0; p < nk; p++)
+            U32(kids[p])[ANCHOR] = (U32(kids[p])[ANCHOR] & ~5u) | 0x100;
+        fprintf(stderr, "zrt: xui: %08x's %d parts side by side: scaled across with it, not stretched\n", e, nk);
+    }
+}
+
+/* The page's timelines carry its parts' fit: a part the fit moved or grew (by a rule here or by
+ * its anchor) has each keyframe of its Position, Width and Height moved or grown alike. A
+ * scene's timeline sets its parts' places and sizes as named frames (the picture view's
+ * "portrait" and "landscape": the play button at 82,184, the dim cover 276 by 484, the pager
+ * 272 by 480), played when it opens and after: they set the old layout back. Each
+ * subtimeline's keyframes once for the element they set (a scene made again has its own). */
+static void carry(void) {
+    static uint32_t done[256][2];
+    static int next;
+    for (int i = 0; i < nshots; i++) {
+        int keys, props;
+        for (int s = 0; subtimeline(shots[i].e, s, &keys, &props); s++) {
+            uint32_t sub = subtimeline(shots[i].e, s, &keys, &props), t = sub > 1 ? element_of(U32(sub)[6]) : 0;
+            int j = 0, seen = 0, moved = 0;
+            while (t && j < nshots && shots[j].e != t)
+                j++;
+            if (!t || j == nshots)
+                continue;
+            float d[4];
+            for (int q = 0; q < 4; q++)
+                d[q] = f32(t, 9 + q) - shots[j].box[q];
+            if (!d[0] && !d[1] && !d[2] && !d[3])
+                continue;
+            for (int q = 0; q < 256 && !seen; q++)
+                seen = done[q][0] == U32(sub)[8] && done[q][1] == U32(sub)[6];
+            if (seen)
+                continue;
+            done[next][0] = U32(sub)[8], done[next][1] = U32(sub)[6];
+            next = (next + 1) % 256;
+            for (int p = 0; p < props; p++) {
+                char name[32];
+                prop_name(sub, p, name, sizeof name);
+                int width = !strcmp(name, "Width"), height = !strcmp(name, "Height"), place = !strcmp(name, "Position");
+                if (!(width && d[0]) && !(height && d[1]) && !(place && (d[2] || d[3])))
+                    continue;
+                moved++;
+                for (int k = 0; k < keys; k++) {
+                    uint32_t v = value_of(sub, k, p);
+                    if (v && U32(v)[0] == 4 && !place) {
+                        float x = f32(v, 1) + (width ? d[0] : d[1]);
+                        memcpy(U32(v) + 1, &x, 4);
+                    } else if (v && U32(v)[0] == 7 && place) {
+                        float xy[2] = {f32(v, 1) + d[2], f32(v, 2) + d[3]};
+                        memcpy(U32(v) + 1, xy, sizeof xy);
+                    }
+                }
+            }
+            if (moved)
+                fprintf(stderr, "zrt: xui: %08x's timeline carries %08x's fit (%+g wide, %+g tall, moved %+g,%+g)\n",
+                        shots[i].e, t, d[0], d[1], d[2], d[3]);
+        }
+    }
+}
+
 /* The pages not fitted yet under e, its top at `top` on the screen. */
 static int fit_walk(uint32_t e, float top, int depth) {
     int fitted = 0;
@@ -543,13 +736,38 @@ static int fit_walk(uint32_t e, float top, int depth) {
             }
             fitted++;
             float to[4] = {nw, tall, f32(c, 11), f32(c, 12)};
+            nshots = 0;
+            shots[nshots].e = c;
+            memcpy(shots[nshots++].box, U32(c) + 9, sizeof shots[0].box);
+            shoot(U32(c)[2], 1);
+            side_by_side();
             set(c, to, depth);
             fit_parts(c, 0, y, wide - OLD_W, tall - OLD_H, depth + 1);   /* a 480-wide one's parts too */
+            carry();
             fitted += fit_turned(c, 3);
         } else if (h == tall)
             fitted += fit_walk(c, y, depth + 1);
     }
     return fitted;
+}
+
+/* ZPAGERLOG=1: a screen-sized XuiTouch's offset (XuiTouchGetPositionOffset) when it changes */
+static void pager_log(void) {
+    static int on = -1;
+    static float last[2];
+    if (on < 0)
+        on = getenv("ZPAGERLOG") && atoi(getenv("ZPAGERLOG"));
+    for (int i = 0; on && i < n; i++) {
+        uint32_t e = elems[i];
+        if (!alive(e) || f32(e, 9) != wide || f32(e, 10) != tall || !is_class(e, "XuiTouch"))
+            continue;
+        z_call(0x4183301cu)(U32(e)[0], vec);
+        float o[2];
+        memcpy(o, U32(vec), sizeof o);
+        if (o[0] != last[0] || o[1] != last[1])
+            fprintf(stderr, "zrt: xui: pager %08x offset %g,%g at %u\n", e, o[0], o[1], shim_GetTickCount());
+        memcpy(last, o, sizeof o);
+    }
 }
 
 /* Called at each wait of a process's (gwes.c). */
@@ -581,4 +799,5 @@ void z_xui_fit(void) {
     if (fitted)
         fprintf(stderr, "zrt: xui: %d page(s) fitted to the screen's %gx%g\n", fitted, wide, tall);
     keep_up();
+    pager_log();
 }

@@ -1,0 +1,33 @@
+# 1031 at the phone's width (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=858", with android/library/pictures.tsv):
+# the pictures page, a folder's grid, a picture (408 wide, centred), its controls (play in the
+# middle, APPLY AS BACKGROUND at the bottom), a swipe to the next picture and back, the
+# slideshow, then BY DATE (a tap on its heading: the pivot doesn't move by a drag here)
+15000 snap               # the main menu
+3000 115 238             # pictures
+3000 snap
+3000 60 195              # the first folder (Camera)
+3000 snap                # its grid
+3000 60 195              # its first picture
+6000 snap                # (the emulator decodes the pictures either side slowly: a swipe waits)
+0 tree
+1000 drag 330 429 80 429 300            # a swipe left
+100 snap                 # the next picture coming in
+4000 snap
+4000 snap                # the next picture (the emulator is slow: settled by now)
+1000 drag 100 429 380 429 300            # a swipe right: the first again
+5000 snap
+6000 snap                # (the emulator decodes the pictures either side slowly: taps wait)
+1000 204 429             # a tap on the picture: its controls (after 400 ms: a second tap would zoom)
+5000 snap
+0 tree
+0 204 429                # play: the slideshow
+2000 snap
+3000 snap
+3000 snap
+1500 key back
+1500 key back
+1500 snap                # the pictures page again
+1000 230 86              # BY DATE
+3000 snap
+1000 60 195              # the first group
+3000 snap
