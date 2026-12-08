@@ -249,7 +249,17 @@ static void put_info(uint8_t *d, const struct stat *st) {
  * Show 7, ClipChildren 11, Hittable 12, DisableFocus 13 (a byte each), Column 19. The
  * offsets are the file's: the package's entry plus the scene's DATA section. Each change
  * reads: the number of values, the mask's byte, the mask, Id, Width 100, Height 56, then
- * Position (or Column) becoming the four bytes. */
+ * Position (or Column) becoming the four bytes.
+ *
+ * No battery or Wi-Fi icons (1023): thirteen, each an XuiProgressBar (a battery) or an
+ * XuiControl (a Wi-Fi) whose class override is ZuneBatteryIcon or ZuneWifiIcon, in an icon grid
+ * at the top of Now Playing (music, radio), the media controls over every screen
+ * (HudScenes.gem: music, radio, video), the lock screen and the sync screen. Each has
+ * Hittable 0 and DisableFocus 1; its change trades Hittable (bit 12) for Show (bit 7), whose
+ * 0 then sits where Hittable's was (both come between Height and DisableFocus), so only the
+ * mask changes. Neither class shows itself (they read XuiElementIsShown; gemstone and
+ * zhud_serv only pass them messages). Each change reads: the number of values, the mask's
+ * byte, the mask, Id, Width, Height, (a battery's Position,) Hittable, DisableFocus. */
 struct change { uint32_t at; const char *was, *now; };
 static const struct change scenes_standard[] = {
     /* LibraryAlbumSongList.xur */
@@ -261,12 +271,35 @@ static const struct change scenes_standard[] = {
     {0x192fc, "0005 1c 0000000f 0014 42c80000 42600000 00000005", "0008 34 00003887 0015 42c80000 42600000 00000001"},
     /* LibraryVideo.xur */
     {0x1a975, "0005 1c 0000000f 0014 42c80000 42600000 00000005", "0008 34 00003887 0015 42c80000 42600000 00000001"},
+    /* NowPlayingMusicMain.xur: battery, Wi-Fi */
+    {0x2b192, "000b 3c 0018300f 0047 41c00000 41000000 00000012 00 01", "000b 3c 0018208f 0047 41c00000 41000000 00000012 00 01"},
+    {0x2b1ea, "0008 2c 00403007 004d 41800000 41800000 00 01", "0008 2c 00402087 004d 41800000 41800000 00 01"},
+    /* NowPlayingRadioMain.xur: battery, Wi-Fi */
+    {0x3340f, "000b 3c 0018300f 003b 41c00000 41000000 00000012 00 01", "000b 3c 0018208f 003b 41c00000 41000000 00000012 00 01"},
+    {0x33467, "0008 2c 00403007 0041 41800000 41800000 00 01", "0008 2c 00402087 0041 41800000 41800000 00 01"},
+    /* Sync.xur: battery */
+    {0x3e895, "000b 3c 0018300f 0013 41c00000 41000000 00000005 00 01", "000b 3c 0018208f 0013 41c00000 41000000 00000005 00 01"},
+};
+static const struct change hud_scenes[] = {
+    /* MediaControllerMusic.xur: battery, Wi-Fi */
+    {0x5bed, "000b 3c 0018300f 003f 41c00000 41000000 00000030 00 01", "000b 3c 0018208f 003f 41c00000 41000000 00000030 00 01"},
+    {0x5c45, "0008 2c 00403007 0045 41800000 41800000 00 01", "0008 2c 00402087 0045 41800000 41800000 00 01"},
+    /* MediaControllerRadio.xur: battery, Wi-Fi */
+    {0x8071, "000b 3c 0018300f 0037 41c00000 41000000 00000025 00 01", "000b 3c 0018208f 0037 41c00000 41000000 00000025 00 01"},
+    {0x80c9, "0008 2c 00403007 003d 41800000 41800000 00 01", "0008 2c 00402087 003d 41800000 41800000 00 01"},
+    /* MediaControllerVideo.xur: battery, Wi-Fi */
+    {0x9b6b, "000b 3c 0018300f 003e 41c00000 41000000 00000018 00 01", "000b 3c 0018208f 003e 41c00000 41000000 00000018 00 01"},
+    {0x9bc3, "0008 2c 00403007 0044 41800000 41800000 00 01", "0008 2c 00402087 0044 41800000 41800000 00 01"},
+    /* ScreenLock.xur: battery, Wi-Fi */
+    {0xe410, "000b 3c 0018300f 001c 41c00000 41000000 00000005 00 01", "000b 3c 0018208f 001c 41c00000 41000000 00000005 00 01"},
+    {0xe468, "0008 2c 00403007 0020 41800000 41800000 00 01", "0008 2c 00402087 0020 41800000 41800000 00 01"},
 };
 static const struct {
     const char *name;
     const struct change *c;
     int n;
-} changed[] = {{"/Windows/scenes_standard.gem", scenes_standard, sizeof scenes_standard / sizeof *scenes_standard}};
+} changed[] = {{"/Windows/scenes_standard.gem", scenes_standard, sizeof scenes_standard / sizeof *scenes_standard},
+               {"/Windows/HudScenes.gem", hud_scenes, sizeof hud_scenes / sizeof *hud_scenes}};
 
 static int changed_file(const char *path) {
     size_t n = strlen(path);

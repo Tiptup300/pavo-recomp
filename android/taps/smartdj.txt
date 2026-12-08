@@ -1,0 +1,14 @@
+# 1020 (with android/library/videos.tsv or the phone's library): an artist's Smart DJ makes a
+# mix from the library (smartdj.c: "zrt: smartdj:" in the log), the "picking music" wait ends
+# and Now Playing opens with the mix queued; each snap saves a frame
+15000 snap                       # the main menu (no lock screen since 1021)
+3000 110 92              # music: the pivot on albums
+4000 drag 240 240 40 240 300     # the pivot one step left: artists
+2500 snap
+1000 120 155             # the first artist's name: the artist page
+3000 snap                # play, add, Smart DJ
+1000 240 160             # Smart DJ (the third round button)
+1000 snap                # "Smart DJ is picking music..." (gone at once when the mix is quick)
+4000 snap                # Now Playing
+3000 key back            # back
+2000 snap
