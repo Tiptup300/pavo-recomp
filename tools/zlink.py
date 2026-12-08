@@ -31,7 +31,8 @@ Then, in decomp/link/:
                    attaches each process's DLLs)
   slice.o          the four modules joined
   libzslice.so     slice.o + shim_gen + zmods + android/shim + android/runtime, linked with
-                   --no-undefined: nothing is missing (libm, Android's EGL and GLES 2, OpenSL ES, the media NDK)
+                   --no-undefined: nothing is missing (libm, Android's EGL and GLES 2, OpenSL ES, the media NDK,
+                   the hardware buffers of libnativewindow)
   zrun             the same, with android/runtime/zrun.c's main: the bring-up program
                    (tools/zrun.py runs it)
 Each module's call table also maps the C++ this-adjusting thunks (`sub r0, r0, #n` or
@@ -492,10 +493,10 @@ def main():
         run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk", "-lnativewindow"],
         "libzslice.so")
     exe = os.path.join(OUT, "zrun")
-    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk"], "zrun")
+    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk", "-lnativewindow"], "zrun")
     print(f"slice: {ncross} cross-module imports agree with their exports; {len(names)} shim imports "
           f"({len(names) - nstub} with a shim, {nstub} stubs); {nslots} import slots filled in "
           f"{os.path.relpath(os.path.join(OUT, 'image.bin'), ROOT)}; {os.path.relpath(so, ROOT)} "

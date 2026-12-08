@@ -251,14 +251,20 @@ void shim_glDisableVertexAttribArray(uint32_t i) { glDisableVertexAttribArray(i)
 unsigned z_gl_draws, z_gl_clears;
 uint32_t z_gl_clear_color;
 
+/* Draws since the last clear of all the colour (a clear with the scissor test on, or some
+ * channels masked, counts as a draw), for z_gl_empty. */
+static __thread unsigned drawn;
+
 void shim_glDrawArrays(uint32_t mode, uint32_t first, uint32_t n) {
     probe("glDrawArrays", mode, n, first, 0, 0);
     z_gl_draws++;
+    drawn++;
     glDrawArrays(mode, first, n);
 }
 void shim_glDrawElements(uint32_t mode, uint32_t n, uint32_t type, uint32_t ix) {
     probe("glDrawElements", mode, n, 0, ix, type);
     z_gl_draws++;
+    drawn++;
     glDrawElements(mode, n, type, Z_MEM(ix));
 }
 
@@ -269,23 +275,42 @@ void shim_glBlendFunc(uint32_t s, uint32_t d) {
     blend_now = -1;
 }
 
+static __thread int scissor_on, masked;
+
 void shim_glClear(uint32_t m) {
     static int shown;
     if (!shown++ && z_on_stop)
         z_on_stop();                         /* the first one's frames: which path clears */
     z_gl_clears++;
+    if ((m & GL_COLOR_BUFFER_BIT) && !scissor_on && !masked)
+        drawn = 0;
+    else
+        drawn++;
     glClear(m);
 }
+
+int z_gl_empty(void) { return !drawn && !z_gl_clear_color; }
 void shim_glClearColor(float r, float g, float b, float a) {
     z_gl_clear_color = (uint32_t)(a * 255) << 24 | (uint32_t)(r * 255) << 16 | (uint32_t)(g * 255) << 8 | (uint32_t)(b * 255);
     glClearColor(r, g, b, a);
 }
-void shim_glColorMask(uint32_t r, uint32_t g, uint32_t b, uint32_t a) { glColorMask(r, g, b, a); }
+void shim_glColorMask(uint32_t r, uint32_t g, uint32_t b, uint32_t a) {
+    masked = !(r && g && b && a);
+    glColorMask(r, g, b, a);
+}
 void shim_glDepthMask(uint32_t f) { glDepthMask(f); }
 void shim_glDepthRangef(float n, float f) { glDepthRangef(n, f); }
 void shim_glStencilMask(uint32_t m) { glStencilMask(m); }
-void shim_glEnable(uint32_t c) { glEnable(c); }
-void shim_glDisable(uint32_t c) { glDisable(c); }
+void shim_glEnable(uint32_t c) {
+    if (c == GL_SCISSOR_TEST)
+        scissor_on = 1;
+    glEnable(c);
+}
+void shim_glDisable(uint32_t c) {
+    if (c == GL_SCISSOR_TEST)
+        scissor_on = 0;
+    glDisable(c);
+}
 /* The framebuffer the firmware drew to last: 0 is the window surface, egl.c's, which is
  * z_scale times the window, so rectangles on it grow by that much. A texture the firmware
  * renders to is made z_scale times bigger too when it is attached (XUI attaches it empty,
@@ -346,10 +371,26 @@ void shim_glFinish(void) { glFinish(); }
 /* ---- framebuffers ---- */
 
 void shim_glGenFramebuffers(uint32_t n, uint32_t names) { glGenFramebuffers(n, Z_MEM(names)); }
-void shim_glDeleteFramebuffers(uint32_t n, uint32_t names) { glDeleteFramebuffers(n, Z_MEM(names)); }
+/* The firmware's framebuffer 0 is the window: with the app's buffers (egl.c, present.c) the
+ * current one's framebuffer. Deleting the bound framebuffer binds 0, the window again. */
+void shim_glDeleteFramebuffers(uint32_t n, uint32_t names) {
+    int was = 0;
+    for (uint32_t i = 0; i < n; i++)
+        was |= bound_fb && U32(names)[i] == bound_fb;
+    glDeleteFramebuffers(n, Z_MEM(names));
+    if (was) {
+        bound_fb = 0;
+        glBindFramebuffer(GL_FRAMEBUFFER, z_window_fb());
+    }
+}
 void shim_glBindFramebuffer(uint32_t t, uint32_t f) {
     bound_fb = f;
-    glBindFramebuffer(t, f);
+    glBindFramebuffer(t, f ? f : z_window_fb());
+}
+
+void z_gl_window(void) {
+    if (!bound_fb)
+        glBindFramebuffer(GL_FRAMEBUFFER, z_window_fb());
 }
 uint32_t shim_glCheckFramebufferStatus(uint32_t t) { return glCheckFramebufferStatus(t); }
 

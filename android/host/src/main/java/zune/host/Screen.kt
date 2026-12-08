@@ -1,11 +1,14 @@
 // The firmware's screen in the app's window, and the app's touches and buttons back to it
-// (PLAN.md step 6). zrun writes each frame gemstone shows into the file Firmware.SCREEN
-// names (android/shim/egl.c, screen_show): four words (magic "ZSCR", width, height, a count
-// bumped after each frame), then the frame, RGBA top row first. The view maps the file,
-// copies a frame whenever the count moves, and draws it scaled to fit. Touches go down the
-// pipe Firmware.INPUT names as lines touch.c's live() reads: "down X Y", "move X Y",
-// "up X Y" in the firmware's screen pixels, "key NAME down|up". Until a run's first frame
-// it shows the firmware's own start-up bar (splash()).
+// (PLAN.md step 6). zrun writes frames gemstone shows into the file Firmware.SCREEN names
+// (android/shim/egl.c, screen_show): eight words (magic "ZSC2", width, height, a count
+// bumped after each frame, the mode, want, done, 0), then the frame, RGBA top row first.
+// In mode 1 the frames go to the screen as layers of the SurfaceView under this view
+// instead (Zscreen, 1047): the view draws only the black around the frame's place, and the
+// file gets a frame only when the view asks (want: the report's picture). In mode 0 (zrun
+// without the app's buffers) the view copies a frame whenever the count moves, and draws
+// it scaled to fit. Touches go down the pipe Firmware.INPUT names as lines touch.c's live()
+// reads: "down X Y", "move X Y", "up X Y" in the firmware's screen pixels, "key NAME
+// down|up". Until a run's first frame it shows the firmware's own start-up bar (splash()).
 package zune.host
 
 import android.content.Context
@@ -37,8 +40,13 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private var map: MappedByteBuffer? = null
     private var bitmap: Bitmap? = null
     private var count = 0
-    /** Whether bitmap holds a frame of this run (else the start-up bar shows). */
+    /** Whether a frame of this run is shown (else the start-up bar shows): in bitmap, or as
+     *  Zscreen's layers in mode 1. */
     private var framed = false
+    /** The header's mode (1: the frames go to Zscreen's layers), width and height. */
+    private var mode = 0
+    private var fw = 0
+    private var fh = 0
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dest = Rect()
     private val writer = Executors.newSingleThreadExecutor()
@@ -51,7 +59,8 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private val tick = object : Runnable {
         override fun run() {
             if (poll() || !framed) invalidate()
-            postOnAnimation(this)
+            // with the layers showing the frames only a change of mode is left to watch for
+            if (framed && mode == 1) postDelayed(this, MODE_MS) else postOnAnimation(this)
         }
     }
 
@@ -65,26 +74,39 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         super.onDetachedFromWindow()
     }
 
-    /** True when a new frame came. */
+    /** True when the view has something new to draw. */
     private fun poll(): Boolean {
         stale()
         val m = map ?: open() ?: return false
+        val was = mode
+        mode = m.getInt(16)
+        if (mode == 1) {
+            if (was != 1) Log.i(MainActivity.TAG, "screen: the frames go to the screen as layers")
+            if ((framed && was == 1) || Zscreen.shown() == 0) return false
+            framed = true
+            first()
+            return true                      // now only the black around the frame
+        }
+        if (was == 1) Log.i(MainActivity.TAG, "screen: the frames come through the file again")
         val n = m.getInt(12)
-        if (n == count) return false
+        if (n == count && was == mode) return false
         count = n
         val b = bitmap ?: return false
-        m.position(16)
+        m.position(HEAD)
         b.copyPixelsFromBuffer(m.slice())
         framed = true
-        if (onFirstFrame != null) {
-            val at = IntArray(2).also { getLocationOnScreen(it) }
-            val r = place(b)
-            // tools/apptest.py aims its taps with this
-            Log.i(MainActivity.TAG, "screen: shown at ${at[0] + r.left} ${at[1] + r.top} ${r.width()} ${r.height()}")
-            onFirstFrame?.invoke()
-            onFirstFrame = null
-        }
+        first()
         return true
+    }
+
+    private fun first() {
+        if (onFirstFrame == null) return
+        val at = IntArray(2).also { getLocationOnScreen(it) }
+        val r = place(fw, fh)
+        // tools/apptest.py aims its taps with this
+        Log.i(MainActivity.TAG, "screen: shown at ${at[0] + r.left} ${at[1] + r.top} ${r.width()} ${r.height()}")
+        onFirstFrame?.invoke()
+        onFirstFrame = null
     }
 
     /** A reopened app finds the last run's screen and pipe until Firmware.start makes new
@@ -98,6 +120,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
             count = 0
             bitmap = null
             framed = false
+            mode = 0
             splashFrom = SystemClock.uptimeMillis()
         }
         val f = fd ?: return
@@ -112,18 +135,20 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     private fun inode(f: File): Long = try { Os.stat(f.path).st_ino } catch (e: Exception) { -1 }
 
     private fun open(): MappedByteBuffer? {
-        if (file.length() < 16) return null
+        if (file.length() < HEAD) return null
         screenInode = inode(file)
-        RandomAccessFile(file, "r").use { f ->
-            val head = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, 16).order(ByteOrder.LITTLE_ENDIAN)
+        RandomAccessFile(file, "rw").use { f ->   // read-write: the view asks for frames (want)
+            val head = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, HEAD.toLong()).order(ByteOrder.LITTLE_ENDIAN)
             if (head.getInt(0) != MAGIC) return null
             val w = head.getInt(4)
             val h = head.getInt(8)
-            val size = 16L + w.toLong() * h * 4
+            val size = HEAD + w.toLong() * h * 4
             if (w <= 0 || h <= 0 || f.length() < size) return null
-            val m = f.channel.map(FileChannel.MapMode.READ_ONLY, 0, size)
+            val m = f.channel.map(FileChannel.MapMode.READ_WRITE, 0, size)
             m.order(ByteOrder.LITTLE_ENDIAN)
             bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            fw = w
+            fh = h
             map = m
             Log.i(MainActivity.TAG, "screen: ${w}x$h from ${file.path}")
             return m
@@ -131,9 +156,17 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     }
 
     override fun onDraw(canvas: Canvas) {
+        if (map != null) Zscreen.at(place(fw, fh))   // where the layers go (after a layout too)
+        if (framed && mode == 1) {           // the layers under the view show the frame there
+            canvas.save()
+            canvas.clipOutRect(place(fw, fh))
+            canvas.drawColor(Color.BLACK)
+            canvas.restore()
+            return
+        }
         canvas.drawColor(Color.BLACK)
         val b = bitmap
-        if (b != null && framed) canvas.drawBitmap(b, null, place(b), paint) else splash(canvas)
+        if (b != null && framed) canvas.drawBitmap(b, null, place(fw, fh), paint) else splash(canvas)
     }
 
     /** zsplash.exe's start (FUN_00011e48, FUN_00011c84), over and over until a frame comes: its
@@ -169,8 +202,6 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     /** The frame scaled to fit the view below Android's status bar (the firmware's screen is
      *  as tall as that room, Firmware.height), centred. */
-    private fun place(b: Bitmap): Rect = place(b.width, b.height)
-
     private fun place(bw: Int, bh: Int): Rect {
         val top = rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())?.top ?: 0
         val room = height - top
@@ -182,8 +213,8 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        val b = bitmap ?: return true
-        val r = place(b)
+        if (!framed) return true
+        val r = place(fw, fh)
         // in the firmware's pixels, whatever the scale the frame was drawn at, with the time
         // the finger was there: the firmware's flicks take their speed from those times
         fun at(word: String, ex: Float, ey: Float, t: Long) {
@@ -259,8 +290,19 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         return wy < rootView.height - bottom && (wx <= side.left || wx >= rootView.width - side.right)
     }
 
-    /** A copy of the frame shown now, or null before the first. */
-    fun frame(): Bitmap? = bitmap?.let { if (count == 0) null else it.copy(Bitmap.Config.ARGB_8888, false) }
+    /** A copy of the frame shown now, or null before the first. In mode 1, the last one zrun
+     *  put in the file, and the next one asked for (zrun's next frame after this goes there
+     *  too): up to one change late, and without the video. */
+    fun frame(): Bitmap? {
+        val m = map ?: return null
+        val b = bitmap ?: return null
+        if (mode != 1) return if (count == 0) null else b.copy(Bitmap.Config.ARGB_8888, false)
+        m.putInt(20, m.getInt(20) + 1)
+        if (m.getInt(12) == 0) return null
+        m.position(HEAD)
+        b.copyPixelsFromBuffer(m.slice())
+        return b.copy(Bitmap.Config.ARGB_8888, false)
+    }
 
     /** A button by touch.c's name (back, home, play, volup, voldown). */
     fun key(name: String, down: Boolean) = send("key $name ${if (down) "down" else "up"}")
@@ -279,7 +321,10 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     }
 
     companion object {
-        private const val MAGIC = 0x5243535a  // "ZSCR"
+        private const val MAGIC = 0x3243535a  // "ZSC2"
+        private const val HEAD = 32  // the header's eight words
+        /** How often the mode is looked at while the layers show the frames. */
+        private const val MODE_MS = 500L
         /** The start-up bar (splash()): its width in firmware pixels, and its timing in ms. */
         private const val BAR_WIDTH = 48
         private const val RISE_FROM = 250L

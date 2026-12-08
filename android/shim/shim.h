@@ -137,6 +137,31 @@ int z_window_size(uint32_t h, int *w, int *ht);
 extern float z_scale;
 int z_scaled(int v);
 void z_layer_size(int *w, int *h);
+/* egl.c: the framebuffer the window's frames go to on this thread now (0: the surface's own,
+ * without the app's buffers), which gles.c binds for the firmware's 0. gles.c: the window's
+ * framebuffer changed (bound when the firmware's is 0), and whether nothing was drawn since
+ * the last full clear to transparent black (an empty HUD frame). */
+unsigned z_window_fb(void);
+void z_gl_window(void);
+int z_gl_empty(void);
+
+/* present.c: a shown layer's buffers from the host app (1047, docs/1047-rendering.md), for
+ * egl.c and dshow.c: open (0 without the app, or when it says no); for a window surface,
+ * bind (in the drawing context: dpy and cfg are its EGLDisplay and EGLConfig), the current
+ * buffer's framebuffer, swap (hand it over, take the next); hide the layer; for the video,
+ * lock the next buffer for the processor (rows *stride pixels apart) and unlock it, handed
+ * over. 0 from any of them: the app is gone or the buffers can't be used, so close it and
+ * go the old way. */
+enum { Z_PAGES, Z_HUD, Z_VIDEO };
+struct present;
+struct present *z_present_open(int layer, int w, int h);
+int z_present_bind(struct present *p, void *dpy, void *cfg);
+unsigned z_present_fb(const struct present *p);
+int z_present_swap(struct present *p);
+int z_present_hide(struct present *p);
+uint32_t *z_present_lock(struct present *p, int *stride);
+int z_present_unlock(struct present *p);
+void z_present_close(struct present *p);
 /* glyphs.c: text at the scale */
 void z_glyph_drawn(uint8_t *lo, int bw, int bh, uint8_t *hi, int hw, int hh);
 int z_glyph_image(uint32_t level, uint32_t fmt, uint32_t w, uint32_t h, const uint8_t *px, int stride);

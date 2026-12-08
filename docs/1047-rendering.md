@@ -59,9 +59,10 @@ compositor stacks the layers.
   No read-back, no copies.
 - The app puts each layer's buffer on screen with Android's SurfaceControl
   (ASurfaceTransaction_setBuffer), as children of a SurfaceView: the video at the bottom,
-  the pages above, the HUD on top. SurfaceFlinger (often the display hardware's own
-  planes) does the stacking that compose did. The pages are opaque while no video plays
-  (setBufferTransparency, as compose ignores their alpha then); the HUD always blends.
+  the pages above, the HUD on top, over a black backdrop (a colour layer). SurfaceFlinger
+  (often the display hardware's own planes) does the stacking that compose did. The pages
+  blend as the compositor does (premultiplied): over black that shows exactly what
+  compose's opaque pages showed, with no flag to change when a video starts.
 - A buffer comes back to zrun when SurfaceFlinger lets it go (the transaction's
   on-complete callback, with its release fence), so zrun can't draw ahead of the display:
   the frame rate follows the screen's (90 Hz on the Pixel 7) instead of running loose.
@@ -92,6 +93,9 @@ compositor stacks the layers.
     empty).
   - Video: `present_lock(p, &stride)` / `present_unlock(p)`: the next free video buffer
     locked for the processor (AHardwareBuffer_lock) and handed over as a frame.
+  - Each buffer's lap (zrun counts its hand-overs, FRAME and FREE carry it): a FREE for an
+    earlier lap (the buffer taken back by the valve meanwhile) is ignored on both sides.
+  - The names follow the shim's: z_present_open, z_present_bind, ... (shim.h).
   - LOG {"ZSLG", text} from the app go into zrun.log ("zrt: screen: ..."), so the app's
     side shows in the log the phone tools read; the presenter also logs once a minute:
     frames handed over, frames the app dropped (newer ones came first), waits, valve uses.
@@ -121,8 +125,8 @@ compositor stacks the layers.
 - **dshow.c.** show() writes through the stride it is given:
   `uint32_t *z_video_begin(int *stride)`; with a video presenter (services.exe opens one
   at the first picture) that is a locked hardware buffer; else the shared layer as now.
-  z_video_end(0) hides the video layer. The conversion stays on the processor for now
-  (phase 2).
+  z_video_off() hides the video layer (video_stop). The conversion stays on the processor
+  for now (phase 2).
 - **tools/zlink.py.** -lnativewindow on both link lines.
 
 ### App side (android/host)
@@ -142,18 +146,23 @@ compositor stacks the layers.
     pages and HUD mirrored vertically (GL draws bottom row first; the video's rows are top
     first); dataspace sRGB.
   - Per layer the buffers are free (zrun's), ready (handed over, not yet sent), pending (in
-    a transaction not yet complete) or shown. A frame goes out in a transaction at once
-    when none is pending, else it waits as the ready one, and a newer frame frees an older
-    ready one at once (no fence: never shown). On complete (a binder thread; a mutex and
-    the eventfd), the buffer it replaced comes back to zrun with its release fence, and a
-    ready one goes out.
-  - Detached (the app in the background): frames come back to zrun 100 ms after they
-    come, so the firmware draws at most 10 frames a second unseen. HIDE and FRAME keep the
-    layer's state for the next attach.
+    a transaction not yet complete), shown, or held (going back). A frame goes out in a
+    transaction at once when none is pending, else it waits in order with the other ready
+    ones (built: no dropping while the app is in front, since dropping would let zrun draw
+    as fast as it can with the extra frames thrown away; in order, the returns pace it as
+    Android's own triple buffering does). On complete (a binder thread, which only queues
+    it: its own mutex and the eventfd), the buffer it replaced comes back to zrun with its
+    release fence, and the next ready one goes out. A HIDE gives the ready ones back
+    unshown.
+  - Detached (the app in the background): the newest frame of each layer is kept for the
+    next attach and the others come back to zrun 100 ms after they came, so the firmware
+    draws ten to twenty frames a second unseen. HIDE and FRAME keep the layer's state.
   - `frames()`: the count of page frames shown (Kotlin's first-frame check).
   - Errors go back to the producer as LOG lines (into zrun.log).
 - **Zscreen.kt (new).** The JNI calls (System.loadLibrary("zscreen")), the socket name,
-  and the SurfaceView's callbacks (surfaceCreated: attach; surfaceDestroyed: detach).
+  and the SurfaceView's callbacks (surfaceCreated and surfaceChanged: attach, nothing for
+  the same surface; surfaceDestroyed: detach, only the surface the layers are on, so an
+  activity made again can't take them off its successor's).
 - **Screen.kt.** Stays the view on top: touches, the start-up bar, the report's picture.
   The frame's rectangle comes from the header's width and height (not from a Bitmap).
   Mode 1: the tick ends at the first frame (Zscreen.frames() > 0: onFirstFrame, the

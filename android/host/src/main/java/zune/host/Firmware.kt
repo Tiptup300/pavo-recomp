@@ -3,8 +3,8 @@
 // tools/zrun.py runs it under adb. A program of its own keeps the app's address space out of
 // the way: the images need fixed addresses below 4 GB (docs/arena.md), and a new process
 // starts with them free. Its output goes to files/run/zrun.log, its frames (android/shim/
-// egl.c) to files/run; the screen it shows to files/run/screen and its touches come from the
-// pipe files/run/input (Screen.kt).
+// egl.c) to files/run; the screen it shows to files/run/screen, or to the app's buffers through
+// the socket Zscreen.NAME, and its touches come from the pipe files/run/input (Screen.kt).
 package zune.host
 
 import android.content.Context
@@ -103,6 +103,7 @@ object Firmware {
                     .redirectOutput(log)
                 p.environment()["ZFS"] = root.path
                 p.environment()["ZSCREEN"] = screen(context).path
+                if (Zscreen.on) p.environment()["ZSOCKET"] = Zscreen.NAME   // the frames' buffers (1047)
                 p.environment()["ZINPUT"] = input(context).path
                 p.environment()["ZSTATE"] = state(context).path
                 p.environment()["ZOPEN"] = open(context).path

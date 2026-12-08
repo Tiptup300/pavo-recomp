@@ -1,7 +1,8 @@
 // The host app's start (PLAN.md step 6): asks for the music, video and picture permissions, scans the library
 // into the firmware's file system root, then starts the firmware (Firmware.kt) and shows
-// its screen (Screen.kt), the status line on top until the first frame; every few seconds
-// the log and the screen go to Download/Zune (Report.kt).
+// its screen (Screen.kt, over the SurfaceView whose layers show the frames: Zscreen.kt),
+// the status line on top until the first frame; every few seconds the log and the screen
+// go to Download/Zune (Report.kt).
 package zune.host
 
 import android.Manifest
@@ -16,6 +17,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.KeyEvent
+import android.view.SurfaceView
 import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
@@ -65,7 +67,10 @@ class MainActivity : Activity() {
         screen.onFirstFrame = { status.visibility = TextView.GONE }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)  // a music player stays lit
         volumeControlStream = AudioManager.STREAM_MUSIC  // the buttons set the music's volume, playing or not
+        Zscreen.start()                      // before the firmware: zrun finds its socket
+        val layers = SurfaceView(this).apply { holder.addCallback(Zscreen) }
         setContentView(FrameLayout(this).apply {
+            addView(layers)
             addView(screen)
             addView(status)
         })

@@ -131,6 +131,8 @@ def main():
                 break
             time.sleep(2)
         print(emu.adb("install", "-r", "-g", scantest.APK).strip())
+        # the frames as pictures in files/run (android/shim/egl.c frames_on), as under zrun.py
+        print(emu.adb("shell", f"run-as {PKG} sh -c 'mkdir -p files/zfs && touch files/zfs/frames'").strip())
         if taps:
             emu.adb("push", taps, "/data/local/tmp/taps.txt")
             print(emu.adb("shell", f"run-as {PKG} sh -c 'mkdir -p files/zfs && cp /data/local/tmp/taps.txt files/zfs/'").strip())

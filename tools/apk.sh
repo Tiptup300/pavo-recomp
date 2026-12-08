@@ -7,7 +7,8 @@
 # the bring-up program decomp/link/zrun (tools/zlink.py) as lib/arm64-v8a/libzrun.so, so
 # Android unpacks it where an app may run it, and as assets the images (image.txt,
 # image.bin) and the firmware's own files (extracted/NK/files, extracted/EXT/files), with
-# a stamp that changes when any of them does (Firmware.kt copies them out again then).
+# a stamp that changes when any of them does (Firmware.kt copies them out again then). And the
+# app's own native library, libzscreen.so (tools/zscreen.py: the frames' way to the screen, 1047).
 set -e
 root="$(cd "$(dirname "$0")/.." && pwd)"
 stage="$root/android/host/build/firmware"
@@ -18,6 +19,7 @@ done
 rm -rf "$stage"
 mkdir -p "$stage/jniLibs/arm64-v8a" "$stage/assets/firmware/Windows"
 cp "$link/zrun" "$stage/jniLibs/arm64-v8a/libzrun.so"
+python "$root/tools/zscreen.py" "$stage/jniLibs/arm64-v8a/libzscreen.so"   # the frames' way to the screen (1047)
 cp "$link/image.txt" "$link/image.bin" "$stage/assets/firmware/"
 cp "$root/extracted/NK/files/." "$root/extracted/EXT/files/." "$stage/assets/firmware/Windows/" -r
 python "$root/tools/splash.py" "$stage/assets/firmware/splash.png"   # the loading screen's bar (Screen.kt)

@@ -49,8 +49,9 @@ uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint3
 uint32_t shim_EventModify(uint32_t h, uint32_t fn);
 const char *z_library_song(uint32_t id, uint32_t *ms);
 int32_t z_wave_volume(void);
-uint32_t *z_video_begin(void);               /* egl.c: the video layer */
+uint32_t *z_video_begin(int *stride);        /* egl.c: the video layer, or the app's buffer */
 void z_video_end(int on);
+void z_video_off(void);
 
 #define S_FALSE        1u
 #define E_NOTIMPL      0x80004001u
@@ -365,7 +366,8 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
     dw = z_scaled(dx + dw) - x0, dh = z_scaled(dy + dh) - y0d, dx = x0, dy = y0d;
     const uint8_t *y0 = b, *u0 = b + (size_t)f->stride * f->rows;
     const uint8_t *v0 = u0 + (size_t)(f->stride / 2) * (f->rows / 2);
-    uint32_t *out = z_video_begin();
+    int stride;                              /* the picture's rows, in pixels */
+    uint32_t *out = z_video_begin(&stride);
     for (int py = 0; py < H; py++)
         for (int px = 0; px < W; px++) {
             int lx = right ? py : H - 1 - py, ly = right ? W - 1 - px : px;   /* sideways */
@@ -386,7 +388,7 @@ static void show(struct player *p, const uint8_t *b, const struct yuv *f) {
                 bl = bl < 0 ? 0 : bl > 255 ? 255 : bl;
                 c |= (uint32_t)r | (uint32_t)g << 8 | (uint32_t)bl << 16;
             }
-            out[(size_t)py * W + px] = c;
+            out[(size_t)py * stride + px] = c;
         }
     z_video_end(1);
 }
@@ -537,8 +539,7 @@ static void video_stop(struct player *p) {   /* p isn't locked */
     AMediaExtractor_delete(p->vx);
     close(p->vfd);
     p->vc = 0, p->vx = 0;
-    z_video_begin();
-    z_video_end(0);
+    z_video_off();
 }
 
 static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
