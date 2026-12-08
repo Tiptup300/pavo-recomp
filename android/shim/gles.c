@@ -115,7 +115,15 @@ void shim_glBindAttribLocation(uint32_t p, uint32_t i, uint32_t name) { glBindAt
 
 void shim_glUniform1fv(uint32_t l, uint32_t n, uint32_t v) { glUniform1fv(l, n, Z_MEM(v)); }
 void shim_glUniform1iv(uint32_t l, uint32_t n, uint32_t v) { glUniform1iv(l, n, Z_MEM(v)); }
-void shim_glUniform2fv(uint32_t l, uint32_t n, uint32_t v) { glUniform2fv(l, n, Z_MEM(v)); }
+/* zd3d's only vec2 is u_vecEffectMagnitude (its table at 0x41911118): the blur's step
+ * (shaders.c, type 6); the first uses get a line. */
+void shim_glUniform2fv(uint32_t l, uint32_t n, uint32_t v) {
+    static int told;
+    const float *f = Z_MEM(v);
+    if (told < 30 && (f[0] != 0 || f[1] != 0))
+        told++, fprintf(stderr, "zrt: gl: blur step %g, %g\n", f[0], f[1]);
+    glUniform2fv(l, n, f);
+}
 void shim_glUniform3fv(uint32_t l, uint32_t n, uint32_t v) { glUniform3fv(l, n, Z_MEM(v)); }
 void shim_glUniform4fv(uint32_t l, uint32_t n, uint32_t v) {
     static int told;

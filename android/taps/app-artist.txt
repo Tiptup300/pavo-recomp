@@ -1,0 +1,11 @@
+# 1019 in the app (tools/apptest.py --live, scantest's songs): the artist page at the app's
+# width, where the owner saw "two icons that look tilted 45 degrees" after Play, Add to Now
+# Playing and Smart DJ (the bare runner, tools/zrun.py, stalls on the way there at 408 wide)
+25000 snap               # the main menu
+3000 110 92              # music: the pivot on albums
+5000 165 85              # the next heading: artists
+4000 snap
+1000 120 155             # the first artist (Harbor Lights): the artist page
+6000 snap
+3000 snap
+2000 tree

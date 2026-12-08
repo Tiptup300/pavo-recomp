@@ -33,6 +33,7 @@
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown, next, prev or a
  *                              number, held HOLD ms (repeating)
  *   WAIT screen off|on         the display off or on, as the app says it (display())
+ *   WAIT down X Y | WAIT up X Y  the finger down, or up, alone: snaps in between see a press
  *   WAIT snap                  nothing but the frame
  *   WAIT tree                  gemstone prints its element trees (xuitree.c)
  * No file, no taps.
@@ -205,6 +206,11 @@ static void *run(void *arg) {
             int rest = 0;
             if (sscanf(line + at, "%d %d %d %d %d %d", &x, &y, &x2, &y2, &ms, &rest) >= 4)
                 drag(x, y, x2, y2, ms, rest);
+            continue;
+        }
+        if (!strcmp(word, "down") || !strcmp(word, "up")) {
+            if (sscanf(line + at, "%d %d", &x, &y) == 2)
+                post(x, y, word[0] == 'd' ? DOWN : UP);
             continue;
         }
         if (!strcmp(word, "key")) {

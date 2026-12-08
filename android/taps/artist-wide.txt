@@ -1,0 +1,11 @@
+# 1019: the artist page at the phone's width (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/test.tsv): after Play, Add to Now Playing and Smart DJ the owner saw "two
+# icons that look tilted 45 degrees". Seen 2026-12-08: zrun stalls on the way (the last frame
+# mid-transition, gemstone idle); android/taps/app-artist.txt, in the app, gets there
+15000 snap               # the main menu
+3000 110 92              # music: the pivot on albums
+4000 165 85              # the next heading: artists
+3000 snap
+1000 120 155             # the first artist's name (Harbor Lights): the artist page
+4000 snap
+1500 tree

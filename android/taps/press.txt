@@ -1,0 +1,28 @@
+# 1019: what a press shows, frame by frame (with android/library/test.tsv): each press held
+# with snaps while the finger is down (the owner: "a gradient on the right side pops in and out
+# when Play and other buttons are pressed"; "the glow when a song is pressed in Now Playing's
+# list looks overly strong"). The glows are XUI's Blur (shaders.c, type 6; "zrt: gl: blur
+# step" in the log)
+15000 snap               # the main menu (no lock screen since 1021)
+2000 down 110 92         # music, held
+100 snap
+200 snap
+300 snap
+0 up 110 92
+100 snap
+4000 down 190 150        # the Coastal Roads album's name, held
+200 snap
+300 snap
+0 up 190 150
+3000 snap                # the album page
+500 down 36 160          # the play arrow, held
+300 snap
+0 up 36 160
+4000 snap                # Now Playing
+1000 85 386              # the songs under the art: Now Playing's list
+3000 snap
+500 down 120 205         # Paper Lanterns, held
+200 snap
+300 snap
+0 up 120 205
+2000 snap
