@@ -6,9 +6,11 @@ package zune.host
 
 import android.Manifest
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -33,6 +35,26 @@ class MainActivity : Activity() {
             val log = File(Firmware.run(this@MainActivity), "zrun.log")
             reporter.execute { Report.write(this@MainActivity, log, frame) }
             handler.postDelayed(this, REPORT_MS)
+        }
+    }
+    /** A web link the firmware opens (Firmware.open, android/shim/browser.c): with Android's
+     *  "Open with", or the default browser for none (1026). */
+    private val links = object : Runnable {
+        override fun run() {
+            val f = Firmware.open(this@MainActivity)
+            if (f.exists()) {
+                val url = f.readText().trim()
+                f.delete()
+                try {
+                    startActivity(
+                        if (url.isEmpty()) Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
+                        else Intent.createChooser(Intent(Intent.ACTION_VIEW, Uri.parse(url)), null)
+                    )
+                } catch (e: ActivityNotFoundException) {
+                    Log.w(TAG, "links: nothing opens $url")
+                }
+            }
+            handler.postDelayed(this, LINKS_MS)
         }
     }
 
@@ -85,10 +107,12 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         handler.postDelayed(report, REPORT_MS)
+        handler.postDelayed(links, LINKS_MS)
     }
 
     override fun onPause() {
         handler.removeCallbacks(report)
+        handler.removeCallbacks(links)
         super.onPause()
     }
 
@@ -117,6 +141,8 @@ class MainActivity : Activity() {
         const val TAG = "zune"
         /** How often the log and the screen go to Download/Zune (Report.kt). */
         private const val REPORT_MS = 5000L
+        /** How often a web link from the firmware is looked for. */
+        private const val LINKS_MS = 500L
         val PERMISSIONS = listOf(
             Manifest.permission.READ_MEDIA_AUDIO,
             Manifest.permission.READ_MEDIA_VIDEO,

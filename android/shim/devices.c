@@ -50,6 +50,7 @@ uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint3
  * HRESULT for offset 4 and the service's answer (0: the call succeeds; else it fails with
  * that as the last error, as znet_serv's ZNE_IOControl does). */
 int z_net_request(uint32_t buf, uint32_t n, uint32_t *hr, uint32_t *answer);
+int z_browser_request(uint32_t buf, uint32_t n);   /* browser.c: ZAM0:'s starts of ZIE.exe */
 
 struct service {
     char key[64], prefix[8], dll[64];
@@ -285,6 +286,10 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
         if (nret)
             U32(nret)[0] = 0;
         r = !answer;
+    } else if (!strcmp(d->s->prefix, "ZAM") && z_browser_request(in ? in : out, in ? nin : nout)) {
+        if (nret)
+            U32(nret)[0] = 0;
+        r = 1;
     } else if (d->s->ioctl) {
         struct dcall c = {.a = {code, in, nin, out, nout, nret}, .d = d};
         r = in_services(ioctl_here, &c);

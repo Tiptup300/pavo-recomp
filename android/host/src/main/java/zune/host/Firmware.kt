@@ -28,6 +28,8 @@ object Firmware {
     fun input(context: Context) = File(run(context), "input")
     /** What plays, as zrun writes it ($ZSTATE, android/shim/dshow.c; Playback.kt reads it). */
     fun state(context: Context) = File(run(context), "state")
+    /** A web link the firmware opens ($ZOPEN, android/shim/browser.c; MainActivity opens it). */
+    fun open(context: Context) = File(run(context), "open")
 
     /** The firmware's screen: the Zune HD's 272 wide, and as tall as the phone's shape below
      *  Android's status bar makes it ($ZHEIGHT: android/shim/gwes.c and egl.c, and xuitree.c
@@ -103,6 +105,7 @@ object Firmware {
                 p.environment()["ZSCREEN"] = screen(context).path
                 p.environment()["ZINPUT"] = input(context).path
                 p.environment()["ZSTATE"] = state(context).path
+                p.environment()["ZOPEN"] = open(context).path
                 p.environment()["ZVOLUME"] = "phone"  // Android's volume buttons and overlay
                 p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
                 height = height(context)
