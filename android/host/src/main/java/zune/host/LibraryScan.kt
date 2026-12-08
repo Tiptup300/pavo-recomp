@@ -32,7 +32,7 @@ import kotlin.math.roundToInt
 object LibraryScan {
     private val columns = arrayOf(
         Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ARTIST, Media.GENRE,
-        Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID,
+        Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID, Media.IS_PODCAST,
     )
 
     /** Writes [root]/library.tsv (library.c's format) and returns the number of songs and videos.
@@ -40,7 +40,7 @@ object LibraryScan {
      *  deletes what a new list leaves out, and the firmware's history with it. */
     fun write(context: Context, root: File): Int {
         val lines = StringBuilder(
-            "# title, artist, album, album artist, genre, track, duration ms, path, (video), art\n"
+            "# title, artist, album, album artist, genre, track, duration ms, path, (video|podcast), art\n"
         )
         var n = 0
         unanswered = false
@@ -51,7 +51,8 @@ object LibraryScan {
             answered(context.contentResolver.query(
             Media.EXTERNAL_CONTENT_URI,
             columns,
-            "${Media.IS_MUSIC} AND NOT ${Media.IS_DRM} AND NOT ${Media.IS_TRASHED}",
+            // podcasts aren't music to MediaStore (1037): library.c makes them episodes
+            "(${Media.IS_MUSIC} OR ${Media.IS_PODCAST}) AND NOT ${Media.IS_DRM} AND NOT ${Media.IS_TRASHED}",
             null,
             "${Media._ID} ASC",
         ))?.use { c ->
@@ -65,10 +66,12 @@ object LibraryScan {
                     .append('\t').append(text(3)).append('\t').append(text(4))
                     .append('\t').append(track).append('\t').append(duration)
                     .append('\t').append(text(7))
+                val podcast = !c.isNull(i[9]) && c.getInt(i[9]) != 0
+                if (podcast) lines.append("\tpodcast")
                 if (!c.isNull(i[8])) {
                     val album = c.getLong(i[8])
                     val art = arts.getOrPut(album) { art(context, album, artDir, scale) }
-                    if (art.isNotEmpty()) lines.append("\t\t").append(art)
+                    if (art.isNotEmpty()) lines.append(if (podcast) "\t" else "\t\t").append(art)
                 }
                 lines.append('\n')
                 n++
