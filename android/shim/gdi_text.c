@@ -389,6 +389,8 @@ struct gobj {
     struct font *f;
     float scale;                              /* pixels per font unit */
     int asc, desc, em, weight, italic;
+    struct font *link[4];                     /* the faces linked to it, in order (links()) */
+    int nlink;
     uint8_t logfont[92];
     /* bitmap */
     uint32_t bits, w, h, dib;
@@ -551,6 +553,47 @@ uint32_t shim_GetObjectW(uint32_t h, uint32_t n, uint32_t out) {
     return 0;
 }
 
+/* Font linking, as WinCE's GDI does it: a character the font lacks is drawn from the faces
+ * linked to its face name, the first that has it, at the same em. The firmware's registry
+ * links each face it uses (HKLM\SOFTWARE\Microsoft\FontLink\SystemLink: the six Zegoe UI
+ * weights, Arial, Verdana, Georgia, Times New Roman, Courier New) to the same two,
+ * "\Windows\MeiryoForZune.ttf,Meiryo for Zune;\Windows\MalgunForZune.ttf,Malgun For Zune":
+ * Japanese and Chinese, then Korean. Without it such names drew as boxes (1035). */
+static void links(struct gobj *o, const char *face) {
+    static const char *key = "SOFTWARE\\Microsoft\\FontLink\\SystemLink";
+    char v[512];
+    if (!z_reg_string(key, face, v, sizeof v) && !z_reg_string(key, o->f->full, v, sizeof v)
+        && !z_reg_string(key, o->f->family, v, sizeof v))
+        return;
+    for (char *s = v; *s && o->nlink < 4;) {   /* "FILE,FACE;FILE,FACE": by the file's name */
+        char *end = s + strcspn(s, ";");
+        int last = !*end;
+        *end = 0;
+        s[strcspn(s, ",")] = 0;
+        const char *file = strrchr(s, '\\') ? strrchr(s, '\\') + 1 : s;
+        for (int i = 0; i < nfonts; i++)
+            if (&fonts[i] != o->f && !strcasecmp(strrchr(fonts[i].path, '/') + 1, file)) {
+                o->link[o->nlink++] = &fonts[i];
+                break;
+            }
+        if (last)
+            break;
+        s = end + 1;
+    }
+}
+
+/* The face, glyph and scale that draw character C in font O: its own, else the first linked
+ * face that has it (scaled to the font's em), else its own .notdef. */
+static const struct font *face_for(const struct gobj *o, uint32_t c, uint32_t *gl, float *scale) {
+    *gl = glyph_of(o->f, c), *scale = o->scale;
+    for (int i = 0; !*gl && c >= 0x80 && i < o->nlink; i++)
+        if ((*gl = glyph_of(o->link[i], c))) {
+            *scale = o->scale * (float)o->f->units / (float)o->link[i]->units;
+            return o->link[i];
+        }
+    return o->f;
+}
+
 /* LOGFONTW: lfHeight (negative: the em in pixels; positive: the cell), lfWeight at 16,
  * lfItalic at 20, lfFaceName at 28. */
 static uint32_t create_font(const uint8_t *lf) {
@@ -578,6 +621,7 @@ static uint32_t create_font(const uint8_t *lf) {
     o->asc = (int)ceilf(f->win_asc * o->scale - 0.25f);
     o->desc = (int)ceilf(f->win_desc * o->scale - 0.25f);
     o->em = (int)lroundf(f->units * o->scale);
+    links(o, face);
     return gnew(o);
 }
 
@@ -589,8 +633,9 @@ uint32_t shim_CreateFontIndirectW(uint32_t lf) {
         char face[33] = "";
         for (int i = 0; i < 32 && W16(lf + 28)[i]; i++)
             face[i] = W16(lf + 28)[i] < 0x80 ? (char)W16(lf + 28)[i] : '?';
-        fprintf(stderr, "zrt: gdi: font \"%s\" %d px, weight %u -> %s (%s)\n", face, (int)U32(lf)[0], U32(lf)[4],
-                o->f->full, strrchr(o->f->path, '/') + 1);
+        fprintf(stderr, "zrt: gdi: font \"%s\" %d px, weight %u -> %s (%s), %d linked%s%s\n", face, (int)U32(lf)[0],
+                U32(lf)[4], o->f->full, strrchr(o->f->path, '/') + 1, o->nlink, o->nlink ? " from " : "",
+                o->nlink ? o->link[0]->full : "");
     }
     return h;
 }
@@ -616,18 +661,30 @@ uint32_t shim_GetTextMetricsW(uint32_t dc, uint32_t tm) {
 }
 
 /* A glyph's box in pixels, x from the pen and y up from the baseline. */
-static void box(const struct gobj *o, uint32_t gl, int *x0, int *x1, int *adv) {
-    const struct font *f = o->f;
+static void box(const struct font *f, float scale, uint32_t gl, int *x0, int *x1, int *adv) {
     int a, lsb;
     hmetrics(f, gl, &a, &lsb);
-    *adv = (int)lroundf(a * o->scale);
+    *adv = (int)lroundf(a * scale);
     uint32_t len, p = glyph_at(f, gl, &len);
     if (!len) {
         *x0 = *x1 = 0;
         return;
     }
-    *x0 = (int)floorf(bes16(f, p + 2) * o->scale);
-    *x1 = (int)ceilf(bes16(f, p + 6) * o->scale);
+    *x0 = (int)floorf(bes16(f, p + 2) * scale);
+    *x1 = (int)ceilf(bes16(f, p + 6) * scale);
+}
+
+/* A UTF-16 unit of a string as a character: a surrogate pair is one (its low half is then
+ * skipped, *skip 1); a low half alone (xuidll measures and draws a unit at a time) is
+ * nothing, so a character beyond the fonts shows one box, not two. 0 for nothing. */
+static uint32_t unit(const uint16_t *s, uint32_t i, uint32_t n, int *skip) {
+    uint32_t c = s[i];
+    *skip = 0;
+    if (c >= 0xd800 && c < 0xdc00 && i + 1 < n && s[i + 1] >= 0xdc00 && s[i + 1] < 0xe000) {
+        *skip = 1;
+        return 0x10000 + ((c - 0xd800) << 10) + (s[i + 1] - 0xdc00);
+    }
+    return c >= 0xdc00 && c < 0xe000 ? 0 : c;
 }
 
 /* ABC {int abcA; UINT abcB; int abcC} per character. */
@@ -636,8 +693,13 @@ uint32_t shim_GetCharABCWidths(uint32_t dc, uint32_t first, uint32_t last, uint3
     if (!o || last < first)
         return 0;
     for (uint32_t c = first; c <= last; c++) {
-        int x0, x1, adv;
-        box(o, glyph_of(o->f, c), &x0, &x1, &adv);
+        int x0 = 0, x1 = 0, adv = 0;
+        uint32_t gl;
+        float k;
+        if (c < 0xdc00 || c >= 0xe000) {      /* a low surrogate alone: nothing (unit()) */
+            const struct font *f = face_for(o, c, &gl, &k);
+            box(f, k, gl, &x0, &x1, &adv);
+        }
         int32_t v[3] = {x0, x1 - x0, adv - x1};
         memcpy(Z_MEM(abc + 12 * (c - first)), v, 12);
     }
@@ -673,12 +735,17 @@ static void big(const struct gobj *d, const struct gobj *o, const struct gobj *b
             lo[(size_t)r * bw + k] = (uint8_t)px[(size_t)(y0 + r) * b->w + x0 + k];
     float s = z_scale, pen = (float)(int32_t)x, base = (float)((int32_t)y + o->asc);
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t gl = glyph_of(o->f, W16(str)[i]);
-        int g0, g1, adv;
-        box(o, gl, &g0, &g1, &adv);
-        float m[6] = {o->scale * s, 0, (pen - (float)x0) * s, 0, -o->scale * s, (base - (float)y0) * s};
-        outline(&c, o->f, gl, m, 0);
-        pen += dx ? (float)(int32_t)U32(dx)[i] : (float)adv;
+        int skip, g0, g1, adv = 0;
+        uint32_t ch = unit(W16(str), i, n, &skip), gl;
+        float k;
+        if (ch) {
+            const struct font *f = face_for(o, ch, &gl, &k);
+            box(f, k, gl, &g0, &g1, &adv);
+            float m[6] = {k * s, 0, (pen - (float)x0) * s, 0, -k * s, (base - (float)y0) * s};
+            outline(&c, f, gl, m, 0);
+        }
+        pen += dx ? (float)(int32_t)U32(dx)[i] + (skip ? (float)(int32_t)U32(dx)[i + 1] : 0) : (float)adv;
+        i += skip;
     }
     float t = (float)(d->color >> 16 & 0xff), acc = 0;   /* the low byte: COLORREF's blue */
     for (int r = 0; r < hh; r++)
@@ -704,12 +771,17 @@ uint32_t shim_ExtTextOutW(uint32_t dc, uint32_t x, uint32_t y, uint32_t opts, ui
         return 0;
     float pen = (float)(int32_t)x, base = (float)((int32_t)y + o->asc);
     for (uint32_t i = 0; i < n; i++) {
-        uint32_t gl = glyph_of(o->f, W16(str)[i]);
-        int x0, x1, adv;
-        box(o, gl, &x0, &x1, &adv);
-        float m[6] = {o->scale, 0, pen, 0, -o->scale, base};
-        outline(&c, o->f, gl, m, 0);
-        pen += dx ? (float)(int32_t)U32(dx)[i] : (float)adv;
+        int skip, x0, x1, adv = 0;
+        uint32_t ch = unit(W16(str), i, n, &skip), gl;
+        float k;
+        if (ch) {
+            const struct font *f = face_for(o, ch, &gl, &k);
+            box(f, k, gl, &x0, &x1, &adv);
+            float m[6] = {k, 0, pen, 0, -k, base};
+            outline(&c, f, gl, m, 0);
+        }
+        pen += dx ? (float)(int32_t)U32(dx)[i] + (skip ? (float)(int32_t)U32(dx)[i + 1] : 0) : (float)adv;
+        i += skip;
     }
     uint32_t *px = U32(b->bits), col = d->color;
     uint8_t *before = z_scale != 1 ? malloc((size_t)b->w * b->h) : 0;   /* the low bytes, for big() */

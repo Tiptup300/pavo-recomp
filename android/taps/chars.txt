@@ -1,0 +1,15 @@
+# 1035: special characters in names (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/chars.tsv): the music pivot's albums, artists, songs and genres, each by
+# a tap on the next heading
+15000 snap               # the main menu
+3000 110 92              # music
+4000 snap                # albums
+1000 165 85              # artists
+3000 snap
+1000 165 85              # playlists
+2000 165 85              # songs
+3000 snap
+1000 drag 200 700 200 250 400  # songs, scrolled
+2500 snap
+1000 165 85              # genres
+3000 snap
