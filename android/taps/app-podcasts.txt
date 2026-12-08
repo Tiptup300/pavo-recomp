@@ -1,0 +1,10 @@
+# 1042 in the app (tools/apptest.py --live): the main menu with Podcasts (scantest's three
+# episodes of Tide Talk and Night Desk), the podcasts page, Tide Talk's two episodes, one
+# played (Night Desk, with one episode, plays it at a tap, as a series with one video does)
+25000 snap               # the main menu: music, videos, pictures, podcasts, settings
+3000 115 286             # podcasts
+8000 snap                # the podcasts: Night Desk, Tide Talk (2 episodes)
+2000 60 330              # Tide Talk
+8000 snap                # its episodes
+3000 snap
+2000 tree

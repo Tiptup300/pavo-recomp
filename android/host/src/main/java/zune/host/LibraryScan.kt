@@ -66,7 +66,7 @@ object LibraryScan {
                     .append('\t').append(text(3)).append('\t').append(text(4))
                     .append('\t').append(track).append('\t').append(duration)
                     .append('\t').append(text(7))
-                val podcast = !c.isNull(i[9]) && c.getInt(i[9]) != 0
+                val podcast = !c.isNull(i[9]) && c.getInt(i[9]) != 0 || podcast(text(4), text(7))
                 if (podcast) lines.append("\tpodcast")
                 if (!c.isNull(i[8])) {
                     val album = c.getLong(i[8])
@@ -89,6 +89,15 @@ object LibraryScan {
         tmp.writeText(lines.toString())
         tmp.renameTo(File(root, "library.tsv"))
         return n
+    }
+
+    /** An episode MediaStore doesn't mark (1042): its IS_PODCAST comes only from a folder named
+     *  Podcasts in the path, so a file in Music or a podcast app's "Podcast" folder counts as
+     *  a song. Also an episode: the genre Podcast (iTunes' tag for one; one of several genres
+     *  too), or a folder named Podcast or Podcasts anywhere in the path. */
+    private fun podcast(genre: String, path: String): Boolean {
+        fun named(s: String) = s.trim().let { it.equals("Podcast", true) || it.equals("Podcasts", true) }
+        return genre.split(';', '/', ',').any(::named) || path.split('/').dropLast(1).any(::named)
     }
 
     /** The phone's videos as library.c's video lines (ninth field "video"): the title, the
