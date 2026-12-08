@@ -1,0 +1,12 @@
+# 1038, 1039 (apptest.py --live): a song plays, the app goes behind the home screen, the song
+# ends and the next one starts there (zrun's log); then Android's pause key reaches the
+# firmware through the media session (Playback.kt). The first screenshots show the app's
+# taller screen (1027).
+15000 drag 136 420 136 120 500   # swipe the lock screen up
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album
+3000 36 160              # its play arrow: the first song (12 s)
+3000 key KEYCODE_HOME    # the app goes to the background
+25000 snap               # past the first song's end: the second plays
+1000 key KEYCODE_MEDIA_PAUSE     # Android's pause, through the media session
+5000 snap

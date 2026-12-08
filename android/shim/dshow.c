@@ -114,7 +114,25 @@ struct player {
     int64_t vseek;                           /* a seek for the pictures (us), -1 none */
     uint32_t rotate;                         /* the renderer's property 5: degrees, 0 unset */
     uint32_t owner, drain, visible;          /* IVideoWindow's put_Owner, put_MessageDrain, put_Visible */
+    char path[600];                          /* the file loaded, for tell() */
 };
+
+/* What plays, for the host app (ZSTATE, Playback.kt): "play|pause|stop PATH", written at
+ * each change of a graph's state; the app holds Android's audio focus and a media session
+ * by it (1038, 1039). p is locked. */
+static void tell(const struct player *p, uint32_t s) {
+    const char *f = getenv("ZSTATE");
+    if (!f)
+        return;
+    char line[700];
+    int n = snprintf(line, sizeof line, "%s %s\n", s == 2 ? "play" : s == 1 ? "pause" : "stop", p->path);
+    int fd = open(f, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (fd < 0)
+        return;
+    if (write(fd, line, (size_t)n) < 0)
+        fprintf(stderr, "zrt: dshow: %s isn't written\n", f);
+    close(fd);
+}
 
 static SLObjectItf engine_obj, mix;
 static SLEngineItf engine;
@@ -552,6 +570,7 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     pthread_mutex_lock(&p->lock);
     unload(p);
     p->fd = fd, p->width = w, p->height = h;
+    snprintf(p->path, sizeof p->path, "%s", path);
     SLresult r = (*engine)->CreateAudioPlayer(engine, &p->obj, &src, &sink, 3, ids, req);
     if (r == SL_RESULT_SUCCESS)
         r = (*p->obj)->Realize(p->obj, SL_BOOLEAN_FALSE);
@@ -596,6 +615,8 @@ static uint32_t set_state(uint32_t self, uint32_t s) {
     }
     int was = (int)p->state;
     p->state = s;
+    if ((int)s != was)
+        tell(p, s);
     pthread_mutex_unlock(&p->lock);
     if ((int)s != was)
         fprintf(stderr, "zrt: dshow: %s\n", s == 2 ? "run" : s == 1 ? "pause" : "stop");

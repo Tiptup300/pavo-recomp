@@ -6,6 +6,7 @@ package zune.host
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
@@ -51,6 +52,8 @@ class MainActivity : Activity() {
             screen.key("back", true)
             screen.key("back", false)
         }
+        // the firmware's playback to Android: awake in the background, audio focus (Playback.kt)
+        startForegroundService(Intent(this, Playback::class.java))
         val missing = PERMISSIONS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (missing.isEmpty()) scan() else requestPermissions(missing.toTypedArray(), 1)
     }
