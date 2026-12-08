@@ -8,7 +8,15 @@
  * xuidll copies) and drawn again at the scale. Each alpha atlas gets a big twin: the
  * pixels an upload changes are enlarged into it, then every waiting glyph found in the
  * changed pixels (byte for byte, with nothing inked around it) is replaced by its big
- * drawing. The firmware sees its own sizes throughout. */
+ * drawing. The firmware sees its own sizes throughout.
+ *
+ * xuidll draws a glyph whenever it asks for its size as well (UI__XuiPivot__Virtual10 calls
+ * FUN_41864bbc, which draws), most of them glyphs its atlas already holds, so the waiting
+ * list fills with drawings no upload will ever have. With room for 96 the oldest went, and
+ * on the phone hundreds of glyphs reached an atlas after their drawing had gone: those were
+ * enlarged blocky, the aliased text of 1025. So a glyph waits once, however often it's
+ * drawn (the newest drawing kept), the list holds 1024 (and up to 32 MB), and a glyph is
+ * looked for only where the changed pixels have its first inked pixel. */
 #include <GLES2/gl2.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -16,30 +24,56 @@
 #include <string.h>
 #include "shim.h"
 
-struct glyph { int bw, bh, hw, hh; uint8_t *lo, *hi; };
+/* fx: the first inked column of the top row (the box is the ink's, so the top row has some) */
+struct glyph { int bw, bh, hw, hh, fx; uint32_t key; uint8_t *lo, *hi; };
 
-#define MAX_WAITING 96
+#define MAX_WAITING 1024
+#define MAX_BYTES (32u << 20)
 static struct glyph waiting[MAX_WAITING];
 static int nwaiting;
+static size_t bytes;                     /* of the waiting glyphs' drawings */
 
 struct atlas { GLuint tex; int w, h, hw, hh; uint8_t *lo, *hi; };
 
 #define MAX_ATLAS 16
 static struct atlas atlases[MAX_ATLAS];
 static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
-static unsigned found, missed;
+static unsigned found, missed, again, blocky;
 
 /* A low pixel's first column (or row) in the big twin. */
 static int big(int v) { return (int)(v * z_scale); }
 
+static size_t size_of(const struct glyph *g) { return (size_t)g->bw * g->bh + (size_t)g->hw * g->hh; }
+
+static void forget(int i) {
+    bytes -= size_of(&waiting[i]);
+    free(waiting[i].lo), free(waiting[i].hi);
+    memmove(waiting + i, waiting + i + 1, sizeof *waiting * (size_t)(--nwaiting - i));
+}
+
 void z_glyph_drawn(uint8_t *lo, int bw, int bh, uint8_t *hi, int hw, int hh) {
+    uint32_t key = 2166136261u ^ (uint32_t)(bw << 16 | bh);    /* FNV-1a over the low ink */
+    for (size_t i = 0; i < (size_t)bw * bh; i++)
+        key = (key ^ lo[i]) * 16777619u;
+    int fx = 0;
+    while (fx < bw - 1 && !lo[fx])
+        fx++;
     pthread_mutex_lock(&lk);
-    if (nwaiting == MAX_WAITING) {          /* the oldest was never uploaded */
-        free(waiting[0].lo), free(waiting[0].hi);
-        memmove(waiting, waiting + 1, sizeof *waiting * --nwaiting);
+    for (int i = nwaiting - 1; i >= 0; i--) {   /* waiting already: the newest drawing, as the newest */
+        const struct glyph *g = &waiting[i];
+        if (g->key == key && g->bw == bw && g->bh == bh && !memcmp(g->lo, lo, (size_t)bw * bh)) {
+            forget(i);
+            again++;
+            break;
+        }
+    }
+    struct glyph g = {bw, bh, hw, hh, fx, key, lo, hi};
+    while (nwaiting && (nwaiting == MAX_WAITING || bytes + size_of(&g) > MAX_BYTES)) {
+        forget(0);                           /* the oldest, never uploaded */
         missed++;
     }
-    waiting[nwaiting++] = (struct glyph){bw, bh, hw, hh, lo, hi};
+    waiting[nwaiting++] = g;
+    bytes += size_of(&g);
     pthread_mutex_unlock(&lk);
 }
 
@@ -115,21 +149,33 @@ static void update(struct atlas *a, int x, int y, int w, int h, const uint8_t *p
         }
     if (cx1 < 0)
         return;
+    int cw = cx1 - cx0 + 1, ch = cy1 - cy0 + 1;
+    uint8_t *drawn = calloc((size_t)cw * ch, 1);   /* the changed pixels a glyph covers */
     for (int i = 0; i < nwaiting;) {
         struct glyph *g = &waiting[i];
         int hits = 0;
-        for (int Y = cy0; Y + g->bh - 1 <= cy1; Y++)
+        for (int Y = cy0; Y + g->bh - 1 <= cy1; Y++) {
+            const uint8_t *row = a->lo + (size_t)Y * a->w + g->fx;
             for (int X = cx0; X + g->bw - 1 <= cx1; X++)
-                if (at(a, g, X, Y))
+                if (row[X] == g->lo[g->fx] && at(a, g, X, Y)) {
                     paste(a, g, X, Y), hits++;
+                    for (int r = 0; drawn && r < g->bh; r++)
+                        memset(drawn + (size_t)(Y - cy0 + r) * cw + (X - cx0), 1, (size_t)g->bw);
+                }
+        }
         if (!hits) {
             i++;
             continue;
         }
         found++;
-        free(g->lo), free(g->hi);
-        memmove(g, g + 1, sizeof *g * (size_t)(--nwaiting - i));
+        forget(i);
     }
+    /* inked pixels no glyph covered: enlarged blocky (an upload of ink not drawn here, or a
+     * glyph whose drawing had gone) */
+    for (int r = 0; drawn && r < ch; r++)
+        for (int c = 0; c < cw; c++)
+            blocky += !drawn[(size_t)r * cw + c] && a->lo[(size_t)(cy0 + r) * a->w + cx0 + c];
+    free(drawn);
 }
 
 static void upload_rows(const struct atlas *a, int y, int h) {
@@ -196,8 +242,8 @@ int z_glyph_subimage(uint32_t level, uint32_t x, uint32_t y, uint32_t w, uint32_
     upload_rows(a, (int)y, (int)h);
     static unsigned uploads;
     if (++uploads % 64 == 1)
-        fprintf(stderr, "zrt: glyphs: %u uploads, %u glyphs drawn big, %u never found, %d waiting\n", uploads, found,
-                missed, nwaiting);
+        fprintf(stderr, "zrt: glyphs: %u uploads, %u glyphs drawn big, %u never found, %d waiting (%zu KB), %u drawn "
+                "again, %u inked pixels left blocky\n", uploads, found, missed, nwaiting, bytes >> 10, again, blocky);
     pthread_mutex_unlock(&lk);
     return 1;
 }
