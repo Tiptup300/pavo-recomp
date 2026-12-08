@@ -45,6 +45,12 @@ object Zscreen : SurfaceHolder.Callback {
     /** The page frames on the screen so far (Screen's first frame). */
     fun shown(): Int = if (on) frames() else 0
 
+    /** 1049: the screen's top refresh rate, for the pages and the HUD (Android may run them
+     *  at 60 Hz otherwise; the Pixel 7 goes to 90). */
+    fun fastest(hz: Float) {
+        if (on && hz > 0) rate(hz)
+    }
+
     /** Where the frame goes, in the SurfaceView's pixels (Screen's place). */
     fun at(r: Rect) {
         if (on) place(r.left, r.top, r.right, r.bottom)
@@ -55,4 +61,5 @@ object Zscreen : SurfaceHolder.Callback {
     private external fun detach(surface: Surface)
     private external fun place(left: Int, top: Int, right: Int, bottom: Int)
     private external fun frames(): Int
+    private external fun rate(hz: Float)
 }

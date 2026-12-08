@@ -96,6 +96,7 @@ static struct {
     int placed;
     struct ev *done;                         /* callbacks, newest first */
     int frames;                              /* page frames shown */
+    float hz;                                /* the screen's top refresh rate, asked for (1049) */
 } S = {.mu = PTHREAD_MUTEX_INITIALIZER, .qmu = PTHREAD_MUTEX_INITIALIZER, .listen = -1, .wake = -1};
 
 static int64_t now_ms(void) {
@@ -545,8 +546,18 @@ static void *serve(void *arg) {
     return arg;
 }
 
+/* 1049: the pages and the HUD ask Android for the screen's top refresh rate (the Pixel 7's
+ * 90 Hz), which it may otherwise lower to 60 for them; the video keeps its own. */
+static void rate(ASurfaceTransaction *t) {
+    for (int i = 0; i < LAYERS && S.hz > 0; i++)
+        if (i != VIDEO && S.l[i].sc)
+            ASurfaceTransaction_setFrameRate(t, S.l[i].sc, S.hz, ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT);
+}
+
 /* the layers off the screen (the surface is going): what they show goes back to zrun once
- * the compositor has let go (mu held) */
+ * the compositor has let go, except each layer's newest frame, kept ready to show at the
+ * next attach (the firmware draws nothing new while the screen stays still: the app came
+ * back to a blank screen until a scroll) (mu held) */
 static void unattach(void) {
     if (!S.win)
         return;
@@ -558,11 +569,18 @@ static void unattach(void) {
             struct layer *l = &S.l[i];
             if (!l->sc)
                 continue;
+            int keep = l->nready ? -1 : l->pending >= 0 ? l->pending : l->shown;
             ASurfaceTransaction_reparent(t, l->sc, 0);
             x->e[x->n].layer = i, x->e[x->n].epoch = l->epoch, x->e[x->n].sc = l->sc, x->e[x->n].fence = -2;
-            x->e[x->n].set = l->pending, x->e[x->n].set_lap = l->pending >= 0 ? l->b[l->pending].lap : 0;
-            x->e[x->n].prev = l->shown, x->e[x->n].prev_lap = l->shown >= 0 ? l->b[l->shown].lap : 0;
+            x->e[x->n].set = l->pending != keep ? l->pending : -1;
+            x->e[x->n].set_lap = l->pending >= 0 ? l->b[l->pending].lap : 0;
+            x->e[x->n].prev = l->shown != keep ? l->shown : -1;
+            x->e[x->n].prev_lap = l->shown >= 0 ? l->b[l->shown].lap : 0;
             x->n++;
+            if (keep >= 0) {                 /* its content stays: shown again, no fence to wait for */
+                l->b[keep].state = B_READY, l->b[keep].fence = -1;
+                l->ready[l->nready++] = keep;
+            }
         }
         if (S.back)
             ASurfaceTransaction_reparent(t, S.back, 0);
@@ -670,11 +688,27 @@ JNIEXPORT void JNICALL Java_zune_host_Zscreen_attach(JNIEnv *env, jobject self, 
         }
     }
     if (t) {
+        rate(t);
         ASurfaceTransaction_apply(t);
         ASurfaceTransaction_delete(t);
     }
     for (int i = 0; i < LAYERS; i++)
         push(i);
+    pthread_mutex_unlock(&S.mu);
+}
+
+JNIEXPORT void JNICALL Java_zune_host_Zscreen_rate(JNIEnv *env, jobject self, jfloat hz) {
+    pthread_mutex_lock(&S.mu);
+    if (hz != S.hz) {
+        S.hz = hz;
+        ASurfaceTransaction *t = S.win ? ASurfaceTransaction_create() : 0;
+        if (t) {
+            rate(t);
+            ASurfaceTransaction_apply(t);
+            ASurfaceTransaction_delete(t);
+        }
+        tell("the layers ask for %g frames a second", (double)hz);
+    }
     pthread_mutex_unlock(&S.mu);
 }
 

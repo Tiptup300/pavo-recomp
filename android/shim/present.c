@@ -176,9 +176,12 @@ static int give(struct present *p, int k, int fence) {
 }
 
 /* A buffer of ours to draw into next (its release fence still in it), waiting for the app
- * when none is: an index, or -1 when the app is gone. */
+ * when none is: an index, or -1 when the app is gone. The 250 ms count from the start of
+ * the wait: a frame on the screen for a while (nothing drawn since) is no sign of trouble,
+ * and the app gives it back once the next one has replaced it. */
 static int take(struct present *p) {
     int waited = 0;
+    uint64_t from = now_ms();
     for (;;) {
         if (drain(p) < 0)
             return -1;
@@ -191,7 +194,7 @@ static int take(struct present *p) {
         }
         if (old < 0)
             return -1;
-        int64_t left = VALVE_MS - (int64_t)(now_ms() - p->b[old].since);
+        int64_t left = VALVE_MS - (int64_t)(now_ms() - from);
         if (left <= 0) {
             if (!p->valves++)
                 fprintf(stderr, "zrt: screen: %s: no buffer back from the app in %d ms, so buffer %d is taken back "

@@ -68,6 +68,7 @@ class MainActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)  // a music player stays lit
         volumeControlStream = AudioManager.STREAM_MUSIC  // the buttons set the music's volume, playing or not
         Zscreen.start()                      // before the firmware: zrun finds its socket
+        Zscreen.fastest(display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f)
         val layers = SurfaceView(this).apply { holder.addCallback(Zscreen) }
         setContentView(FrameLayout(this).apply {
             addView(layers)

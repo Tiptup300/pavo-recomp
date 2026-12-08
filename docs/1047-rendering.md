@@ -160,6 +160,11 @@ compositor stacks the layers.
     one's commit (ASurfaceTransaction_setOnCommit: taken for the next refresh), and the
     completion only gives back the frame replaced: a frame a refresh at most. The owner:
     "It does feel a lot snapper".
+  - Also found on the phone: coming back to the app showed nothing until a scroll (the
+    firmware draws only when something changes, and the detach had given every frame back):
+    each layer now keeps its newest frame across a detach. And the valve's 250 ms counted
+    from a buffer's hand-over, so after any still moment it took back the frame on screen;
+    it counts from the start of the wait.
   - Detached (the app in the background): the newest frame of each layer is kept for the
     next attach and the others come back to zrun 100 ms after they came, so the firmware
     draws ten to twenty frames a second unseen. HIDE and FRAME keep the layer's state.
