@@ -10,8 +10,11 @@ package zune.host
 import android.content.Context
 import android.system.Os
 import android.util.Log
+import android.view.WindowInsets
+import android.view.WindowManager
 import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 object Firmware {
     private const val ASSETS = "firmware"
@@ -24,17 +27,33 @@ object Firmware {
     fun screen(context: Context) = File(run(context), "screen")
     fun input(context: Context) = File(run(context), "input")
 
-    /** The firmware's screen, 272 by 480 (Screen.kt maps touches back to it). */
+    /** The firmware's screen: the Zune HD's 272 wide, and as tall as the phone's shape below
+     *  Android's status bar makes it ($ZHEIGHT: android/shim/gwes.c and egl.c, and xuitree.c
+     *  fits each page to it; 1027). The Zune HD's own was 480; a Pixel 7's 1080 by 2400, less
+     *  the status bar, gives about 575. Screen.kt maps touches back to it. */
     const val WIDTH = 272
-    const val HEIGHT = 480
+    @Volatile var height = 480
+        private set
+
+    /** The phone's screen below the status bar, portrait: width and height in pixels. */
+    private fun room(context: Context): Pair<Float, Float> {
+        val m = context.getSystemService(WindowManager::class.java).maximumWindowMetrics
+        val b = m.bounds
+        val top = m.windowInsets.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+        val w = minOf(b.width(), b.height()).toFloat()
+        return w to maxOf(b.width(), b.height()).toFloat() - top
+    }
+
+    fun height(context: Context): Int {
+        val (w, h) = room(context)
+        return (WIDTH * h / w).roundToInt().coerceIn(480, 1024)
+    }
 
     /** How many times bigger zrun draws ($ZSCALE, android/shim/egl.c): the screen at the
      *  phone's own resolution, as large as it fits (a Pixel 7: 1080 / 272, about 3.97). */
     fun scale(context: Context): Float {
-        val m = context.resources.displayMetrics
-        val w = minOf(m.widthPixels, m.heightPixels).toFloat()
-        val h = maxOf(m.widthPixels, m.heightPixels).toFloat()
-        return minOf(w / WIDTH, h / HEIGHT).coerceIn(1f, 8f)
+        val (w, h) = room(context)
+        return minOf(w / WIDTH, h / height(context)).coerceIn(1f, 8f)
     }
 
     /** Copies the images and the firmware's files out of the APK when they changed. */
@@ -83,6 +102,8 @@ object Firmware {
                 p.environment()["ZINPUT"] = input(context).path
                 p.environment()["ZVOLUME"] = "phone"  // Android's volume buttons and overlay
                 p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
+                height = height(context)
+                p.environment()["ZHEIGHT"] = height.toString()
                 val code = p.start().waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
                 if (!log.readText().contains("address range taken")) break

@@ -583,6 +583,8 @@ uint32_t shim_MsgWaitForMultipleObjectsEx(uint32_t n, uint32_t handles, uint32_t
     void z_hits_dump(const char *label, int top);
     void z_xui_tree_dump(void), z_xui_tree_poll(void);   /* xuitree.c */
     void z_snap_poll(void);                    /* egl.c */
+    void z_xui_fit(void);                      /* xuitree.c: a taller screen */
+    z_xui_fit();
     z_xui_tree_poll();
     z_snap_poll();
     static uint32_t dumped;

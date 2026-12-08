@@ -124,12 +124,15 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         canvas.drawBitmap(b, null, place(b), paint)
     }
 
-    /** The frame scaled to fit the view, centred. */
+    /** The frame scaled to fit the view below Android's status bar (the firmware's screen is
+     *  as tall as that room, Firmware.height), centred. */
     private fun place(b: Bitmap): Rect {
-        val scale = minOf(width.toFloat() / b.width, height.toFloat() / b.height)
+        val top = rootWindowInsets?.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())?.top ?: 0
+        val room = height - top
+        val scale = minOf(width.toFloat() / b.width, room.toFloat() / b.height)
         val w = (b.width * scale).toInt()
         val h = (b.height * scale).toInt()
-        dest.set((width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2)
+        dest.set((width - w) / 2, top + (room - h) / 2, (width + w) / 2, top + (room + h) / 2)
         return dest
     }
 
@@ -140,7 +143,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         // the finger was there: the firmware's flicks take their speed from those times
         fun at(word: String, ex: Float, ey: Float, t: Long) {
             val x = ((ex - r.left) * Firmware.WIDTH / r.width()).toInt().coerceIn(0, Firmware.WIDTH - 1)
-            val y = ((ey - r.top) * Firmware.HEIGHT / r.height()).toInt().coerceIn(0, Firmware.HEIGHT - 1)
+            val y = ((ey - r.top) * Firmware.height / r.height()).toInt().coerceIn(0, Firmware.height - 1)
             val line = "$word $x $y $t"
             held?.add(line) ?: send(line)
         }

@@ -73,8 +73,10 @@ def live(script, seconds, d):
     left, top, w, h = at
     print(f"apptest: the screen is at {left},{top}, {w}x{h}")
 
+    fh = round(272 * h / w)   # the firmware's screen height (Firmware.height: the phone's shape)
+
     def pt(x, y):
-        return str(left + int(x) * w // 272), str(top + int(y) * h // 480)
+        return str(left + int(x) * w // 272), str(top + int(y) * h // fh)
 
     shots = []
     with open(script, encoding="utf-8") as f:
