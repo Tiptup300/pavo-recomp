@@ -4,7 +4,7 @@
 # firmware: a tap, and a drag along the edge. The run's log has the touch and key lines.
 # The waits after each back are long: the emulator's SystemUI takes seconds over its back
 # animation, and a swipe sooner can find it not answering (an ANR, SystemUI restarted).
-15000 drag 136 420 136 120 500   # swipe the lock screen up
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 110 92              # music
 3000 snap                # the music pivot
 1000 drag 0 240 170 240 250      # a swipe in from the left edge: Android's back

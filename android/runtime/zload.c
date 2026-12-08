@@ -34,30 +34,49 @@ static void *map_fixed(uint32_t a, uint32_t n, int prot, int shared) {
 static uint32_t page_up(uint32_t a) { return (a + Z_PAGE - 1) & ~(Z_PAGE - 1); }
 
 /* The firmware's own data changed for the phone, each change checked against the words
- * it replaces (a different build is left alone, with a log line).
- *
- * Settings shows only Language and About: the settings list's top page is gemstone's item
+ * it replaces (a different build is left alone, with a log line). */
+static void change(const char *module, uint32_t at, const uint32_t *was, size_t nwas, const uint32_t *now,
+                   size_t nnow, const char *what) {
+    const struct z_mod *m = z_module(at);
+    if (!m || strcmp(m->name, module))
+        return;
+    if (memcmp(Z_MEM(at), was, nwas * 4)) {
+        fprintf(stderr, "zrun: tailor: %s's %s isn't the one expected; left whole\n", module, what);
+        return;
+    }
+    memcpy(Z_MEM(at), now, nnow * 4);
+}
+
+#define CHANGE(module, at, was, now, what) change(module, at, was, sizeof was / 4, now, sizeof now / 4, what)
+
+/* Settings shows only Language and About: the settings list's top page is gemstone's item
  * table at 0x168f0 (FUN_0005c394's page 1: a title string, then items of 4 words, kind,
  * page, string and flags, up to a kind of -1; FUN_0005d23c reads them in order, and
  * FUN_0005d2cc leaves out those with flag 2 when there's a locale). Seen drawn in this
  * order: wireless, display, music, radio, clock, screen lock, internet, keyboard,
  * language (kind 0x52, string 0x7eb) and about (page 12). The rest set up a Zune's own
- * hardware (its radio, its Wi-Fi, its lock), which the phone has its own settings for. */
+ * hardware (its radio, its Wi-Fi, its lock), which the phone has its own settings for.
+ *
+ * No lock screen (1021): zhud_serv's HUD opens its scenes by number from the table at
+ * 0x419b1988 (FUN_419b9a50: 20 entries of {number, scene name, class}, the scene
+ * gem://NAME.xur), and the lock screen (the clock dragged up to unlock,
+ * HudScreenLockScene) is number 0x10, "ScreenLock". Its one maker, FUN_419cce0c, is what
+ * ScreenLockRootScene does at start, when the screen comes back on, on two buttons and
+ * on the HUD request 0xd. With the entry's number changed to one nothing asks for, that
+ * lookup fails (E_INVALIDARG, which the callers pass back without opening anything), so
+ * the lock screen never opens; asked whether it is up (request 0x10), the root answers
+ * as it does with none (FUN_419ccfd0). The lock screen's own work goes with it: a 12 s
+ * screen timeout while it shows, the clock, and its drag down to turn the screen off. */
 static void tailor(void) {
     static const uint32_t settings_was[] = {
         0x50, 2, 0, 0, 0x50, 4, 0, 1, 0x50, 6, 0, 0, 0x50, 7, 0, 0, 0x50, 8, 0, 0,
         0x51, 9, 0, 0, 0x50, 0xa, 0, 0, 0x50, 0xb, 0, 2, 0x52, 0, 0x7eb, 1, 0x50, 0xc, 0, 1,
         0xffffffffu};
     static const uint32_t settings_now[] = {0x52, 0, 0x7eb, 1, 0x50, 0xc, 0, 1, 0xffffffffu};
-    const uint32_t at = 0x168f4;
-    const struct z_mod *m = z_module(at);
-    if (!m || strcmp(m->name, "gemstone.exe"))
-        return;
-    if (memcmp(Z_MEM(at), settings_was, sizeof settings_was)) {
-        fprintf(stderr, "zrun: tailor: gemstone's settings page isn't the one expected; left whole\n");
-        return;
-    }
-    memcpy(Z_MEM(at), settings_now, sizeof settings_now);
+    CHANGE("gemstone.exe", 0x168f4, settings_was, settings_now, "settings page");
+    static const uint32_t lock_was[] = {0x10, 0x419b1688, 0};   /* 0x10, L"ScreenLock", no class */
+    static const uint32_t lock_now[] = {0xffffffffu};
+    CHANGE("zhud_serv.dll", 0x419b1a3c, lock_was, lock_now, "lock screen's scene");
 }
 
 int z_load(const char *dir) {

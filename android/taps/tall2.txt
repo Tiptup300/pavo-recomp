@@ -1,7 +1,6 @@
-# 1027: pages with parts at the bottom on a taller screen (ZRUN_ENV="ZHEIGHT=604"): the lock
-# screen, an album's page, Now Playing with its controls
-3000 snap                # the lock screen (zhud's)
-12000 drag 136 420 136 120 500   # swipe the lock screen up
+# 1027: pages with parts at the bottom on a taller screen (ZRUN_ENV="ZHEIGHT=604"): the main
+# menu, an album's page, Now Playing with its controls
+15000 snap               # the main menu (no lock screen since 1021)
 3000 110 92              # music
 4000 190 150             # the Coastal Roads album
 3000 snap                # the album's page

@@ -2,7 +2,7 @@
 # radial gradient (shaders.c, type 3): the videos list's play arrows, Now Playing's shuffle,
 # repeat and heart with the controls shown, then the artists list and an artist's page (Smart DJ);
 # each snap saves a frame and logs the next frame's draws (egl.c, gles.c trace_draw)
-15000 drag 136 420 136 120 500   # swipe the lock screen up
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 115 165             # videos
 3000 snap
 1500 key back            # the main menu

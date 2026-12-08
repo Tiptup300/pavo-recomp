@@ -3,7 +3,7 @@
 # the middle (146,238), skip back and forward above and below it (146,125 and 146,350), volume
 # - and + (65,238 and 226,238), back at the top right (248,30), and the scrub bar along the
 # left edge (x 13, from y about 118 to the bottom); it hides 3 s after a tap
-15000 drag 136 420 136 120 500   # swipe the lock screen up (HudScreenLockScene)
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 115 165             # videos
 3000 60 195              # the first series (Harbor at Dusk)
 3000 60 195              # its play arrow: the episode plays

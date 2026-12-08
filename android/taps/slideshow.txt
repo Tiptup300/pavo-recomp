@@ -1,6 +1,6 @@
-# the slideshow (with android/library/pictures.tsv): unlock, pictures, the Camera folder, its
+# the slideshow (with android/library/pictures.tsv): pictures, the Camera folder, its
 # first picture, a tap for its controls, then their play button; snaps as it goes on
-15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 115 238             # pictures
 3000 60 195              # the Camera folder
 3000 60 195              # its first picture

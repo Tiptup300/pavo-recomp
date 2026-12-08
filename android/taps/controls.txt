@@ -2,7 +2,7 @@
 # controls (the art, its timeline, shuffle, repeat, the heart), then pause (a tap on the art,
 # the play key), a swipe, a held drag along the timeline, a hold on the art, and last the
 # volume (zhud's overlay, in services' frames, which takes the touches while it shows)
-15000 drag 136 420 136 120 500   # swipe the lock screen up
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 110 92              # music
 4000 190 150             # the Coastal Roads album (the first tile's name)
 3000 36 160              # the album's play arrow

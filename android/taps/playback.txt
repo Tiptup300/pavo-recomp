@@ -2,7 +2,7 @@
 # ends and the next one starts there (zrun's log); then Android's pause key reaches the
 # firmware through the media session (Playback.kt). The first screenshots show the app's
 # taller screen (1027).
-15000 drag 136 420 136 120 500   # swipe the lock screen up
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 110 92              # music
 4000 190 150             # the Coastal Roads album
 3000 36 160              # its play arrow: the first song (12 s)

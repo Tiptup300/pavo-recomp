@@ -1,6 +1,6 @@
-# pictures by date (with android/library/pictures.tsv): unlock, pictures, the pivot to BY DATE,
+# pictures by date (with android/library/pictures.tsv): pictures, the pivot to BY DATE,
 # its first group, a picture, then the slideshow if the picture's page has one
-15000 drag 136 420 136 120 500   # the lock screen's swipe up (HudScreenLockScene)
+15000 snap                       # the main menu (no lock screen since 1021)
 3000 115 238             # pictures
 3000 snap
 1000 drag 230 300 30 300 # the pivot left: BY DATE
