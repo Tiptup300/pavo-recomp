@@ -1,6 +1,0 @@
-# open settings (now Language and About only) and then About
-15000 snap                       # the main menu (no lock screen since 1021)
-3000 70 462              # settings (the main menu's last item)
-3000 snap
-1000 40 163              # about
-3000 snap

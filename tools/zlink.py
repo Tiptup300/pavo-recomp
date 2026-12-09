@@ -423,7 +423,7 @@ def main():
               f"0x{SHIM_BASE + 16 * len(names):08x}u, 0, tab, sizeof tab / sizeof tab[0], 0}};", ""]
     write(os.path.join(OUT, "shim_gen.c"), "\n".join(lines))
     write(os.path.join(OUT, "imports.txt"), "\n".join(listing) + "\n")
-    ids = [mod_id(m) for m in mods] + ["shim", "host", "dshow"]   # z_mod_host: android/shim/imaging.c, z_mod_dshow: dshow.c
+    ids = [mod_id(m) for m in mods] + ["shim", "host", "dshow", "tailor"]   # z_mod_host: android/shim/imaging.c, z_mod_dshow: dshow.c, z_mod_tailor: android/runtime/zload.c
     exps = "".join(f'    {{"{m}", "{name}", 0x{va:08x}u}},\n'
                    for m in mods for name, va in sorted(pes[m].export_addrs().items(), key=lambda e: e[1]))
     deps = "".join(f'    {{"{m}", "{by_lower[d.lower()]}"}},\n'
@@ -493,10 +493,10 @@ def main():
         run(flags + ["-c", "-o", o, c], os.path.basename(c))
         gen.append(o)
     so = os.path.join(OUT, "libzslice.so")
-    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk", "-lnativewindow"],
+    run([fixc.tool("clang"), fixc.TARGET, "-shared", "-o", so, slice_o] + gen[:-1] + ["-Wl,--no-undefined", "-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-laaudio", "-lmediandk", "-lnativewindow"],
         "libzslice.so")
     exe = os.path.join(OUT, "zrun")
-    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-lmediandk", "-lnativewindow"], "zrun")
+    run([fixc.tool("clang"), fixc.TARGET, "-o", exe, slice_o] + gen + ["-lm", "-ldl", "-lEGL", "-lGLESv2", "-lOpenSLES", "-laaudio", "-lmediandk", "-lnativewindow"], "zrun")
     print(f"slice: {ncross} cross-module imports agree with their exports; {len(names)} shim imports "
           f"({len(names) - nstub} with a shim, {nstub} stubs); {nslots} import slots filled in "
           f"{os.path.relpath(os.path.join(OUT, 'image.bin'), ROOT)}; {os.path.relpath(so, ROOT)} "

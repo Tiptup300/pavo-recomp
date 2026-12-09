@@ -74,7 +74,37 @@ static void change(const char *module, uint32_t at, const uint32_t *was, size_t 
  * Podcasts, Audiobooks, Internet, Apps, Settings, some only when there are any. FUN_00060f04
  * leaves out an item without flag 1 (2 in the list's mode 3; with flag 4 it is the
  * extras list's), so those three get flags 0. The strings are strings.gem's (the first
- * table, 1-based: 0x246 Radio, 0x248 Social, 0x23f Internet). */
+ * table, 1-based: 0x246 Radio, 0x248 Social, 0x23f Internet).
+ *
+ * Podcasts and Audiobooks always (1053): their records are added only when the library
+ * has some (FUN_000762dc(0xf) and (0xb4), its count of a query), so their records go into
+ * the two places FUN_0006105c always adds, which 1022 emptied: Podcasts' into Social's,
+ * Audiobooks' into Internet's (the same order as before), and their own get flags 0. The
+ * menu copies a record into its list (FUN_00060db8, 0x1c bytes), and nothing else reads
+ * them, so a record's place is only its turn in the order.
+ *
+ * About for Settings (1054): the last item opens Settings' About > Zune page straight
+ * away. That page is scene 0x56 ("Setting_About", GemSettingAboutScene; the scene table's
+ * {number, name, class} at 0x13270), which the settings list opens with a pointer to its
+ * item's third word (FUN_0005ced4: OpenSceneGlobal(kind, item + 2); the About page's items
+ * at 0x1628c, Zune's first: {0x56, 0, 0x816, 1}). No gemstone function opens it that way,
+ * so the record's action is about() below, at a made-up address (z_mod_tailor), and its
+ * string About's (0x1b8, the About page's title). about() opens the settings list at its
+ * About page first (scene 0x50 with a pointer to 12, the settings page's About item + 1
+ * after the change above), then the Zune page over it: the menu's item flies to the About
+ * page's title as it did to Settings', and back goes Zune, About, the main menu. (Opened
+ * straight from the menu, the Zune page kept the flying "about" where the item had been,
+ * mid-screen; this way it shows without its big "ZUNE", which the list's tap brings.) */
+#define Z_TAILOR_LO 0xf6200000u              /* above dshow.c's methods (shim.h) */
+static uint32_t about(void) {
+    uint32_t r = z_call(0x1c284)(0x50, 0x16908);   /* UI__Navigator__OpenSceneGlobal: the About page */
+    if ((int32_t)r >= 0)
+        r = z_call(0x1c284)(0x56, 0x16294);   /* and its Zune page: Zune's item + 2 */
+    return r;
+}
+static const struct z_ent tailor_tab[] = {{Z_TAILOR_LO, (z_fn *)about}};
+const struct z_mod z_mod_tailor = {"tailor", Z_TAILOR_LO, Z_TAILOR_LO + 16, 0, tailor_tab, 1, 0};
+
 static void tailor(void) {
     static const uint32_t settings_was[] = {
         0x50, 2, 0, 0, 0x50, 4, 0, 1, 0x50, 6, 0, 0, 0x50, 7, 0, 0, 0x50, 8, 0, 0,
@@ -88,12 +118,19 @@ static void tailor(void) {
     static const uint32_t radio_was[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 3, 0};
     static const uint32_t radio_now[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 0, 0};
     CHANGE("gemstone.exe", 0x96d8c, radio_was, radio_now, "main menu's Radio");
+    static const uint32_t podcasts_was[] = {0x245, 0x60610, 5, 0x97350, 0x7ff, 0xb, 0};
+    static const uint32_t podcasts_now[] = {0x245, 0x60610, 5, 0x97350, 0x7ff, 0, 0};
+    static const uint32_t books_was[] = {0x23e, 0x60634, 0xffffffffu, 0, 0, 9, 0};
+    static const uint32_t books_now[] = {0x23e, 0x60634, 0xffffffffu, 0, 0, 0, 0};
     static const uint32_t social_was[] = {0x248, 0x60488, 6, 0x9735c, 0x800, 1, 0};
-    static const uint32_t social_now[] = {0x248, 0x60488, 6, 0x9735c, 0x800, 0, 0};
-    CHANGE("gemstone.exe", 0x96d70, social_was, social_now, "main menu's Social");
     static const uint32_t internet_was[] = {0x23f, 0x606b4, 0xffffffffu, 0, 0, 1, 0};
-    static const uint32_t internet_now[] = {0x23f, 0x606b4, 0xffffffffu, 0, 0, 0, 0};
-    CHANGE("gemstone.exe", 0x96e18, internet_was, internet_now, "main menu's Internet");
+    CHANGE("gemstone.exe", 0x96d70, social_was, podcasts_was, "main menu's Social (now Podcasts)");
+    CHANGE("gemstone.exe", 0x96de0, podcasts_was, podcasts_now, "main menu's Podcasts");
+    CHANGE("gemstone.exe", 0x96dfc, books_was, books_now, "main menu's Audiobooks");
+    CHANGE("gemstone.exe", 0x96e18, internet_was, books_was, "main menu's Internet (now Audiobooks)");
+    static const uint32_t settings_item_was[] = {0x247, 0x6069c, 0xffffffffu, 0, 0, 9, 0};
+    static const uint32_t settings_item_now[] = {0x1b8, Z_TAILOR_LO, 0xffffffffu, 0, 0, 9, 0};
+    CHANGE("gemstone.exe", 0x96e34, settings_item_was, settings_item_now, "main menu's Settings (now About)");
 }
 
 int z_load(const char *dir) {

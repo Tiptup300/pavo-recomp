@@ -33,6 +33,21 @@ int32_t z_wave_volume(void) {
     return left ? (int32_t)lrint(2000.0 * log10(left / 65535.0)) : -10000;
 }
 
+/* The gain on top (1028), in millibels: a song plays louder than full through its own
+ * decoding and a limiter (sound.c). What drives it is the owner's choice, still open (the
+ * Zune's volume steps, 30 as +15 dB, 15 as 0, 0 as -15, are no longer the phone's buttons
+ * since 1008); until then $ZGAIN, for the tests, else 0. */
+int32_t z_wave_gain(void) {
+    static int32_t gain = -1;
+    if (gain < 0) {
+        const char *e = getenv("ZGAIN");
+        gain = e ? atoi(e) : 0;
+        if (gain < 0 || gain > 2400)
+            gain = 0;
+    }
+    return gain;
+}
+
 __attribute__((constructor)) static void init(void) {
     volume = z_shalloc(sizeof *volume);
     *volume = 0xffffffffu;

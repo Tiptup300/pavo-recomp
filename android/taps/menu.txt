@@ -1,0 +1,14 @@
+# 1053 and 1054: the main menu with Podcasts and Audiobooks though the library has none
+# (android/library/test.tsv), each opened, and About (Settings' place) opening Settings'
+# About > Zune page; back from each to the main menu
+15000 snap               # the main menu: music, videos, pictures, podcasts, audiobooks, about
+3000 115 286             # podcasts
+4000 snap                # the podcasts page, empty
+1000 key back
+3000 115 350             # audiobooks
+4000 snap                # the audiobooks page, empty
+1000 key back
+3000 80 415              # about
+4000 snap                # Settings' About > Zune page
+1000 key back
+3000 snap                # the main menu again

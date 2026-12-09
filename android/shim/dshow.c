@@ -22,9 +22,13 @@
  * list gave for it (library.c); a name of another form is opened as a path under $ZFS.
  * Times are DirectShow's 100 ns units, volumes its hundredths of a dB (OpenSL ES's
  * millibels: the same). A song plays at IBasicAudio's volume plus the device's
- * (waveOutSetVolume, wave.c: zam_serv's volume buttons, FUN_4189e544), set again whenever
- * either changes; the device's is checked whenever the position is read, as Now Playing
- * does every second, since it may change in another process.
+ * (waveOutSetVolume, wave.c: zam_serv's volume buttons, FUN_4189e544) plus the gain (wave.c,
+ * 1028), set again whenever one changes; the device's is checked whenever the position is
+ * read, as Now Playing does every second, since it may change in another process. A song
+ * (a file with no picture) is decoded here and played through AAudio (sound.c), which can
+ * go above full with a limiter; when that can't start, and for a video, whose pictures
+ * follow the sound's clock, OpenSL ES's player plays it, at most at full. $ZNOSOUND sends
+ * songs to OpenSL's too, for A/B tests.
  *
  * Every object lives in the region: [0] reference count, [1] kind, [2..3] a host pointer
  * (the graph's player; the renderer's and the enumerator's graph is [2]), then its
@@ -47,12 +51,14 @@
 #include <string.h>
 #include <unistd.h>
 #include "shim.h"
+#include "sound.h"
 
 uint32_t shim_PostMessageW(uint32_t hwnd, uint32_t msg, uint32_t wp, uint32_t lp);
 uint32_t shim_CreateEventW(uint32_t sa, uint32_t manual, uint32_t initial, uint32_t name);
 uint32_t shim_EventModify(uint32_t h, uint32_t fn);
 const char *z_library_song(uint32_t id, uint32_t *ms);
 int32_t z_wave_volume(void);
+int32_t z_wave_gain(void);
 uint32_t *z_video_begin(int *stride);        /* egl.c: the video layer, or the app's buffer */
 void z_video_end(int on);
 void z_video_off(void);
@@ -103,6 +109,7 @@ struct player {
     SLPlayItf play;
     SLSeekItf seek;
     SLVolumeItf vol;
+    struct sound *snd;                       /* a song's own decoding instead (sound.c), or 0 */
     int fd;
     uint32_t ms;                             /* the song's length (ms), 0 until known */
     uint32_t state;                          /* 0 stopped, 1 paused, 2 running */
@@ -185,15 +192,30 @@ static uint32_t make(int kind, int n, uint32_t graph) {
     return o;
 }
 
+/* IBasicAudio's level, the device's and the gain (wave.c): above 0 only through a song's
+ * own decoding (sound.c), OpenSL's player stopping at full */
 static void set_level(struct player *p, int force) {   /* p is locked */
-    int32_t mb = p->volume + z_wave_volume();
+    int32_t mb = p->volume + z_wave_volume() + z_wave_gain();
     if (mb < SL_MILLIBEL_MIN)
         mb = SL_MILLIBEL_MIN;
-    if (p->vol && (force || mb != p->level)) {
-        (*p->vol)->SetVolumeLevel(p->vol, (SLmillibel)mb);
+    if (p->snd && (force || mb != p->level)) {
+        sound_gain(p->snd, mb);
         fprintf(stderr, "zrt: dshow: volume %d mB\n", (int)mb);
+    } else if (p->vol && (force || mb != p->level)) {
+        (*p->vol)->SetVolumeLevel(p->vol, (SLmillibel)(mb < 0 ? mb : 0));
+        fprintf(stderr, "zrt: dshow: volume %d mB\n", (int)(mb < 0 ? mb : 0));
     }
     p->level = mb;
+}
+
+/* the song's own decoding stopped, with p unlocked: its thread may be waiting for p to tell
+ * of the song's end */
+static void drop_sound(struct player *p) {
+    pthread_mutex_lock(&p->lock);
+    struct sound *s = p->snd;
+    p->snd = 0;
+    pthread_mutex_unlock(&p->lock);
+    sound_close(s);
 }
 
 static void unload(struct player *p) {       /* the song's player, if any; p is locked */
@@ -217,6 +239,7 @@ static uint32_t m_release(uint32_t self) {
     if (O(o)[1] == GRAPH) {
         struct player *p = P(o);
         video_stop(p);
+        drop_sound(p);
         pthread_mutex_lock(&p->lock);
         unload(p);
         pthread_mutex_unlock(&p->lock);
@@ -306,11 +329,9 @@ static int file_for(uint32_t name, char *path, size_t size, uint32_t *ms) {
     return 1;
 }
 
-static void on_play(SLPlayItf caller, void *ctx, SLuint32 event) {
-    struct player *p = ctx;
-    if (!(event & SL_PLAYEVENT_HEADATEND))
-        return;
-    pthread_mutex_lock(&p->lock);
+/* the song's end: EC_COMPLETE, by the graph's event and its window; p is locked, and
+ * unlocked here */
+static void ended(struct player *p) {
     p->complete = 1;
     uint32_t hwnd = p->hwnd, msg = p->msg, inst = p->instance, ev = p->event;
     pthread_mutex_unlock(&p->lock);
@@ -319,6 +340,23 @@ static void on_play(SLPlayItf caller, void *ctx, SLuint32 event) {
         shim_EventModify(ev, 3);
     if (hwnd)
         shim_PostMessageW(hwnd, msg, 0, inst);
+}
+
+static void on_play(SLPlayItf caller, void *ctx, SLuint32 event) {
+    struct player *p = ctx;
+    if (!(event & SL_PLAYEVENT_HEADATEND))
+        return;
+    pthread_mutex_lock(&p->lock);
+    ended(p);
+}
+
+static void on_sound_end(void *ctx, struct sound *s) {
+    struct player *p = ctx;
+    pthread_mutex_lock(&p->lock);
+    if (p->snd == s)
+        ended(p);
+    else
+        pthread_mutex_unlock(&p->lock);   /* a song already left */
 }
 
 /* a video track's picture size (Android's media extractor), 0 by 0 when there is none */
@@ -718,6 +756,7 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
         return VFW_E_NOT_FOUND;
     struct player *p = P(graph_of(self));
     video_stop(p);
+    drop_sound(p);
     int fd = open(path, O_RDONLY);
     if (fd < 0) {
         fprintf(stderr, "zrt: dshow: %s doesn't open (errno %d)\n", path, errno);
@@ -737,6 +776,13 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
     unload(p);
     p->fd = fd, p->width = w, p->height = h;
     snprintf(p->path, sizeof p->path, "%s", path);
+    if (!w && !getenv("ZNOSOUND") && (p->snd = sound_open(fd, size, on_sound_end, p))) {   /* a song: its own decoding */
+        set_level(p, 1);
+        p->ms = sound_length(p->snd) ? sound_length(p->snd) : ms;
+        pthread_mutex_unlock(&p->lock);
+        fprintf(stderr, "zrt: dshow: %s (%u ms, decoded here)\n", path, p->ms);
+        return 0;
+    }
     SLresult r = (*engine)->CreateAudioPlayer(engine, &p->obj, &src, &sink, 3, ids, req);
     if (r == SL_RESULT_SUCCESS)
         r = (*p->obj)->Realize(p->obj, SL_BOOLEAN_FALSE);
@@ -774,7 +820,11 @@ static uint32_t g_renderfile(uint32_t self, uint32_t file, uint32_t list) {
 static uint32_t set_state(uint32_t self, uint32_t s) {
     struct player *p = P(graph_of(self));
     pthread_mutex_lock(&p->lock);
-    if (p->play) {
+    if (p->snd) {
+        if (s == 2 && p->complete)
+            sound_seek(p->snd, 0), p->complete = 0;
+        sound_run(p->snd, s == 2);
+    } else if (p->play) {
         if (s == 2 && p->complete)          /* run after the end: from the start, as a graph seeks */
             (*p->seek)->SetPosition(p->seek, 0, SL_SEEKMODE_ACCURATE), p->complete = 0, p->vseek = 0;
         (*p->play)->SetPlayState(p->play, s == 2 ? SL_PLAYSTATE_PLAYING : SL_PLAYSTATE_PAUSED);
@@ -837,7 +887,9 @@ static uint32_t s_setformat(uint32_t self, uint32_t f) { return s_isformat(self,
  * then the library's; p is locked */
 static void length(struct player *p) {
     SLmillisecond d = SL_TIME_UNKNOWN;
-    if (p->play && (*p->play)->GetDuration(p->play, &d) == SL_RESULT_SUCCESS && d != SL_TIME_UNKNOWN)
+    if (p->snd && sound_length(p->snd))
+        p->ms = sound_length(p->snd);
+    else if (p->play && (*p->play)->GetDuration(p->play, &d) == SL_RESULT_SUCCESS && d != SL_TIME_UNKNOWN)
         p->ms = d;
 }
 
@@ -856,7 +908,9 @@ static uint64_t position(struct player *p) {     /* 100 ns; p is locked */
     SLmillisecond at = 0;
     length(p);
     set_level(p, 0);
-    if (p->play)
+    if (p->snd)
+        at = sound_position(p->snd);
+    else if (p->play)
         (*p->play)->GetPosition(p->play, &at);
     if (p->complete || (p->ms && at > p->ms))
         at = p->ms;
@@ -887,12 +941,14 @@ static uint32_t s_setpositions(uint32_t self, uint32_t cur, uint32_t flags, uint
         t += (int64_t)position(p);
     if (t < 0)
         t = 0;
-    if (p->seek)
+    if (p->snd)
+        sound_seek(p->snd, (uint32_t)(t / 10000));
+    else if (p->seek)
         (*p->seek)->SetPosition(p->seek, (SLmillisecond)(t / 10000), SL_SEEKMODE_ACCURATE);
     if (p->vc)
         p->vseek = t / 10;
     fprintf(stderr, "zrt: dshow: seek to %lld ms (flags 0x%x)%s\n", (long long)(t / 10000), flags,
-            p->seek ? "" : ", no song");
+            p->seek || p->snd ? "" : ", no song");
     p->complete = 0;
     pthread_mutex_unlock(&p->lock);
     return 0;
