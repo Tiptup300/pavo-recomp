@@ -1,0 +1,9 @@
+# 1049 (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/wide.tsv): the page frames drawn
+# while a finger drags, from the log's "touch: the drag drew N page frames in M ms": at most
+# 62.5 a second with gemstone's 16 ms loop, up to 90 with 11 ms (the emulator may draw slower)
+15000 snap               # the main menu
+3000 110 100             # music
+4000 drag 300 400 120 400 1200   # a slow drag across the pivot
+3000 drag 120 400 300 400 1200   # and back
+3000 drag 200 600 200 250 1200   # a slow drag up the list
+3000 snap

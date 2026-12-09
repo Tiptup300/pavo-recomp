@@ -43,6 +43,7 @@ import os
 import re
 import struct
 import subprocess
+import sys
 
 import memcap
 
@@ -583,6 +584,60 @@ def globals_to_macros(text):
     return EXTERN.sub(ext, text), n
 
 
+# ---- the owner's changes ------------------------------------------------------------
+
+# Changes the owner asked for in what the firmware's code does, not fixes of Ghidra's C:
+# (module, the function, its text in Ghidra's C, what it becomes, why). Each text must be
+# there once, in that function, or the fix stops: a new export of the module is checked
+# again by hand. Data the firmware reads (its menus, its scenes) changes at load time
+# instead (android/runtime/zload.c, tailor()).
+TAILOR = [
+    # 1049: gemstone's loop (FUN_0001ff98) shows a drawn frame (FUN_0001c888) only once 16
+    # ms have passed since the last (+0xc0, the tick count at XuiRenderPresent): at most
+    # 62.5 frames a second, uneven on the Pixel 7's 90 Hz screen. 11 ms: up to 90.
+    ("gemstone.exe", "FUN_0001ff98",
+     """    if ((*(int *)(param_1 + 0xac) != 0) && (dwMilliseconds < 0x10)) {
+      DVar3 = GetTickCount();
+      uVar8 = DVar3 - *(int *)(param_1 + 0xc0);
+      if (0xf < uVar8) {
+        uVar8 = 0x10;
+      }
+      if (dwMilliseconds <= (uint32_t)(0x10 - uVar8)) {
+        dwMilliseconds = 0x10 - uVar8;
+      }
+    }
+""",
+     """    if ((*(int *)(param_1 + 0xac) != 0) && (dwMilliseconds < 0xb)) {
+      DVar3 = GetTickCount();
+      uVar8 = DVar3 - *(int *)(param_1 + 0xc0);
+      if (0xa < uVar8) {
+        uVar8 = 0xb;
+      }
+      if (dwMilliseconds <= (uint32_t)(0xb - uVar8)) {
+        dwMilliseconds = 0xb - uVar8;
+      }
+    }
+""",
+     "1049: frames up to 90 a second"),
+]
+
+
+def tailor(module, text):
+    for m, fn, was, now, why in TAILOR:
+        if m != module:
+            continue
+        start = re.search(rf"^// [0-9a-f]{{8}} {fn}\n", text, re.M)
+        end = start and re.search(r"^// [0-9a-f]{8} ", text[start.end():], re.M)
+        if not start:
+            sys.exit(f"{module}: tailor: no {fn}")
+        body = text[start.end():start.end() + end.start()] if end else text[start.end():]
+        if body.count(was) != 1:
+            sys.exit(f"{module}: tailor: {fn} has its text {body.count(was)} times ({why})")
+        text = text[:start.end()] + body.replace(was, now) + text[start.end() + len(body):]
+        print(f"{module}: tailor: {fn}: {why}")
+    return text
+
+
 # ---- the fix ------------------------------------------------------------------------
 
 def fix(module):
@@ -593,7 +648,7 @@ def fix(module):
     with open(os.path.join(src, module + ".h"), encoding="utf-8") as f:
         h = fix_text(f.read(), counts)
     with open(os.path.join(src, module + ".c"), encoding="utf-8") as f:
-        c = fix_text(f.read(), counts)
+        c = fix_text(tailor(module, f.read()), counts)
     with open(os.path.join(HERE, "ghidra.h"), encoding="utf-8") as f:
         types = type_names(f.read(), h)
     h, moved = order_structs(h)

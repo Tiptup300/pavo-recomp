@@ -1,0 +1,16 @@
+# 1052 and 1045 (apptest.py --live FILE --gestures): a touch that starts in Android's gesture
+# strip at the bottom. A swipe up from there is Android's home alone: the firmware sees no
+# touch for it (the log has no "touch: down" on the bottom line before the app comes back). A
+# tap there still reaches the firmware ("touch: down at 200,H" with H the last line). And a
+# flick up the music list: the log's "touch: N samples over M ms, R a second" (1045).
+15000 snap               # the main menu
+3000 110 92              # music
+3000 snap                # the music pivot
+1000 drag 200 600 200 200 150    # a flick up the list
+3000 snap
+1000 drag 200 9999 200 400 300   # a swipe up from the bottom edge: Android's home
+6000 snap                # the launcher
+1000 front               # the app again
+8000 snap                # the pivot as it was
+1000 200 9999            # a tap on the bottom line: the firmware's
+3000 snap

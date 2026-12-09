@@ -11,7 +11,12 @@
  *   4 up, 0x1000 x and y already in screen pixels (else the calibration at +0x760 maps
  *   them), [8] the time in milliseconds.
  * Word 1 is passed on to the events unread here; 1 is a guess (FUN_4189ba50 builds its own
- * events with 1 there).
+ * events with 1 there). The recognisers compare the packets' times only with each other: a
+ * pan (FUN_4189da78) once the finger is 20 pixels from where it went down, then at every 2,
+ * idle after 800 ms without moving 6; a flick (FUN_4189d64c, FUN_4189d174) at the up, its
+ * speed over the last ten packets, at least 250 pixels a second and 30 from the down. The
+ * Zune's own driver (ZTouch.dll) posts one packet per report of the panel (synaptics.dll,
+ * one finger, at the panel's own rate, stamped with the tick count).
  *
  * The buttons come the same way as type 2 packets (FUN_4189bcf8, FUN_4189b3dc): [1] the
  * source (3 would mean "already an XUI key", which gemstone passes through), [2] the
@@ -172,12 +177,19 @@ static void drag(int x, int y, int x2, int y2, int ms, int hold) {
     post(x, y, DOWN);
     if (hold > 0)
         wait_ms((unsigned)hold);
+    unsigned pages, hud, pages2;             /* the page frames while the finger moves (1049) */
+    z_frames_drawn(&pages, &hud);
+    uint32_t from = shim_GetTickCount();
     int steps = ms / 16 > 1 ? ms / 16 : 1;
     for (int i = 1; i <= steps; i++) {
         wait_ms(16);
         post(x + (x2 - x) * i / steps, y + (y2 - y) * i / steps, MOVE);
     }
+    z_frames_drawn(&pages2, &hud);
+    uint32_t took = shim_GetTickCount() - from;
     post(x2, y2, UP);
+    fprintf(stderr, "zrt: touch: the drag drew %u page frames in %u ms, %u a second\n", pages2 - pages, took,
+            took ? (pages2 - pages) * 1000 / took : 0);
 }
 
 static void *run(void *arg) {
@@ -247,6 +259,8 @@ static void *live(void *arg) {
     int x, y;
     long long t;
     uint32_t off = 0;                        /* the tick count less the app's clock, from each down */
+    unsigned moves = 0;                      /* the stroke's samples, and the first and last times */
+    long long first = 0, last = 0;
     while (fgets(line, sizeof line, f)) {
         if (!strncmp(line, "screen ", 7)) {
             display(!strncmp(line + 7, "on", 2));
@@ -264,8 +278,14 @@ static void *live(void *arg) {
                 continue;
             }
             if (flags == DOWN)
-                off = shim_GetTickCount() - (uint32_t)t;
+                off = shim_GetTickCount() - (uint32_t)t, moves = 0, first = t;
+            else if (flags == MOVE)
+                moves++, last = t;
             post_at(live_packet, x, y, flags, (uint32_t)t + off);
+            /* the phone's touch rate (1045): the flick's speed is over the last ten samples */
+            if (flags == UP && moves >= 10 && last > first)
+                fprintf(stderr, "zrt: touch: %u samples over %lld ms, %lld a second\n", moves, last - first,
+                        moves * 1000LL / (last - first));
         }
     }
     fclose(f);

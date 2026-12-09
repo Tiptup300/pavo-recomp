@@ -266,6 +266,10 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
             if (held == null || crossed) return
             val dx = abs(ex - downX)
             val dy = abs(ey - downY)
+            if (bottom) {                                     // any way: home, recent apps or
+                crossed = dx > homeSlop || dy > homeSlop      // the next app, all Android's
+                return
+            }
             when {
                 t - e.downTime > BACK_TIMEOUT -> release()   // Android gave up: a hold
                 dy > dx && dy > backSlop -> release()         // along the edge: a scroll
@@ -274,7 +278,9 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                held = if (edge(e.x, e.y)) mutableListOf() else null
+                val where = edge(e.x, e.y)
+                held = if (where != 0) mutableListOf() else null
+                bottom = where == 2
                 crossed = false
                 downX = e.x
                 downY = e.y
@@ -285,12 +291,12 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
                 for (h in 0 until e.historySize) moved(e.getHistoricalX(h), e.getHistoricalY(h), e.getHistoricalEventTime(h))
                 moved(e.x, e.y, e.eventTime)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> if (!crossed) release()   // Android's back is one finger
+            MotionEvent.ACTION_POINTER_DOWN -> if (!crossed) release()   // Android's gestures are one finger
             MotionEvent.ACTION_UP -> if (crossed) held = null else {   // gone across: Android's,
                 at("up", e.x, e.y, e.eventTime)                       // its cancel came late
                 release()
             }
-            // Android took the touch: a held one was its back gesture, and never happened here
+            // Android took the touch: a held one was its back or home gesture, and never happened here
             MotionEvent.ACTION_CANCEL -> if (held != null) held = null else at("up", e.x, e.y, e.eventTime)
         }
         return true
@@ -298,7 +304,11 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
 
     /** A touch that starts at a side edge may be Android's back gesture (1024): when Android
      *  takes it, the app gets a cancel and the back comes through MainActivity's callback, so
-     *  the firmware must not see the swipe as well. Its lines wait here until Android has
+     *  the firmware must not see the swipe as well. One that starts in the strip at the bottom
+     *  may be Android's home gesture, recent apps or a swipe to the next app (1052): Android
+     *  takes any of them once the finger moves past the touch slop (Launcher's input consumer
+     *  then sends the cancel), so such a touch waits until it ends without going that far (a
+     *  tap or a hold: its lines go on) or it goes farther (dropped). Its lines wait here until Android has
      *  decided, by the rule Android's back gesture keeps (SystemUI's EdgeBackGestureHandler):
      *  it is a back swipe once it goes farther across than along the edge, past three
      *  quarters of the touch slop, within 250 ms (then a cancel comes, or the end first when
@@ -307,25 +317,32 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
      *  going across (then the lines go on, with their times). */
     private var held: MutableList<String>? = null
     private var crossed = false
+    private var bottom = false
     private var downX = 0f
     private var downY = 0f
     private val backSlop = ViewConfiguration.get(context).scaledTouchSlop * 0.75f
+    private val homeSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
     private fun release() {
         held?.forEach(::send)
         held = null
     }
 
-    /** Whether a touch here starts inside the side edges Android's back gesture watches (the
-     *  system gesture insets, above the home gesture's strip at the bottom). */
-    private fun edge(x: Float, y: Float): Boolean {
-        val insets = rootWindowInsets ?: return false
+    /** Where a touch here starts: 1 inside the side edges Android's back gesture watches (the
+     *  system gesture insets, above the home gesture's strip), 2 in that strip at the bottom
+     *  (the mandatory gesture inset), else 0. */
+    private fun edge(x: Float, y: Float): Int {
+        val insets = rootWindowInsets ?: return 0
         val side = insets.getInsets(WindowInsets.Type.systemGestures())
         val bottom = insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
         val at = IntArray(2).also { getLocationInWindow(it) }
         val wx = x + at[0]
         val wy = y + at[1]
-        return wy < rootView.height - bottom && (wx <= side.left || wx >= rootView.width - side.right)
+        return when {
+            bottom > 0 && wy >= rootView.height - bottom -> 2
+            wx <= side.left || wx >= rootView.width - side.right -> 1
+            else -> 0
+        }
     }
 
     /** A copy of the frame shown now, or null before the first. In mode 1, the last one zrun

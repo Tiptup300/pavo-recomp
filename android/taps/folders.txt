@@ -1,0 +1,17 @@
+# 1051 (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=858", with android/library/pictures-folders.tsv): the
+# pictures page's BY FOLDER tiles down to the bottom; nothing of the main menu may show there,
+# while the page comes in or after
+15000 snap               # the main menu
+1000 115 221             # pictures
+200 snap                 # coming in
+300 snap
+3000 snap                # settled
+0 tree
+1000 drag 200 700 200 300 300   # the tiles scrolled up
+2000 snap
+1000 drag 200 300 200 750 300   # and down again
+2000 snap
+1000 key back
+2000 snap                # the main menu
+1000 115 221             # pictures again
+3000 snap

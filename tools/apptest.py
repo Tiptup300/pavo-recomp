@@ -1,8 +1,10 @@
 """apptest: the host app (android/host) loads and runs the firmware on the emulator.
 
-    python tools/apptest.py [--link] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--video [--two]] [--keep]
+    python tools/apptest.py [--link] [--no-build] [--seconds N] [--taps FILE | --live FILE] [--gestures] [--video [--two]] [--keep]
 
-Builds the APK (tools/zlink.py first with --link, then tools/apk.sh), starts the headless
+Builds the APK (tools/zlink.py first with --link, then tools/apk.sh; --no-build installs the
+one built last) and stops Gradle's daemons (they hold about a gigabyte, which the emulator
+needs: a run with them up ran the PC out of memory), starts the headless
 emulator (tools/emu.py), puts scantest's tagged test songs in /sdcard/Music and has
 MediaStore scan them, installs the app with the music permission granted, and with --taps
 puts FILE in the app's firmware root as taps.txt (android/shim/touch.c). Then starts the
@@ -27,6 +29,7 @@ goes to decomp/link/app.anr.
 
 --gestures turns on Android's gesture navigation first (the phone's: back is a swipe in from
 a side edge, which `input swipe` from x 0 or 271 makes)."""
+import glob
 import os
 import re
 import shutil
@@ -44,6 +47,16 @@ ROOT = scantest.ROOT
 PKG = scantest.PKG
 OUT = zrun.OUT
 FW = 408   # the firmware's screen width (Firmware.WIDTH, 1041): the taps' x is in its pixels
+
+
+def stop_gradle():
+    """Gradle's daemons out of memory before the emulator starts (apk.sh leaves them up)."""
+    home = os.path.expanduser("~/.gradle/wrapper/dists")
+    found = glob.glob(os.path.join(home, "gradle-*-bin", "*", "gradle-*", "bin", "gradle"))
+    jdk = os.path.join(os.environ.get("LOCALAPPDATA", ""), "Programs", "jdk17")
+    if found and os.path.isdir(jdk):
+        subprocess.run(["sh", found[0], "--stop"], env=dict(os.environ, JAVA_HOME=jdk),
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
 
 def run_as(*args):
@@ -110,8 +123,8 @@ def live(script, seconds, d):
 
     fh = round(FW * h / w)   # the firmware's screen height (Firmware.height: the phone's shape)
 
-    def pt(x, y):
-        return str(left + int(x) * w // FW), str(top + int(y) * h // fh)
+    def pt(x, y):   # a y past the bottom is the screen's last line (Android's gesture strip there)
+        return str(left + int(x) * w // FW), str(top + min(int(y), fh - 1) * h // fh)
 
     shots = []
     with open(script, encoding="utf-8") as f:
@@ -167,7 +180,9 @@ def main():
     if "--link" in args:
         subprocess.run([sys.executable, os.path.join(ROOT, "tools", "zlink.py")], check=True,
                        stdout=subprocess.DEVNULL)
-    subprocess.run(["sh", os.path.join(ROOT, "tools", "apk.sh")], check=True)
+    if "--no-build" not in args:
+        subprocess.run(["sh", os.path.join(ROOT, "tools", "apk.sh")], check=True)
+        stop_gradle()
     folder = tempfile.mkdtemp()
     scantest.make(folder)
     started = emu.start()
