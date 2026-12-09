@@ -1,0 +1,8 @@
+# 1058: the HUD's music controller over Now Playing (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/test.tsv: songs that play), opened by the HUD's request 0 (a volume up)
+15000 snap               # the main menu
+3000 30 100              # play all: Now Playing
+8000 snap
+1000 hud 0               # the media controller
+1500 snap
+0 tree

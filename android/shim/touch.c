@@ -37,6 +37,7 @@
  *                              a move every 16 ms
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown, next, prev or a
  *                              number, held HOLD ms (repeating)
+ *   WAIT hud N                 a request to the HUD (hud(): 0 the media controller)
  *   WAIT screen off|on         the display off or on, as the app says it (display())
  *   WAIT down X Y | WAIT up X Y  the finger down, or up, alone: snaps in between see a press
  *   WAIT snap                  nothing but the frame
@@ -137,6 +138,25 @@ static void display(int on) {
     pages = p, hud = h;
 }
 
+/* A request to the HUD, as the firmware's own callers make them: DeviceIoControl("ZHD0:",
+ * 0x208, {u16 code, 0, two words}) (zhud_serv's Services__Hud__Ioctl__Dispatch208): code 0
+ * and 1 show the media controller as a volume up or down does (FUN_419b57c0, FUN_419b57f4:
+ * request 1 with 1 or 2, then 0x18000001 to MediaControllerRootScene). */
+static void hud(unsigned code) {
+    static const uint16_t dev[] = {'Z', 'H', 'D', '0', ':', 0};
+    static uint32_t zhd, req;
+    if (!zhd)
+        zhd = z_open_device(dev, 0, 0);
+    if (!req)
+        req = z_alloc(12);
+    if (!zhd || zhd == INVALID_HANDLE_VALUE || !req)
+        return;
+    memset(U32(req), 0, 12);
+    U32(req)[0] = code;
+    uint32_t ok = shim_DeviceIoControl(zhd, 0x208, req, 12, 0, 0, 0, 0);
+    fprintf(stderr, "zrt: touch: the HUD's request %u%s\n", code, ok ? "" : " (refused)");
+}
+
 extern unsigned *z_snap_step;   /* egl.c */
 extern unsigned *z_tree_step;   /* xuitree.c */
 
@@ -224,6 +244,11 @@ static void *run(void *arg) {
         if (!strcmp(word, "down") || !strcmp(word, "up")) {
             if (sscanf(line + at, "%d %d", &x, &y) == 2)
                 post(x, y, word[0] == 'd' ? DOWN : UP);
+            continue;
+        }
+        if (!strcmp(word, "hud")) {
+            if (sscanf(line + at, "%d", &x) == 1)
+                hud((unsigned)x);
             continue;
         }
         if (!strcmp(word, "key")) {

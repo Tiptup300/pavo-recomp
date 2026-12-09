@@ -242,12 +242,15 @@ void z_xui_tree_poll(void) {
  *    one (200 or more tall) that ends within 60 of the old bottom or past it grows, its own
  *    parts fitted alike; a smaller one that ends there (a bar, the next songs) moves down,
  *    and so do its siblings lying within its height (the HUD's controls over its panel, 1058);
+ *    one centred on the old screen, no taller than half of it, moves to the new middle (the
+ *    HUD's media controller: play, previous and next, between volume up and down, 1058);
  *  - across (1041): one that reaches from the left to within 30 of the old right edge or
  *    past it grows with the screen when it is 200 or more wide, or has parts of its own, or
  *    is a line, its own parts fitted alike (xuidll draws some parts without parts of their
  *    own, an album's songs, scaled to their size: a narrow one would stretch; a square
  *    one, a picture, stays); a small or square one that ends there moves right with the
- *    edge, and so does a strip as tall as the screen with no parts (quickplay's way back); a small or square one centred on the old screen moves to the new centre.
+ *    edge, and so does a strip as tall as the screen with no parts (quickplay's way back);
+ *    a small one hanging over the old right edge moves with it (the HUD's next button); a small or square one centred on the old screen moves to the new centre.
  * One xuidll keeps at the bottom (anchor 8) that was centred on the old screen moves up by
  * half instead, centred again (the open picture's play button, over the picture's middle).
  * A list's rows are the list's, a pivot's headings (XuiTwist) the pivot's, and a touch
@@ -438,13 +441,14 @@ static int quarter(uint32_t e) {
  * them), 0x14 bytes: a type (4 a float, 7 a vector) and the value (XUISubtimeline_GotoFrame,
  * FUN_4181cc30). A float or a vector's x whose keyframes span the old width, give or take
  * a fifth, is stretched from its least; each keyframe array once (a look made again may
- * share them). */
+ * share them). Not a page as tall as the screen: its timeline holds states (the HUD's media
+ * controller's upright and sideways layouts), which the fit's rules and carry move. */
 static void stretch_timeline(uint32_t e, float old, float cw) {
     static uint32_t done[64];
     static int ndone;
     uint32_t tl = U32(e)[0x124 / 4];
-    if (!ok(tl) || old < BIG || !ok(U32(tl)[8]))
-        return;
+    if (!ok(tl) || old < BIG || !ok(U32(tl)[8]) || f32(e, 10) >= tall - 0.5f)
+        return;                              /* (a whole page: its states, not a slider's frames) */
     for (int s = 0; s < (int)U32(tl)[7] && s < 64; s++) {
         uint32_t sub = U32(tl)[8] + 0x44 * s, key0 = U32(sub)[8];
         int keys = (int)U32(sub)[7], props = (int)U32(sub)[0xd], seen = 0;
@@ -583,6 +587,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 int parts = ok(U32(c)[2]);
                 if (sideways && reaches && w >= BIG && parts && clear(c))
                     to[2] = x + dw / 2;      /* a group of buttons (some the firmware slides into place) */
+                else if (reaches && w < BIG && ax + w > old_w + NEAR_W)
+                    to[2] = x + dw;          /* hanging over the old right edge (the HUD's next button) */
                 else if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
                     if (ax + w < new_w - NEAR_W || (w >= BIG && is_class(c, "XuiTouch")))
                         to[0] = w + dw, cw = dw;   /* (a scroller sliding in: the artists' from 80, to rest at 0) */
@@ -606,6 +612,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                     over = ay >= band[b][0] - 0.5f && ay + h <= band[b][1] + 0.5f;
                 if (ay >= old_h - 0.5f || over)
                     to[3] = y + dh;
+                else if (!sideways && h <= old_h / 2 && fabsf(ay + h / 2 - old_h / 2) < 1)
+                    to[3] = y + dh / 2;      /* centred on the old screen: on the new one (the HUD's play) */
                 else if (sideways && h >= BIG && ay > 0.5f && ay + h < old_h - 0.5f)
                     to[3] = y + dh / 2;      /* between the top's and the bottom's: kept between */
                 else if (ay + h >= old_h - NEAR) {
