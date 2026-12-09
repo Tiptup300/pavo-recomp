@@ -1,0 +1,8 @@
+# 1046: two audiobooks (made up; the first's chapters out of order, to see them ordered by
+# their track numbers) and a song: title, artist, album, album artist, genre, track, duration
+# ms, path, audiobook
+Chapter 3: The Storm	Iris Penn	The Lighthouse Keeper		Audiobook	3	60000	/sdcard/Music/c60.mp3	audiobook
+Chapter 1: Arrival	Iris Penn	The Lighthouse Keeper		Audiobook	1	60000	/sdcard/Music/a60.mp3	audiobook
+Chapter 2: The Lamp	Iris Penn	The Lighthouse Keeper		Audiobook	2	60000	/sdcard/Music/b60.mp3	audiobook
+Part One	Owen Hale	Small Engines		Audiobook	1	12000	/sdcard/Music/a.mp3	audiobook
+Morning Tide	Harbor Lights	Coastal Roads		Indie	1	12000	/sdcard/Music/b.mp3		/sdcard/Music/coastal
