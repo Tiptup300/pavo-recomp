@@ -240,7 +240,8 @@ void z_xui_tree_poll(void) {
  * part fitted before its parent would be undone). Of the parts no anchor places that way:
  *  - down (1027): one wholly below the old bottom (waiting to slide in) moves down; a large
  *    one (200 or more tall) that ends within 60 of the old bottom or past it grows, its own
- *    parts fitted alike; a smaller one that ends there (a bar, the next songs) moves down;
+ *    parts fitted alike; a smaller one that ends there (a bar, the next songs) moves down,
+ *    and so do its siblings lying within its height (the HUD's controls over its panel, 1058);
  *  - across (1041): one that reaches from the left to within 30 of the old right edge or
  *    past it grows with the screen when it is 200 or more wide, or has parts of its own, or
  *    is a line, its own parts fitted alike (xuidll draws some parts without parts of their
@@ -538,6 +539,13 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
         return;
     int touch = is_class(e, "XuiTouch"), pager = touch && dw > 0;   /* grown across: its frame too */
     float was_h = f32(e, 10) - dh;
+    float band[8][2];                        /* the parts that move down whole: their old top, bottom */
+    int nb = 0;
+    for (uint32_t c = U32(e)[2]; dh && !touch && ok(c) && nb < 8; c = U32(c)[4]) {
+        float y = top + f32(c, 12), h = f32(c, 10);
+        if (!(U32(c)[ANCHOR] & DOWN_ANCHOR) && h < BIG && y > 0.5f && y + h >= old_h - NEAR && y + h <= old_h + 0.5f)
+            band[nb][0] = y, band[nb][1] = y + h, nb++;
+    }
     for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
         if (quarter(c))
             continue;                        /* a sideways scene: fit_turned's */
@@ -593,7 +601,10 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 else if ((a & DOWN_ANCHOR) == 8 && fabsf(ay - dh + h / 2 - old_h / 2) <= CENTRED)
                     to[3] = y - dh / 2;      /* kept at the bottom by xuidll, but it was centred (a picture's play button) */
             } else if (dh) {
-                if (ay >= old_h - 0.5f)
+                int over = 0;                /* within a part that moves down (the HUD's panel) */
+                for (int b = 0; b < nb && !over; b++)
+                    over = ay >= band[b][0] - 0.5f && ay + h <= band[b][1] + 0.5f;
+                if (ay >= old_h - 0.5f || over)
                     to[3] = y + dh;
                 else if (sideways && h >= BIG && ay > 0.5f && ay + h < old_h - 0.5f)
                     to[3] = y + dh / 2;      /* between the top's and the bottom's: kept between */

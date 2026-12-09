@@ -1,0 +1,11 @@
+# 1058: the media controls with the volume (the HUD's music controller, services.exe's
+# zhud_serv) on a wider screen (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/test.tsv:
+# songs that play), opened by a tap on the status bar at the top
+15000 snap               # the main menu
+3000 30 100              # play all: Now Playing
+6000 snap
+1000 key next
+2000 snap
+600 key play
+1500 snap
+0 tree
