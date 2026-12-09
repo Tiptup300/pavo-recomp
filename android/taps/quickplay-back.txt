@@ -1,0 +1,15 @@
+# 1057 (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/wide.tsv): the main menu's play
+# button (all music), back to the menu, quickplay by a tap on the menu's left strip, its tree,
+# then a tap at the middle of quickplay's right edge (the way back), which should bring back
+# the menu
+15000 snap               # the main menu
+3000 30 100              # music's play button: everything plays
+6000 snap
+0 key back               # the main menu
+5000 snap
+0 26 700                 # the left strip, below its tiles: quickplay
+5000 snap
+0 tree
+1000 390 400             # quickplay's right edge, mid height
+4000 snap
+0 tree

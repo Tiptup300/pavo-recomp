@@ -1,0 +1,10 @@
+# 1059 (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/wide.tsv): Now Playing at the
+# wider screen: the next song's art should wait off the right edge, and a drag left brings
+# it in (the next song)
+15000 snap               # the main menu
+3000 30 100              # music's play button: everything plays, Now Playing opens
+12000 snap
+0 tree
+1000 drag 250 250 20 250 400     # the next song's art in (from over the art strip)
+4000 snap
+0 tree

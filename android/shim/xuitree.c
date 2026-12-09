@@ -161,6 +161,11 @@ static void walk(uint32_t e, int depth) {
             memcpy(q, U32(e) + 17, sizeof q);
             memcpy(p, U32(e) + 21, sizeof p);
             snprintf(turn, sizeof turn, " turned %g %g %g %g about %g,%g", q[0], q[1], q[2], q[3], p[0], p[1]);
+        } else if (flags & 0x400) {           /* the scale (+0x38, flag 0x400): FUN_41838e74 */
+            float s[2], p[2];
+            memcpy(s, U32(e) + 14, sizeof s);
+            memcpy(p, U32(e) + 21, sizeof p);
+            snprintf(turn, sizeof turn, " scaled %g %g about %g,%g", s[0], s[1], p[0], p[1]);
         }
         fprintf(stderr, "zrt: xui: %*s%s %08x flags %08x%s%s opacity %g at %g,%g size %gx%g anchor %x%s\n", 2 * depth, "",
                 name[0] ? name : "?", e, flags, flags & 0x100000 ? " DIRTY" : "",
@@ -241,7 +246,7 @@ void z_xui_tree_poll(void) {
  *    is a line, its own parts fitted alike (xuidll draws some parts without parts of their
  *    own, an album's songs, scaled to their size: a narrow one would stretch; a square
  *    one, a picture, stays); a small or square one that ends there moves right with the
- *    edge; a small or square one centred on the old screen moves to the new centre.
+ *    edge, and so does a strip as tall as the screen with no parts (quickplay's way back); a small or square one centred on the old screen moves to the new centre.
  * One xuidll keeps at the bottom (anchor 8) that was centred on the old screen moves up by
  * half instead, centred again (the open picture's play button, over the picture's middle).
  * A list's rows are the list's, a pivot's headings (XuiTwist) the pivot's, and a touch
@@ -484,6 +489,47 @@ static int clear(uint32_t e) {
 static void rest_of(uint32_t e, float *x, float *y);
 static void shot_of(uint32_t e, float *w, float *h);
 
+/* Whether e's timeline slides a part of it by the old width either way (1059: Now Playing's
+ * art, 20a013c0's timeline moving its control's PositionOffset 0, 272, 0, -272, 0). The
+ * firmware places the songs either side at the old width, at every frame (the next one's art at
+ * 288, which showed at the right of the wider screen), so the strip keeps the old width and
+ * clips its parts (ClipChildren, flag 0x1000, set by xuidll FUN_4182efe8 from a handle, which its timeline sets only while it
+ * slides), as the Zune's own screen edge hid them; its timeline's ClipChildren keyframes say
+ * so too. */
+#define SET_CLIP 0x4182efe8u
+
+static int wheel(uint32_t e) {
+    int keys, props, found = 0;
+    uint32_t sub;
+    for (int s = 0; !found && (sub = subtimeline(e, s, &keys, &props)); s++)
+        for (int p = 0; sub > 1 && p < props && !found; p++) {
+            char name[32];
+            prop_name(sub, p, name, sizeof name);
+            if (strcmp(name, "PositionOffset"))
+                continue;
+            int lo = 0, hi = 0, other = 0;
+            for (int k = 0; k < keys; k++) {
+                uint32_t v = value_of(sub, k, p);
+                float x = v && U32(v)[0] == 7 ? f32v(v, 1) : 1;
+                lo |= fabsf(x + old_w) < 0.5f, hi |= fabsf(x - old_w) < 0.5f, other |= fabsf(x) > 0.5f && fabsf(fabsf(x) - old_w) > 0.5f;
+            }
+            found = lo && hi && !other;
+        }
+    for (int s = 0; found && (sub = subtimeline(e, s, &keys, &props)); s++)
+        for (int p = 0; sub > 1 && p < props; p++) {
+            char name[32];
+            prop_name(sub, p, name, sizeof name);
+            for (int k = 0; !strcmp(name, "ClipChildren") && k < keys; k++) {
+                uint32_t v = value_of(sub, k, p);
+                if (v && U32(v)[0] == 1)
+                    U32(v)[1] = 1;
+            }
+        }
+    if (found)
+        fprintf(stderr, "zrt: xui: %08x slides its parts by %g either way: kept %g wide, clipped\n", e, old_w, old_w);
+    return found;
+}
+
 /* The parts of e, which grew by dw across and dh down, its corner at left, top on the
  * screen (as it was at the old size). */
 static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int depth) {
@@ -520,6 +566,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
             } else if (dw && (a & ACROSS_ANCHOR)) {
                 if ((a & 5) == 5)
                     cw = dw;                 /* stretched by xuidll: its parts */
+            } else if (dw && wheel(c)) {
+                z_call(SET_CLIP)(U32(c)[0], 1);   /* keeps the old width, its neighbours out of sight */
             } else if (dw && (!is_class(c, "XuiTouch") || screen)) {   /* a touch as big as the screen: a pager */
                 int reaches = ax < old_w - 0.5f && ax + w >= old_w - NEAR_W;
                 int edge = reaches && ax + w <= old_w + NEAR_W, small = w <= SMALL;
@@ -535,8 +583,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                         cw = dw;             /* ready to turn sideways: wider already, its parts not */
                 } else if (centred && (small || square || w < BIG))
                     to[2] = x + dw / 2;
-                else if (edge && (small || square))
-                    to[2] = x + dw;
+                else if (edge && (small || square || (!parts && h >= old_h - 0.5f)))
+                    to[2] = x + dw;          /* (a strip as tall as the screen: quickplay's way back) */
             }
             if (dh && !(a & DOWN_ANCHOR) && h != sh) {
                 ch = h - sh;                 /* the same down (a scroller's panel) */
@@ -647,7 +695,11 @@ static void shoot(uint32_t e, int depth) {
  * now is one keyframe's, not the first's or the last's, and its rest more than one's (an open
  * picture's APPLY AS BACKGROUND bar sits at its first keyframe, 0,430, and its timeline holds
  * it at 30,220 for two: judged there, it stayed off the bottom); and not one resting off the
- * screen (a library page's 16 by 16 part waits below the bottom). */
+ * screen (a library page's 16 by 16 part waits below the bottom).
+ * A scene the page shows zoomed out now (its Scale under 1) rests where the page shows it
+ * whole, at scale 1 (1057: the main menu's page has quickplay at a third of its size down
+ * the left, at -14,-300, and whole at -14,-1000 in its other state; judged at -300, its
+ * Playing and Pins below the old bottom moved down and showed 363 pixels low). */
 static struct rest {
     uint32_t e;
     float x, y;
@@ -664,11 +716,23 @@ static void find_rests(void) {
             int seen = 0;
             for (int j = 0; j < nrests && !seen; j++)
                 seen = rests[j].e == t;
-            for (int p = 0; t && !seen && p < props; p++) {
+            int p = -1, scale = -1;
+            for (int q = 0; t && !seen && q < props; q++) {
                 char name[32];
-                prop_name(sub, p, name, sizeof name);
-                if (strcmp(name, "Position"))
-                    continue;
+                prop_name(sub, q, name, sizeof name);
+                p = strcmp(name, "Position") ? p : q, scale = strcmp(name, "Scale") ? scale : q;
+            }
+            if (p >= 0 && scale >= 0 && (U32(t)[7] & 0x400) && f32(t, 14) < 0.99f) {   /* zoomed out now */
+                for (int k = 0; k < keys; k++) {
+                    uint32_t v = value_of(sub, k, scale), u = value_of(sub, k, p);
+                    if (v && U32(v)[0] == 7 && f32v(v, 1) == 1 && u && U32(u)[0] == 7) {
+                        rests[nrests++] = (struct rest){t, f32v(u, 1), f32v(u, 2)};
+                        break;
+                    }
+                }
+                continue;
+            }
+            if (p >= 0) {
                 int best = -1, most = 0;
                 for (int k = 0; k < keys; k++) {
                     uint32_t v = value_of(sub, k, p), same = 0;
@@ -690,7 +754,6 @@ static void find_rests(void) {
                     uint32_t v = value_of(sub, best, p);
                     rests[nrests++] = (struct rest){t, f32v(v, 1), f32v(v, 2)};
                 }
-                break;
             }
         }
     }
@@ -794,6 +857,52 @@ static void carry(void) {
     }
 }
 
+/* A page's state that shrinks a whole-screen scene to peek in at the right (1057: quickplay's,
+ * the main menu at half size at 190,-380, about 0,240, its left part showing at the old
+ * screen's right edge): those keyframes move right with the edge, so it peeks in from the new
+ * one, where quickplay's way back (its strip, moved there by fit_parts) takes the tap. Each
+ * subtimeline's keyframes once. */
+static void peek(float dw) {
+    static uint32_t done[64][2];
+    static int next;
+    for (int i = 0; i < nshots; i++) {
+        int keys, props;
+        uint32_t sub;
+        for (int s = 0; (sub = subtimeline(shots[i].e, s, &keys, &props)); s++) {
+            uint32_t t = sub > 1 ? element_of(U32(sub)[6]) : 0;
+            int p = -1, scale = -1, whole = 0, moved = 0, seen = 0;
+            for (int q = 0; t && q < props; q++) {
+                char name[32];
+                prop_name(sub, q, name, sizeof name);
+                p = strcmp(name, "Position") ? p : q, scale = strcmp(name, "Scale") ? scale : q;
+            }
+            if (p < 0 || scale < 0 || f32(t, 9) != wide)
+                continue;
+            for (int k = 0; k < keys; k++) {
+                uint32_t v = value_of(sub, k, scale), u = value_of(sub, k, p);
+                whole |= v && U32(v)[0] == 7 && f32v(v, 1) == 1 && u && U32(u)[0] == 7 && f32v(u, 1) == 0;
+            }
+            for (int q = 0; q < 64 && !seen; q++)
+                seen = done[q][0] == U32(sub)[8] && done[q][1] == U32(sub)[6];
+            if (!whole || seen)
+                continue;
+            done[next][0] = U32(sub)[8], done[next][1] = U32(sub)[6];
+            next = (next + 1) % 64;
+            for (int k = 0; k < keys; k++) {
+                uint32_t v = value_of(sub, k, scale), u = value_of(sub, k, p);
+                if (v && U32(v)[0] == 7 && f32v(v, 1) < 0.99f && u && U32(u)[0] == 7 && f32v(u, 1) > 0.5f) {
+                    float x = f32v(u, 1) + dw;
+                    memcpy(U32(u) + 1, &x, 4);
+                    moved++;
+                }
+            }
+            if (moved)
+                fprintf(stderr, "zrt: xui: %08x's timeline: %08x peeks in from the right edge (%d keyframes, %+g)\n",
+                        shots[i].e, t, moved, dw);
+        }
+    }
+}
+
 /* The pages not fitted yet under e, its top at `top` on the screen. */
 static int fit_walk(uint32_t e, float top, int depth) {
     int fitted = 0;
@@ -837,6 +946,7 @@ static int fit_walk(uint32_t e, float top, int depth) {
             set(c, to, depth);
             fit_parts(c, 0, y, wide - OLD_W, tall - OLD_H, depth + 1);   /* a 480-wide one's parts too */
             carry();
+            peek(wide - OLD_W);
             nrests = nshots = 0;             /* (a sideways scene's are its own) */
             fitted += fit_turned(c, 3);
         } else if (h == tall)
