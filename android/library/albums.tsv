@@ -1,0 +1,43 @@
+# 1056: twenty artists, each with two albums with pictures, for scrolling the artists list (each
+# artist's album pictures under its name): title, artist, album, album artist, genre, track,
+# duration ms, path, (video), art base
+Song 1	Band 01	coastal 1		Indie	1	200000	/sdcard/Music/m1.mp3		/sdcard/Music/coastal
+Song 2	Band 01	orbit 1		Indie	1	200000	/sdcard/Music/m2.mp3		/sdcard/Music/orbit
+Song 3	Band 02	coastal 2		Indie	1	200000	/sdcard/Music/m3.mp3		/sdcard/Music/coastal
+Song 4	Band 02	orbit 2		Indie	1	200000	/sdcard/Music/m4.mp3		/sdcard/Music/orbit
+Song 5	Band 03	coastal 3		Indie	1	200000	/sdcard/Music/m5.mp3		/sdcard/Music/coastal
+Song 6	Band 03	orbit 3		Indie	1	200000	/sdcard/Music/m6.mp3		/sdcard/Music/orbit
+Song 7	Band 04	coastal 4		Indie	1	200000	/sdcard/Music/m7.mp3		/sdcard/Music/coastal
+Song 8	Band 04	orbit 4		Indie	1	200000	/sdcard/Music/m8.mp3		/sdcard/Music/orbit
+Song 9	Band 05	coastal 5		Indie	1	200000	/sdcard/Music/m9.mp3		/sdcard/Music/coastal
+Song 10	Band 05	orbit 5		Indie	1	200000	/sdcard/Music/m10.mp3		/sdcard/Music/orbit
+Song 11	Band 06	coastal 6		Indie	1	200000	/sdcard/Music/m11.mp3		/sdcard/Music/coastal
+Song 12	Band 06	orbit 6		Indie	1	200000	/sdcard/Music/m12.mp3		/sdcard/Music/orbit
+Song 13	Band 07	coastal 7		Indie	1	200000	/sdcard/Music/m13.mp3		/sdcard/Music/coastal
+Song 14	Band 07	orbit 7		Indie	1	200000	/sdcard/Music/m14.mp3		/sdcard/Music/orbit
+Song 15	Band 08	coastal 8		Indie	1	200000	/sdcard/Music/m15.mp3		/sdcard/Music/coastal
+Song 16	Band 08	orbit 8		Indie	1	200000	/sdcard/Music/m16.mp3		/sdcard/Music/orbit
+Song 17	Band 09	coastal 9		Indie	1	200000	/sdcard/Music/m17.mp3		/sdcard/Music/coastal
+Song 18	Band 09	orbit 9		Indie	1	200000	/sdcard/Music/m18.mp3		/sdcard/Music/orbit
+Song 19	Band 10	coastal 10		Indie	1	200000	/sdcard/Music/m19.mp3		/sdcard/Music/coastal
+Song 20	Band 10	orbit 10		Indie	1	200000	/sdcard/Music/m20.mp3		/sdcard/Music/orbit
+Song 21	Band 11	coastal 11		Indie	1	200000	/sdcard/Music/m21.mp3		/sdcard/Music/coastal
+Song 22	Band 11	orbit 11		Indie	1	200000	/sdcard/Music/m22.mp3		/sdcard/Music/orbit
+Song 23	Band 12	coastal 12		Indie	1	200000	/sdcard/Music/m23.mp3		/sdcard/Music/coastal
+Song 24	Band 12	orbit 12		Indie	1	200000	/sdcard/Music/m24.mp3		/sdcard/Music/orbit
+Song 25	Band 13	coastal 13		Indie	1	200000	/sdcard/Music/m25.mp3		/sdcard/Music/coastal
+Song 26	Band 13	orbit 13		Indie	1	200000	/sdcard/Music/m26.mp3		/sdcard/Music/orbit
+Song 27	Band 14	coastal 14		Indie	1	200000	/sdcard/Music/m27.mp3		/sdcard/Music/coastal
+Song 28	Band 14	orbit 14		Indie	1	200000	/sdcard/Music/m28.mp3		/sdcard/Music/orbit
+Song 29	Band 15	coastal 15		Indie	1	200000	/sdcard/Music/m29.mp3		/sdcard/Music/coastal
+Song 30	Band 15	orbit 15		Indie	1	200000	/sdcard/Music/m30.mp3		/sdcard/Music/orbit
+Song 31	Band 16	coastal 16		Indie	1	200000	/sdcard/Music/m31.mp3		/sdcard/Music/coastal
+Song 32	Band 16	orbit 16		Indie	1	200000	/sdcard/Music/m32.mp3		/sdcard/Music/orbit
+Song 33	Band 17	coastal 17		Indie	1	200000	/sdcard/Music/m33.mp3		/sdcard/Music/coastal
+Song 34	Band 17	orbit 17		Indie	1	200000	/sdcard/Music/m34.mp3		/sdcard/Music/orbit
+Song 35	Band 18	coastal 18		Indie	1	200000	/sdcard/Music/m35.mp3		/sdcard/Music/coastal
+Song 36	Band 18	orbit 18		Indie	1	200000	/sdcard/Music/m36.mp3		/sdcard/Music/orbit
+Song 37	Band 19	coastal 19		Indie	1	200000	/sdcard/Music/m37.mp3		/sdcard/Music/coastal
+Song 38	Band 19	orbit 19		Indie	1	200000	/sdcard/Music/m38.mp3		/sdcard/Music/orbit
+Song 39	Band 20	coastal 20		Indie	1	200000	/sdcard/Music/m39.mp3		/sdcard/Music/coastal
+Song 40	Band 20	orbit 20		Indie	1	200000	/sdcard/Music/m40.mp3		/sdcard/Music/orbit

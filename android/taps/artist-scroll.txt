@@ -1,0 +1,14 @@
+# 1056: the artists list while it scrolls (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/albums.tsv: twenty artists, each with its album pictures under its name)
+15000 snap               # the main menu
+3000 110 92              # music
+4000 165 85              # the ARTISTS heading
+9000 snap                # (the list slides in slowly on the emulator)
+0 tree
+1000 drag 200 700 200 400 500    # a drag up
+0 snap
+60 snap
+60 snap
+120 snap
+3000 snap
+0 tree

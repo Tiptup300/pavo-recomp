@@ -576,8 +576,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 if (sideways && reaches && w >= BIG && parts && clear(c))
                     to[2] = x + dw / 2;      /* a group of buttons (some the firmware slides into place) */
                 else if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
-                    if (ax + w < new_w - NEAR_W)
-                        to[0] = w + dw, cw = dw;
+                    if (ax + w < new_w - NEAR_W || (w >= BIG && is_class(c, "XuiTouch")))
+                        to[0] = w + dw, cw = dw;   /* (a scroller sliding in: the artists' from 80, to rest at 0) */
                     else if (w == 480 && h == OLD_H)
                         cw = dw;             /* ready to turn sideways: wider already, its parts not */
                 } else if (centred && (small || square || w < BIG))

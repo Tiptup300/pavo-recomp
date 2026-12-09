@@ -130,6 +130,37 @@ static void set_val(struct key *k, const uint16_t *name, size_t n, uint32_t type
 
 /* ---- the ROM hive ---- */
 
+/* HKLM\SOFTWARE\Microsoft\Zune\Layout's ViewTransform, sixteen numbers (REG_MULTI_SZ)
+ * gemstone and zhud_serv read as xuidll's view matrix (FUN_0001d98c): the ROM's, 1 0 0 0
+ * 0 1 0 0 0.136 0.24 1 0.001 0 0 0 1, is a camera 1000 away over the middle of the 272 by
+ * 480 screen, so a part at depth z is drawn toward or away from 136,240 (an artist's
+ * album pictures, z 40, behind the artist's name; its play button, z -30, in front: as a
+ * list scrolls they move slower or faster than the names, 1056). On another screen the
+ * camera is put over its middle and its distance grown with its height, so a part at the
+ * top or bottom edge is shifted by as much as on the Zune. */
+static void fit_view(struct key *roots) {
+    int w = z_screen_w(), h = z_screen_h();
+    if (w == 272 && h == 480)
+        return;
+    static const uint16_t path[] = u"SOFTWARE\\Microsoft\\Zune\\Layout", name[] = u"ViewTransform";
+    static const char rom[] = "1|0|0|0|0|1|0|0|0.136|0.24|1|0.001|0|0|0|1|";
+    struct key *k = walk(&roots[2], path, 0, 0);
+    struct val *v = k ? find_val(k, name) : 0;
+    char was[sizeof rom] = "";
+    for (uint32_t i = 0; v && v->type == 7 && i < v->size / 2 && i + 1 < sizeof was; i++)
+        was[i] = ((uint16_t *)v->data)[i] ? (char)((uint16_t *)v->data)[i] : '|';
+    if (strcmp(was, rom))
+        return;                              /* not the ROM's: left as it is */
+    float d = 1000.0f * h / 480;
+    char s[160];
+    int n = snprintf(s, sizeof s, "1|0|0|0|0|1|0|0|%g|%g|1|%g|0|0|0|1||", w / 2.0f / d, h / 2.0f / d, 1 / d);
+    uint16_t data[160];
+    for (int i = 0; i < n; i++)
+        data[i] = s[i] == '|' ? 0 : (uint16_t)s[i];
+    set_val(k, name, wlen(name), 7, data, (uint32_t)n * 2);
+    fprintf(stderr, "zrt: registry: the view's camera over %gx%g's middle, %g away\n", (double)w, (double)h, d);
+}
+
 static void load(void) {
     static const uint16_t path[] = {'\\', 'W', 'i', 'n', 'd', 'o', 'w', 's', '\\', 'd', 'e', 'f', 'a', 'u', 'l',
                                     't', '.', 'f', 'd', 'f', 0};
@@ -186,6 +217,7 @@ static void load(void) {
         fprintf(stderr, "zrt: registry: the ROM hive stops making sense at byte 0x%x of 0x%x\n", i, size);
     fprintf(stderr, "zrt: registry: %u keys and %u values from the ROM hive\n", keys, vals);
     free(d);
+    fit_view(R->roots);
 }
 
 /* ---- handles (rlock held) ---- */

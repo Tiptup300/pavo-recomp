@@ -1,0 +1,15 @@
+# 1056: a music list's pictures and names while it scrolls (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843",
+# with android/library/wide.tsv): the artists (Harbor Lights' album pictures under its name),
+# frames during a slow drag's fling
+15000 snap               # the main menu
+3000 110 92              # music
+4000 165 85              # the ARTISTS heading
+9000 snap               # (the list slides in slowly on the emulator)
+0 tree
+1000 drag 200 650 200 350 500    # a drag up
+0 snap
+60 snap
+60 snap
+120 snap
+2000 snap
+0 tree
