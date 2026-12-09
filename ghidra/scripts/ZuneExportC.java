@@ -50,6 +50,7 @@ import ghidra.program.model.pcode.HighSymbol;
 import ghidra.program.model.listing.Function;
 import ghidra.program.model.listing.FunctionIterator;
 import ghidra.program.model.listing.Instruction;
+import ghidra.program.model.listing.Program;
 import ghidra.program.model.lang.Register;
 import ghidra.program.model.mem.MemoryBlock;
 import ghidra.program.model.symbol.Namespace;
@@ -759,10 +760,11 @@ public class ZuneExportC extends GhidraScript {
     // condition becomes Ghidra's in_r3).
     private static final Set<String> FLAGS = Set.of("NG", "ZR", "CY", "OV", "pc", "sp");
 
-    private boolean predicatedReorder(Function f) {
+    // (static, so ZuneFixProtos can look at a function the way it's printed: rule V)
+    static boolean predicatedReorder(Program program, Function f) {
         int runCond = -1;
         Set<String> read = new HashSet<>();
-        for (Instruction ins : currentProgram.getListing().getInstructions(f.getBody(), true)) {
+        for (Instruction ins : program.getListing().getInstructions(f.getBody(), true)) {
             int cond;
             try {
                 cond = ins.getInt(0) >>> 28;
@@ -851,7 +853,7 @@ public class ZuneExportC extends GhidraScript {
                 if (f.isThunk() || f.isExternal()) {
                     continue;
                 }
-                boolean noPred = predicatedReorder(f);
+                boolean noPred = predicatedReorder(currentProgram, f);
                 if (noPred) {
                     unpredicated++;
                     println("ZuneExportC: predication off for " + f.getName()

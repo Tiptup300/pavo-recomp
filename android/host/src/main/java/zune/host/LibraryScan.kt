@@ -33,6 +33,7 @@ object LibraryScan {
     private val columns = arrayOf(
         Media.TITLE, Media.ARTIST, Media.ALBUM, Media.ALBUM_ARTIST, Media.GENRE,
         Media.TRACK, Media.DURATION, Media.DATA, Media.ALBUM_ID, Media.IS_PODCAST,
+        Media.IS_AUDIOBOOK,
     )
 
     /** Writes [root]/library.tsv (library.c's format) and returns the number of songs and videos.
@@ -40,7 +41,7 @@ object LibraryScan {
      *  deletes what a new list leaves out, and the firmware's history with it. */
     fun write(context: Context, root: File): Int {
         val lines = StringBuilder(
-            "# title, artist, album, album artist, genre, track, duration ms, path, (video|podcast), art\n"
+            "# title, artist, album, album artist, genre, track, duration ms, path, (video|podcast|audiobook), art\n"
         )
         var n = 0
         unanswered = false
@@ -51,8 +52,10 @@ object LibraryScan {
             answered(context.contentResolver.query(
             Media.EXTERNAL_CONTENT_URI,
             columns,
-            // podcasts aren't music to MediaStore (1037): library.c makes them episodes
-            "(${Media.IS_MUSIC} OR ${Media.IS_PODCAST}) AND NOT ${Media.IS_DRM} AND NOT ${Media.IS_TRASHED}",
+            // podcasts and audiobooks aren't music to MediaStore (1037, 1046): library.c makes
+            // them episodes and parts
+            "(${Media.IS_MUSIC} OR ${Media.IS_PODCAST} OR ${Media.IS_AUDIOBOOK}) AND NOT ${Media.IS_DRM}" +
+                " AND NOT ${Media.IS_TRASHED}",
             null,
             "${Media._ID} ASC",
         ))?.use { c ->
@@ -67,11 +70,13 @@ object LibraryScan {
                     .append('\t').append(track).append('\t').append(duration)
                     .append('\t').append(text(7))
                 val podcast = !c.isNull(i[9]) && c.getInt(i[9]) != 0 || podcast(text(4), text(7))
+                val book = !podcast && (!c.isNull(i[10]) && c.getInt(i[10]) != 0 || audiobook(text(4), text(7)))
                 if (podcast) lines.append("\tpodcast")
+                if (book) lines.append("\taudiobook")
                 if (!c.isNull(i[8])) {
                     val album = c.getLong(i[8])
                     val art = arts.getOrPut(album) { art(context, album, artDir, scale) }
-                    if (art.isNotEmpty()) lines.append(if (podcast) "\t" else "\t\t").append(art)
+                    if (art.isNotEmpty()) lines.append(if (podcast || book) "\t" else "\t\t").append(art)
                 }
                 lines.append('\n')
                 n++
@@ -98,6 +103,16 @@ object LibraryScan {
     private fun podcast(genre: String, path: String): Boolean {
         fun named(s: String) = s.trim().let { it.equals("Podcast", true) || it.equals("Podcasts", true) }
         return genre.split(';', '/', ',').any(::named) || path.split('/').dropLast(1).any(::named)
+    }
+
+    /** A part of an audiobook (1046) MediaStore doesn't mark: its IS_AUDIOBOOK comes only from
+     *  a folder named Audiobooks at the top of a volume. Also a part: the genre Audiobook or
+     *  Audiobooks (one of several genres too), a folder named Audiobook or Audiobooks anywhere
+     *  in the path, or an .m4b file (an audiobook's MPEG-4). */
+    private fun audiobook(genre: String, path: String): Boolean {
+        fun named(s: String) = s.trim().let { it.equals("Audiobook", true) || it.equals("Audiobooks", true) }
+        return genre.split(';', '/', ',').any(::named) || path.split('/').dropLast(1).any(::named)
+            || path.endsWith(".m4b", true)
     }
 
     /** The phone's videos as library.c's video lines (ninth field "video"): the title, the

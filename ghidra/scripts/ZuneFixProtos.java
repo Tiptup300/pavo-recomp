@@ -31,6 +31,10 @@
 //     not the call's own target register): zconfig_serv's FUN_418f51d8 does
 //     "movs r1, r3" and calls a virtual free(this, r1) from a one-parameter function. Calls
 //     already overridden or decompiled with fewer arguments than that are widened too.
+//     A function ZuneExportC prints with predication off is looked at that way as well: with
+//     it on, "movpl r2, r5; ... movpl r0, lr; movpl lr, pc; bxpl r3" passed r0-r2, with it off
+//     the C passed nothing (zmedia_serv's FUN_41a3218c, a request's virtual call: the media
+//     service faulted on an audiobook's play).
 //  F. Formats: a call to a printf-family import (StringCchPrintfW, _snwprintf_s, ...) whose
 //     format is a literal (or a copy of one, or a read-only literal-pool word holding its
 //     address) gets a call-site override with the arguments that format takes
@@ -143,6 +147,7 @@ import ghidra.program.model.symbol.Symbol;
 
 public class ZuneFixProtos extends GhidraScript {
     private DecompInterface ifc;
+    private DecompInterface ifcNoPred;   // as ZuneExportC prints some functions (rule V)
     private int timeout;
 
     private HighFunction decompile(Function f) {
@@ -1093,6 +1098,11 @@ public class ZuneFixProtos extends GhidraScript {
         ifc = new DecompInterface();
         ifc.setOptions(new DecompileOptions());
         ifc.openProgram(currentProgram);
+        ifcNoPred = new DecompInterface();
+        DecompileOptions noPred = new DecompileOptions();
+        noPred.setPredicate(false);
+        ifcNoPred.setOptions(noPred);
+        ifcNoPred.openProgram(currentProgram);
 
         List<Function> voidFns = new ArrayList<>(), allFns = new ArrayList<>();
         Map<Function, Map<Address, Integer>> bareCalls = new LinkedHashMap<>();
@@ -1112,6 +1122,10 @@ public class ZuneFixProtos extends GhidraScript {
             if (hf == null) continue;
             Map<Address, Integer> bare = new LinkedHashMap<>();
             bareIndirectCalls(hf, bare);
+            if (ZuneExportC.predicatedReorder(currentProgram, f)) {
+                DecompileResults np = ifcNoPred.decompileFunction(f, timeout, monitor);
+                if (np != null && np.getHighFunction() != null) bareIndirectCalls(np.getHighFunction(), bare);
+            }
             Map<Address, FunctionDefinitionDataType> fmts = new LinkedHashMap<>();
             formatCalls(hf, fmts);
             if (!fmts.isEmpty()) fmtCalls.put(f, fmts);
@@ -1351,6 +1365,7 @@ public class ZuneFixProtos extends GhidraScript {
             }
         }
         ifc.dispose();
+        ifcNoPred.dispose();
         println("ZuneFixProtos: " + currentProgram.getName() + " params=" + extended + " returns=" + returns
             + " passed=" + passed + " unpassed=" + unpassed
             + " globals=" + globals + " skipped=" + skipped + " locked=" + locked + " (floats " + floats + ")"

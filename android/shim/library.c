@@ -9,7 +9,8 @@
  * and an optional ninth field, "video" for a video (type 2 rather than 1, zmedia_serv
  * FUN_41a33aa8: a file's content type "audio" is 1, "video" 2, "image" 3; the video queue
  * is type 2, FUN_41a3388c), which gets its name and duration only, "podcast" for a podcast
- * episode (below, "Podcasts"), or "picture" for a
+ * episode (below, "Podcasts"), "audiobook" for a part of an audiobook (below,
+ * "Audiobooks"), or "picture" for a
  * picture (below, "Pictures"), which gets its name, its folder (the album field) and its
  * file; and an optional tenth, for a picture or a video its thumbnails' path without ending
  * (PATH.thumb.jpg and PATH.tiny.jpg), otherwise
@@ -95,7 +96,20 @@
  * episode of type 16 or a video may have (FUN_416f58c8); type 16 plays in a queue of its
  * own (zmedia_serv FUN_41a31000 takes only 0x10... ids). So a podcast line here is a type
  * 16 episode with its name and duration, linked to the podcast of its album's name (else
- * its artist's, else "Podcasts"), and no artist, album or genre: it isn't music. */
+ * its artist's, else "Podcasts"), and no artist, album or genre: it isn't music.
+ *
+ * Audiobooks (1046): likewise the main menu shows Audiobooks only when the database has a
+ * book, query 0xb4 (FUN_0006105c), which is index 0x13 of the type 17 objects (FUN_41a2d9e4;
+ * type 17 has type 15's handler, a name and little else); the item opens that list
+ * (FUN_00060634, scene 0x1c), and a book plays its parts, query 0xb6 for the book's id: index
+ * 0x19, the type 18 objects ordered by their link 0x10000b, the book, then their track
+ * number 0x10001 (FUN_41a29ad0 compares the record's words at 4 and 0x1c, which
+ * FUN_41a29c8c gives those two), found by the book's id (FUN_41a2bf1c). Type 18 plays in a
+ * queue of its own (FUN_41a310ec takes only 0x12... ids). MtpSvc makes neither type. So an
+ * audiobook line here is a type 18 part with its name, track number and duration, linked
+ * with 0x10000b to the type 17 book of its album's name (else its artist's, else
+ * "Audiobooks"). Its artist is the author: text 0x20002 on the part, as MtpSvc stores MTP's
+ * Artist for parts and episodes (FUN_416f56c8), and on the book, which gemstone asks too. */
 #include <ftw.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -119,10 +133,13 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define T_SERIES 10u
 #define T_PODCAST 15u
 #define T_EPISODE 16u
+#define T_BOOK 17u
+#define T_PART 18u
 #define T_ALBUM 6u
 #define T_ARTIST 8u
 #define T_GENRE 9u
 #define P_NAME 0x20001u
+#define P_ARTIST_TEXT 0x20002u   /* MTP's Artist on an episode or a part (MtpSvc FUN_416f56c8) */
 #define P_TRACK 0x10001u
 #define P_DURATION 0x10003u
 #define P_HAS_ART 0x10008u
@@ -135,6 +152,7 @@ uint32_t shim_DeviceIoControl(uint32_t h, uint32_t code, uint32_t in, uint32_t n
 #define L_GENRE 0x100003u
 #define L_SERIES 0x100006u
 #define L_PODCAST 0x100007u
+#define L_BOOK 0x10000bu
 #define L_FOLDER 0x100005u
 #define L_MONTH 0x100004u
 #define P_DATE 0x30001u
@@ -369,15 +387,19 @@ static void art(uint32_t album, const char *base) {
         fprintf(stderr, "zrt: library: album 0x%08x's art at %s\n", album, to);
 }
 
+static void set_text(uint32_t id, uint32_t prop, const char *s) {
+    uint32_t w = text(s);
+    uint32_t n = 0;
+    while (W16(w)[n])
+        n++;
+    ask(0x0f, 0x1c, 0, id, prop, w, n + 1);
+}
+
 static uint32_t create(uint32_t type, const char *name) {
     if ((int32_t)ask(0x1b, 0x18, 1, type, 0, 1, 0) < 0)
         return 0;
     uint32_t id = U32(req)[4];
-    uint32_t w = text(name);
-    uint32_t n = 0;
-    while (W16(w)[n])
-        n++;
-    ask(0x0f, 0x1c, 0, id, P_NAME, w, n + 1);
+    set_text(id, P_NAME, name);
     ask(0x26, 0x14, 0, id, 0, 0, 0);
     return id;
 }
@@ -589,7 +611,7 @@ void z_library_fill(void) {
     if (b)
         fclose(b);
     char line[2048], key[2056];
-    int songs = 0, videos = 0, episodes = 0;
+    int songs = 0, videos = 0, episodes = 0, parts = 0;
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         snprintf(key, sizeof key, "m\t%s", line);
@@ -607,28 +629,34 @@ void z_library_fill(void) {
             continue;
         }
         int video = field[8] && !strcmp(field[8], "video"), podcast = field[8] && !strcmp(field[8], "podcast");
+        int book = field[8] && !strcmp(field[8], "audiobook");
         const char *artist = *field[1] ? field[1] : "", *album_artist = *field[3] ? field[3] : artist;
-        int music = !video && !podcast;
+        int music = !video && !podcast && !book;
         uint32_t a = *artist && music ? named(T_ARTIST, artist, 0, 0) : 0;
         uint32_t aa = *album_artist && music ? named(T_ARTIST, album_artist, 0, 0) : 0;
         uint32_t al = *field[2] && music ? named(T_ALBUM, field[2], aa, field[9]) : 0;
         uint32_t g = *field[4] && music ? named(T_GENRE, field[4], 0, 0) : 0;
         uint32_t series = video     ? named(T_SERIES, *field[2] ? field[2] : field[0], 0, 0)
                           : podcast ? named(T_PODCAST, *field[2] ? field[2] : *artist ? artist : "Podcasts", 0, 0)
+                          : book    ? named(T_BOOK, *field[2] ? field[2] : *artist ? artist : "Audiobooks", 0, 0)
                                     : 0;
         uint32_t s = reuse(key);
         if (!s) {
-            if (!(s = create(video ? T_VIDEO : podcast ? T_EPISODE : T_SONG, field[0])))
+            if (!(s = create(video ? T_VIDEO : podcast ? T_EPISODE : book ? T_PART : T_SONG, field[0])))
                 continue;
             if (video && field[9] && *field[9])
                 video_thumbs(s, series, field[9]);
             keep(key, s, 1);
             made++;
-            if (music)
+            if (music || book)
                 ask(0x0b, 0x18, 0, s, P_TRACK, (uint32_t)atoi(field[5]), 0);
             ask(0x0b, 0x18, 0, s, P_DURATION, (uint32_t)atoi(field[6]), 0);
             if (series)
-                ask(0x1d, 0x18, 0, s, video ? L_SERIES : L_PODCAST, series, 0);
+                ask(0x1d, 0x18, 0, s, video ? L_SERIES : podcast ? L_PODCAST : L_BOOK, series, 0);
+            if (book && *artist) {   /* the author: the part's, and its book's when a page asks that */
+                set_text(s, P_ARTIST_TEXT, artist);
+                set_text(series, P_ARTIST_TEXT, artist);
+            }
             if (a)
                 ask(0x1d, 0x18, 0, s, L_ARTIST, a, 0);
             if (al)
@@ -643,13 +671,14 @@ void z_library_fill(void) {
         songs += music;
         videos += video;
         episodes += podcast;
+        parts += book;
     }
     fclose(f);
     forget_and_save();
     uint64_t t;
     if (z_thread(saver, 0, &t))
         fprintf(stderr, "zrt: library: no saver thread; the history is not saved\n");
-    fprintf(stderr, "zrt: library: %d songs, %d podcast episodes, %d videos, %d pictures, %d artists/albums/genres, "
-            "%d with art, %d failed commands; %d kept, %d new, %d removed\n", songs, episodes, videos, pictures,
-            nnames, arts, failures, reused, made, removed);
+    fprintf(stderr, "zrt: library: %d songs, %d podcast episodes, %d audiobook parts, %d videos, %d pictures, "
+            "%d artists/albums/genres, %d with art, %d failed commands; %d kept, %d new, %d removed\n", songs,
+            episodes, parts, videos, pictures, nnames, arts, failures, reused, made, removed);
 }

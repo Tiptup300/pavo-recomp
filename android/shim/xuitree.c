@@ -254,6 +254,8 @@ void z_xui_tree_poll(void) {
  * but one as big as the old screen is a pager (the open picture's: a swipe moves it by its
  * own width, FUN_00053b90, and the pictures either side are placed from it, FUN_000545a0):
  * it grows across too, and so does its page (its frame).
+ * A part its page's timeline places is judged by where it rests, not where the page's way in
+ * has it when the page is first seen (find_rests).
  * Two more things follow a page's fit: parts side by side, each stretched across, are scaled
  * instead (side_by_side), and the page's timelines carry its parts' new places and sizes
  * (carry).
@@ -479,6 +481,9 @@ static int clear(uint32_t e) {
     return 1;
 }
 
+static void rest_of(uint32_t e, float *x, float *y);
+static void shot_of(uint32_t e, float *w, float *h);
+
 /* The parts of e, which grew by dw across and dh down, its corner at left, top on the
  * screen (as it was at the old size). */
 static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int depth) {
@@ -490,8 +495,12 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
     for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
         if (quarter(c))
             continue;                        /* a sideways scene: fit_turned's */
-        float w = f32(c, 9), h = f32(c, 10), x = f32(c, 11), y = f32(c, 12);
-        float ax = left + x, ay = top + y, cw = 0, ch = 0;
+        float w = f32(c, 9), h = f32(c, 10), x = f32(c, 11), y = f32(c, 12), rx = x, ry = y, sw = w, sh = h;
+        rest_of(c, &rx, &ry);                /* judged where it rests, moved from where it is */
+        if (left + rx >= old_w - 0.5f || top + ry >= old_h - 0.5f || left + rx + w <= 0.5f || top + ry + h <= 0.5f)
+            rx = x, ry = y;                  /* resting off the screen (its timeline shows it): where it is */
+        shot_of(c, &sw, &sh);
+        float ax = left + rx, ay = top + ry, cw = 0, ch = 0;
         float to[4] = {w, h, x, y};
         uint32_t a = U32(c)[ANCHOR];
         int screen = w == old_w && h == old_h && ax > -0.5f && ax < 0.5f && ay > -0.5f && ay < 0.5f;
@@ -506,7 +515,9 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
         } else if (sideways && x == 0 && y == 0 && w == f32(e, 9) && h == f32(e, 10)) {
             cw = dw, ch = dh;                /* a control's look, sized with the control by xuidll: its parts */
         } else if (!touch) {
-            if (dw && (a & ACROSS_ANCHOR)) {
+            if (dw && !(a & ACROSS_ANCHOR) && w != sw) {
+                cw = w - sw;                 /* sized with its parent already (a control's look): its parts */
+            } else if (dw && (a & ACROSS_ANCHOR)) {
                 if ((a & 5) == 5)
                     cw = dw;                 /* stretched by xuidll: its parts */
             } else if (dw && (!is_class(c, "XuiTouch") || screen)) {   /* a touch as big as the screen: a pager */
@@ -527,7 +538,9 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 else if (edge && (small || square))
                     to[2] = x + dw;
             }
-            if (dh && (a & DOWN_ANCHOR)) {
+            if (dh && !(a & DOWN_ANCHOR) && h != sh) {
+                ch = h - sh;                 /* the same down (a scroller's panel) */
+            } else if (dh && (a & DOWN_ANCHOR)) {
                 if ((a & 0xa) == 0xa)
                     ch = dh;
                 else if ((a & DOWN_ANCHOR) == 8 && fabsf(ay - dh + h / 2 - old_h / 2) <= CENTRED)
@@ -622,6 +635,85 @@ static void shoot(uint32_t e, int depth) {
         memcpy(shots[nshots++].box, U32(e) + 9, sizeof shots[0].box);
         shoot(U32(e)[2], depth + 1);
     }
+}
+
+/* The parts' resting places, as the page's timelines hold them: the Position a part's
+ * keyframes give most often (the first on a tie). A page is fitted when it is first seen
+ * whole, which may be while it plays its way in: the audiobook page (1046) zooms in from the
+ * corner, its scroller at 200,336 a third of the way, resting at 0,116 (keyframes 0,116
+ * 0,116 0,116 200,336 0,116 ...). Judged by its passing place it didn't grow across, and two
+ * of its rows moved down. So fit_parts judges a part by where it rests and moves it from
+ * where it is (carry then moves its keyframes by as much). Only a part seen passing: its place
+ * now is one keyframe's, not the first's or the last's, and its rest more than one's (an open
+ * picture's APPLY AS BACKGROUND bar sits at its first keyframe, 0,430, and its timeline holds
+ * it at 30,220 for two: judged there, it stayed off the bottom); and not one resting off the
+ * screen (a library page's 16 by 16 part waits below the bottom). */
+static struct rest {
+    uint32_t e;
+    float x, y;
+} rests[256];
+static int nrests;
+
+static void find_rests(void) {
+    nrests = 0;
+    for (int i = 0; i < nshots && nrests < 256; i++) {
+        int keys, props;
+        uint32_t sub;
+        for (int s = 0; (sub = subtimeline(shots[i].e, s, &keys, &props)) && nrests < 256; s++) {
+            uint32_t t = sub > 1 ? element_of(U32(sub)[6]) : 0;
+            int seen = 0;
+            for (int j = 0; j < nrests && !seen; j++)
+                seen = rests[j].e == t;
+            for (int p = 0; t && !seen && p < props; p++) {
+                char name[32];
+                prop_name(sub, p, name, sizeof name);
+                if (strcmp(name, "Position"))
+                    continue;
+                int best = -1, most = 0;
+                for (int k = 0; k < keys; k++) {
+                    uint32_t v = value_of(sub, k, p), same = 0;
+                    for (int q = 0; v && U32(v)[0] == 7 && q < keys; q++) {
+                        uint32_t u = value_of(sub, q, p);
+                        same += u && U32(u)[0] == 7 && U32(u)[1] == U32(v)[1] && U32(u)[2] == U32(v)[2];
+                    }
+                    if ((int)same > most)
+                        most = (int)same, best = k;
+                }
+                int now = 0, at = -1;        /* keyframes at its place now, and which */
+                for (int k = 0; k < keys; k++) {
+                    uint32_t u = value_of(sub, k, p);
+                    if (u && U32(u)[0] == 7 && fabsf(f32v(u, 1) - f32(t, 11)) < 0.5f &&
+                        fabsf(f32v(u, 2) - f32(t, 12)) < 0.5f)
+                        now++, at = k;
+                }
+                if (best >= 0 && most >= 2 && now == 1 && at > 0 && at < keys - 1) {   /* passing */
+                    uint32_t v = value_of(sub, best, p);
+                    rests[nrests++] = (struct rest){t, f32v(v, 1), f32v(v, 2)};
+                }
+                break;
+            }
+        }
+    }
+}
+
+static void rest_of(uint32_t e, float *x, float *y) {
+    for (int i = 0; i < nrests; i++)
+        if (rests[i].e == e) {
+            *x = rests[i].x, *y = rests[i].y;
+            return;
+        }
+}
+
+/* e's size before its page's fit: one the firmware sized with its parent since (a control's
+ * look takes the control's size, xuidll) is fitted by as much, not by the rules again (a
+ * scroller's panel grew twice, to 1120 tall, and a widened title's look kept its text at the
+ * old width, "THE LIGHTHOUSE KEEPE"). */
+static void shot_of(uint32_t e, float *w, float *h) {
+    for (int i = 0; i < nshots; i++)
+        if (shots[i].e == e) {
+            *w = shots[i].box[0], *h = shots[i].box[1];
+            return;
+        }
 }
 
 /* Parts side by side, each stretched across with their parent (anchor 5), would overlap as it
@@ -741,9 +833,11 @@ static int fit_walk(uint32_t e, float top, int depth) {
             memcpy(shots[nshots++].box, U32(c) + 9, sizeof shots[0].box);
             shoot(U32(c)[2], 1);
             side_by_side();
+            find_rests();
             set(c, to, depth);
             fit_parts(c, 0, y, wide - OLD_W, tall - OLD_H, depth + 1);   /* a 480-wide one's parts too */
             carry();
+            nrests = nshots = 0;             /* (a sideways scene's are its own) */
             fitted += fit_turned(c, 3);
         } else if (h == tall)
             fitted += fit_walk(c, y, depth + 1);

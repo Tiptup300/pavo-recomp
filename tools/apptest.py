@@ -175,7 +175,7 @@ def main():
         zrun.sdcard_ready()
         for f, *_ in scantest.SONGS:
             emu.adb("push", os.path.join(folder, f), f"/sdcard/Music/{f}")
-        scantest.push_podcasts(folder)   # three episodes of two podcasts (the main menu's Podcasts)
+        scantest.push_podcasts(folder)   # three episodes of two podcasts, four parts of two audiobooks
         if "--video" in args:   # a 95 s video with sound (zrun's test video), the series Trips
             emu.adb("shell", "mkdir -p /sdcard/Movies/Trips")
             emu.adb("push", os.path.join(OUT, "songs", "v1.mp4"), "/sdcard/Movies/Trips/v1.mp4")
