@@ -254,11 +254,11 @@ void z_xui_tree_poll(void) {
  * moving or growing them left gaps and overlaps (1040). Only two grow with it: its frame, as
  * tall as it was, and the last part of its stack, nothing below it, when that is 200 or more
  * tall, no taller than the scroller was and ends near its bottom (a grid of albums, which
- * shows the rows its height has room for). A touch scroller keeps its width (made wider, it showed its lists
- * moved 18 pixels left, cut at the left edge), so lists stay as wide as they were made;
- * but one as big as the old screen is a pager (the open picture's: a swipe moves it by its
- * own width, FUN_00053b90, and the pictures either side are placed from it, FUN_000545a0):
- * it grows across too, and so does its page (its frame).
+ * shows the rows its height has room for). A touch scroller grows across like any part,
+ * and so does its frame (its first part as big as it: its page, when it is a pager, the open
+ * picture's, a swipe moving it by its own width, FUN_00053b90) and its bar layer (its last
+ * part as big as it: xuidll places the scroll bar at the scroller's width less the bar's,
+ * FUN_4184985c, so at the screen's right edge, 1055); the lists in it keep their width.
  * A part its page's timeline places is judged by where it rests, not where the page's way in
  * has it when the page is first seen (find_rests).
  * Two more things follow a page's fit: parts side by side, each stretched across, are scaled
@@ -536,7 +536,7 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
     said("the parts of", e, left, top, depth);
     if (depth > 40 || is_class(e, "XuiList") || is_class(e, "XuiTwist"))
         return;
-    int touch = is_class(e, "XuiTouch"), pager = touch && dw > 0;   /* only a pager grows across */
+    int touch = is_class(e, "XuiTouch"), pager = touch && dw > 0;   /* grown across: its frame too */
     float was_h = f32(e, 10) - dh;
     for (uint32_t c = U32(e)[2]; ok(c); c = U32(c)[4]) {
         if (quarter(c))
@@ -549,7 +549,6 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
         float ax = left + rx, ay = top + ry, cw = 0, ch = 0;
         float to[4] = {w, h, x, y};
         uint32_t a = U32(c)[ANCHOR];
-        int screen = w == old_w && h == old_h && ax > -0.5f && ax < 0.5f && ay > -0.5f && ay < 0.5f;
         if (touch && dh) {
             int frame = y > -0.5f && y < 0.5f && h == was_h, last = !frame;
             for (uint32_t k = U32(e)[2]; ok(k) && last; k = U32(k)[4])
@@ -568,7 +567,7 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                     cw = dw;                 /* stretched by xuidll: its parts */
             } else if (dw && wheel(c)) {
                 z_call(SET_CLIP)(U32(c)[0], 1);   /* keeps the old width, its neighbours out of sight */
-            } else if (dw && (!is_class(c, "XuiTouch") || screen)) {   /* a touch as big as the screen: a pager */
+            } else if (dw) {
                 int reaches = ax < old_w - 0.5f && ax + w >= old_w - NEAR_W;
                 int edge = reaches && ax + w <= old_w + NEAR_W, small = w <= SMALL;
                 int square = w <= old_w + 0.5f && w - h < 0.5f && h - w < 0.5f;

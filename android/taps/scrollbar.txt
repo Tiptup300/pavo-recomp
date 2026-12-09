@@ -1,0 +1,11 @@
+# 1055: a list's scroll bar on a wider screen (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/wide.tsv): the music pivot's albums, scrolled, looked at while the bar shows
+15000 snap               # the main menu
+3000 110 92              # music
+4000 snap                # the albums
+1000 drag 200 700 200 300 300    # scroll the albums
+0 snap
+0 tree
+300 snap
+3000 snap                # settled
+0 tree
