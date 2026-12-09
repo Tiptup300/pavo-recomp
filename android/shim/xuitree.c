@@ -876,7 +876,7 @@ static void peek(float dw) {
                 prop_name(sub, q, name, sizeof name);
                 p = strcmp(name, "Position") ? p : q, scale = strcmp(name, "Scale") ? scale : q;
             }
-            if (p < 0 || scale < 0 || f32(t, 9) != wide)
+            if (p < 0 || scale < 0 || f32(t, 9) != wide || f32(t, 10) < tall - 0.5f)   /* (not a pivot's headings) */
                 continue;
             for (int k = 0; k < keys; k++) {
                 uint32_t v = value_of(sub, k, scale), u = value_of(sub, k, p);
