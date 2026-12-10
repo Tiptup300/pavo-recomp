@@ -10,7 +10,9 @@
 #              (tools/extract.py, with third_party/wince-decompr), rebuilt as PE files
 #              (tools/mkpe.py), and the export ordinals Ghidra names imports by (tools/ordinals.py)
 #   decompile  Ghidra headless: each kept module to C (tools/decompile.ps1)
-#   fix        the C made to build for arm64 Android, every fix a rule (tools/fixc.py --obj)
+#   fix        Ghidra again until the modules' prototypes agree (ZuneFixProtos, up to five
+#              runs), then the C made to build for arm64 Android, every fix a rule (tools/fixc.py
+#              --obj), and linked (tools/zlink.py): tools/round.py --build-only
 #   link       the modules, the shim and the runtime linked into one program (tools/zlink.py)
 #   apk        the APK (tools/apk.sh): the program, zfirm and the recipe, no firmware
 # Everything made lands in places git ignores (firmware/, extracted/, decomp/, ghidra/project/).
@@ -42,8 +44,9 @@ if stage cab; then
     if command -v cabextract >/dev/null 2>&1; then
         cabextract -q -d "$fw/raw" "$fw/PavoBaseline.cab"
     else
-        expand.exe -F:* "$(cygpath -w "$fw/PavoBaseline.cab" 2>/dev/null || echo "$fw/PavoBaseline.cab")" \
-            "$(cygpath -w "$fw/raw" 2>/dev/null || echo "$fw/raw")" >/dev/null
+        # Windows' own (Git Bash's expand is the text tool of that name)
+        "$(cygpath "${SYSTEMROOT:-C:/Windows}")/System32/expand.exe" -F:* "$(cygpath -w "$fw/PavoBaseline.cab")" \
+            "$(cygpath -w "$fw/raw")" >/dev/null
     fi
 fi
 if stage extract; then
@@ -53,10 +56,22 @@ if stage extract; then
 fi
 if stage decompile; then
     ps=$(command -v pwsh || command -v powershell)
-    "$ps" -NoProfile -File "$root/tools/decompile.ps1" $SLICE
+    for m in $SLICE; do   # one at a time: -File gives a list parameter only its first word
+        "$ps" -NoProfile -ExecutionPolicy Bypass -File "$root/tools/decompile.ps1" "$m"   # (for this run only: Windows may block scripts)
+        [ -f "$root/decomp/$m/$m.h" ] || { echo "build.sh: Ghidra made no C for $m (ghidra/logs/$m.log)"; exit 1; }
+    done
 fi
 if stage fix; then
-    "$python" "$root/tools/fixc.py" $SLICE --obj
+    for n in 1 2 3 4 5 6 7 8; do             # until a whole run changes nothing (five, from fresh)
+        changed=
+        for m in $SLICE; do
+            r=0; "$python" "$root/tools/round.py" --rename-pass "$m" || r=$?
+            [ $r = 3 ] && changed=1
+            [ $r = 0 ] || [ $r = 3 ] || exit 1
+        done
+        [ -n "$changed" ] || break
+    done
+    "$python" "$root/tools/round.py" --no-rename --build-only
 fi
 if stage link; then
     "$python" "$root/tools/zlink.py"

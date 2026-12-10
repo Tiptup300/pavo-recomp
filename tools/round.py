@@ -1,6 +1,6 @@
 """One round of the fix-and-test cycle for a set of modules, with a short report.
 
-    python tools/round.py [MODULE ...] [--no-rename] [--no-orig] [--resume] [--budget SECONDS]
+    python tools/round.py [MODULE ...] [--no-rename] [--no-orig] [--resume] [--budget SECONDS] [--build-only]
 
 Default modules: the slice (zd3d.dll xmllite.dll xuidll.dll gemstone.exe and the services
 zconfig_serv.dll zam_serv.dll zmedia_serv.dll zhud_serv.dll).
@@ -14,6 +14,9 @@ zconfig_serv.dll zam_serv.dll zmedia_serv.dll zhud_serv.dll).
   4. tools/emu_orig.sh MODULE (the original side, read-only);
   5. tools/ztest.py MODULE (build, run, compare), which reports the functions whose
      result changed since the previous compare (status.txt / status.prev.txt).
+--rename-pass MODULE ... is step 1's one run alone, its exit status 3 when ZuneFixProtos
+changed anything (tools/build.sh runs it a module at a time, so each call stays short).
+--build-only stops after step 2 (tools/build.sh: the C fixed and linked, no emulator).
 Prints one or two lines per step and module; the full output goes to decomp/round.log.
 
 The round keeps its progress in decomp/round.state (built, then one "tested MODULE" line per
@@ -66,29 +69,36 @@ def say(line):
     LOG.write(line + "\n")
 
 
+def rename_pass(modules, n=1):
+    """One rename.ps1 -Fix run over the modules: how many changes ZuneFixProtos made, or None
+    when a module gave no summary."""
+    out = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
+               f"& '{os.path.join(HERE, 'rename.ps1')}' -Fix -Modules {','.join(modules)}"])
+    # rename.ps1 prints one line per module (its logs are UTF-16).
+    lines = {l.split(" : ", 1)[0]: l for l in out.splitlines() if " : " in l}
+    total, parts = 0, []
+    for m in modules:
+        text = lines.get(m, "").replace(" | ", "\n")
+        for bad in re.findall(r"^.*(?:REJECT|RESET|SCRIPT ERROR|ERROR REPORT).*$", text, re.M)[:3]:
+            say(f"  {m}: {bad}")
+        s = re.search(r"ZuneFixProtos: \S+ (params=.*?) \(GhidraScript\)", text)
+        if not s:
+            say(f"  {m}: no ZuneFixProtos summary from rename.ps1")
+            return None
+        counts = dict(re.findall(r"(\w+)=(\d+)", s.group(1)))
+        changed = {k: int(counts[k]) for k in CHANGES if int(counts.get(k, 0))}
+        total += sum(changed.values())
+        if changed:
+            parts.append(m + " " + " ".join(f"{k}={v}" for k, v in changed.items()))
+        for line in re.findall(r"ZuneFixProtos: (\S+ @\S+ typed void, but .*?) \(GhidraScript\)", text):
+            say(f"  {m}: {line}")
+    say(f"rename -Fix run {n}: " + ("; ".join(parts) if parts else "nothing changed"))
+    return total
+
+
 def rename(modules):
     for n in range(1, 6):
-        out = run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-                   f"& '{os.path.join(HERE, 'rename.ps1')}' -Fix -Modules {','.join(modules)}"])
-        # rename.ps1 prints one line per module (its logs are UTF-16).
-        lines = {l.split(" : ", 1)[0]: l for l in out.splitlines() if " : " in l}
-        total, parts = 0, []
-        for m in modules:
-            text = lines.get(m, "").replace(" | ", "\n")
-            for bad in re.findall(r"^.*(?:REJECT|RESET|SCRIPT ERROR|ERROR REPORT).*$", text, re.M)[:3]:
-                say(f"  {m}: {bad}")
-            s = re.search(r"ZuneFixProtos: \S+ (params=.*?) \(GhidraScript\)", text)
-            if not s:
-                say(f"  {m}: no ZuneFixProtos summary from rename.ps1")
-                return
-            counts = dict(re.findall(r"(\w+)=(\d+)", s.group(1)))
-            changed = {k: int(counts[k]) for k in CHANGES if int(counts.get(k, 0))}
-            total += sum(changed.values())
-            if changed:
-                parts.append(m + " " + " ".join(f"{k}={v}" for k, v in changed.items()))
-            for line in re.findall(r"ZuneFixProtos: (\S+ @\S+ typed void, but .*?) \(GhidraScript\)", text):
-                say(f"  {m}: {line}")
-        say(f"rename -Fix run {n}: " + ("; ".join(parts) if parts else "nothing changed"))
+        total = rename_pass(modules, n)
         if not total:
             return
     say("  still changing after 5 runs")
@@ -103,8 +113,11 @@ def main():
         del argv[i:i + 2]
     args = [a for a in argv if not a.startswith("--")]
     flags = {a for a in argv if a.startswith("--")}
-    if flags - {"--no-rename", "--no-orig", "--resume"}:
+    if flags - {"--no-rename", "--no-orig", "--resume", "--build-only", "--rename-pass"}:
         sys.exit(__doc__)
+    if "--rename-pass" in flags:             # tools/build.sh: one run, exit 3 if anything changed
+        total = rename_pass(args or SLICE)
+        sys.exit(1 if total is None else 3 if total else 0)
     modules = args or SLICE
     if "--resume" not in flags and os.path.exists(STATE):
         os.remove(STATE)
@@ -123,6 +136,9 @@ def main():
             out = run([sys.executable, os.path.join(HERE, "zlink.py")])
             say("zlink: " + (out.strip().splitlines() or ["no output"])[-1])
         mark("built")
+    if "--build-only" in flags:
+        say("round: built")
+        return
     if emu.start(say):
         mark("emulator")
     for m in modules:

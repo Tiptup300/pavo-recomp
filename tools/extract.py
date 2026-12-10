@@ -15,7 +15,7 @@ import os
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path[:0] = [HERE, os.path.join(HERE, "..", "third_party", "wince-decompr")]
+sys.path += [HERE, os.path.join(HERE, "..", "third_party", "wince-decompr")]   # after the standard library: tools/dis.py is not its dis
 
 from romfs import Rom  # noqa: E402
 from wincedecompr import CEDecompressROM  # noqa: E402

@@ -631,9 +631,24 @@ def tailor(module, text):
         if not start:
             sys.exit(f"{module}: tailor: no {fn}")
         body = text[start.end():start.end() + end.start()] if end else text[start.end():]
-        if body.count(was) != 1:
-            sys.exit(f"{module}: tailor: {fn} has its text {body.count(was)} times ({why})")
-        text = text[:start.end()] + body.replace(was, now) + text[start.end() + len(body):]
+        # Ghidra numbers its locals (uVar8, DVar3) by what else the function holds, which
+        # can differ from one export to the next (a fresh build's, 1072): a local's name in
+        # the text stands for whichever local is there, the same one at each place.
+        locals_ = list(dict.fromkeys(re.findall(r"\b[a-zA-Z]{1,2}Var\d+\b", was)))
+        pattern, seen = re.escape(was), set()
+        def local(m):
+            i = locals_.index(m.group(0))
+            if i in seen:
+                return f"(?P=v{i})"
+            seen.add(i)
+            return rf"(?P<v{i}>[a-zA-Z]{{1,2}}Var\d+)"
+        pattern = re.sub(r"\b[a-zA-Z]{1,2}Var\d+\b", local, pattern)
+        found = list(re.finditer(pattern, body))
+        if len(found) != 1:
+            sys.exit(f"{module}: tailor: {fn} has its text {len(found)} times ({why})")
+        names = {t: found[0].group(f"v{i}") for i, t in enumerate(locals_)}
+        new = re.sub(r"\b[a-zA-Z]{1,2}Var\d+\b", lambda m: names.get(m.group(0), m.group(0)), now)
+        text = text[:start.end()] + body[:found[0].start()] + new + body[found[0].end():] + text[start.end() + len(body):]
         print(f"{module}: tailor: {fn}: {why}")
     return text
 
