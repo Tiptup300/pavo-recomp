@@ -1,0 +1,7 @@
+# 1061, first start (with android/library/history.tsv, --keep): play Aspen Band, then the app out
+# of sight at once (library.c saves then); the run ends soon after
+15000 110 100            # music
+4000 165 85              # the ARTISTS heading
+3000 36 216              # Aspen Band's play button
+3000 screen off
+3000 snap

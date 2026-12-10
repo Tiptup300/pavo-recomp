@@ -1,0 +1,3 @@
+# 1061, second start (--again): quickplay's History should still show Alder Band
+15000 26 700             # quickplay
+4000 snap

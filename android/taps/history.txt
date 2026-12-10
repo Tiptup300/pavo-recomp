@@ -1,0 +1,19 @@
+# 1061 (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/history.tsv): play one artist,
+# look at quickplay's History, then play the second artist and look again: it should be first
+15000 snap               # the main menu
+3000 110 100             # music
+4000 165 85              # the ARTISTS heading
+3000 snap                # the artists
+0 36 152                 # the first artist (Alder Band): its play button
+4000 key home            # the main menu
+3000 26 700              # quickplay
+3000 snap                # History: the first artist
+0 tree
+1000 390 400             # back to the menu
+3000 110 100             # music (it opens at ARTISTS again)
+4000 snap
+0 36 216                 # the second artist (Aspen Band): its play button
+4000 key home
+3000 26 700              # quickplay
+3000 snap                # History: the second artist first
+0 tree

@@ -1,0 +1,8 @@
+# 1061, first start (with android/library/history.tsv, --keep): play Alder Band, then wait past
+# the 15 s save
+15000 snap               # the main menu
+3000 110 100             # music
+4000 165 85              # the ARTISTS heading
+3000 36 152              # Alder Band's play button
+4000 key home            # the main menu
+25000 snap               # past the save

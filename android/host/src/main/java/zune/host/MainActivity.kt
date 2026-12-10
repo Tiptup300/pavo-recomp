@@ -115,7 +115,9 @@ class MainActivity : Activity() {
     private fun restart() {
         Log.i(TAG, "display: the firmware again at scale ${Firmware.picked(this)}")
         val root = root(this)
+        screen.display(false)                // the history saved first (library.c's saver)
         Thread {                             // off the UI thread: zrun's end can take seconds
+            Thread.sleep(SAVE_MS)
             Firmware.stop()
             Firmware.start(this, root)       // (a window's context: Firmware reads its size)
         }.start()
@@ -217,6 +219,8 @@ class MainActivity : Activity() {
         /** The line the main menu's display writes where web links go (zload.c's display()). */
         private const val DISPLAY = "zune:display"
         private const val SCALE_STEP = 0.05f
+        /** How long the firmware gets to save the history, out of sight, before a restart. */
+        private const val SAVE_MS = 2000L
         private val KEYS = mapOf(
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
             KeyEvent.KEYCODE_MEDIA_NEXT to "next",

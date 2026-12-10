@@ -555,12 +555,23 @@ static void picture(const char *key, const char *title, const char *folder, cons
  * when it stops (FUN_41a22f24), which an Android app that is closed never reaches. */
 static uint32_t save(void) { return ask(0x23, 0xc, 1, 0, 0, 0, 0); }   /* Reqc_NoArgs */
 
-/* The history, play counts and pins the shell adds, saved every 15 seconds. */
+/* The history, play counts and pins the shell adds, saved every 15 seconds, and at once when
+ * the app goes out of sight (egl.c z_screen_off: home, another app, the phone's screen off),
+ * since Android may close it from there without a word: what was chosen in the last seconds
+ * was lost with it (1061). */
+int z_screen_off(void);                      /* egl.c */
 static void *saver(void *arg) {
     (void)arg;
-    for (;;) {
-        sleep(15);
-        save();
+    int was_off = 0;
+    for (int s = 1;; s++) {
+        sleep(1);
+        int off = z_screen_off();
+        if (s % 15 == 0 || (off && !was_off)) {
+            save();
+            if (off && !was_off)
+                fprintf(stderr, "zrt: library: out of sight: the history saved\n");
+        }
+        was_off = off;
     }
     return 0;
 }
