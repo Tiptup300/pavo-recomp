@@ -1,0 +1,11 @@
+# 1064: back from About (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843"): the main menu's about opens the
+# Zune page; once it settles its back is the main menu, so one back reaches the menu
+15000 snap               # the main menu
+1000 130 475             # about
+3000 snap                # the Zune page
+1000 key back
+3000 snap                # the main menu, not the About list
+1000 130 475             # about again
+3000 snap
+1000 key back
+3000 snap                # the main menu again

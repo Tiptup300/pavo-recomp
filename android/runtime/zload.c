@@ -94,15 +94,45 @@ static void change(const char *module, uint32_t at, const uint32_t *was, size_t 
  * string About's (0x1b8, the About page's title). about() opens the settings list at its
  * About page first (scene 0x50 with a pointer to 12, the settings page's About item + 1
  * after the change above), then the Zune page over it: the menu's item flies to the About
- * page's title as it did to Settings', and back goes Zune, About, the main menu. (Opened
+ * page's title as it did to Settings', and back goes to the main menu (below). (Opened
  * straight from the menu, the Zune page kept the flying "about" where the item had been,
  * mid-screen; this way it shows without its big "ZUNE", which the list's tap brings.) */
 #define Z_TAILOR_LO 0xf6200000u              /* above dshow.c's methods (shim.h) */
+/* Back from the Zune page went to the About list, not the main menu (1064). Once both pages
+ * are still (xuidll XuiSceneIsInTransition 0x41831f1c), z_tailor_frame() points the Zune
+ * page's back at the menu and drops the list, as xuidll's own XuiSceneNavigateBack does for
+ * the scenes it skips: FUN_41838230 asks a scene for its back scene, FUN_41830cec sets it.
+ * The page that's on top is the navigator's (UI__Navigator__Instance 0x97300) at +0x70. */
+static uint32_t about_top, about_list;
+static uint32_t on_top(void) {
+    uint32_t nav = *(uint32_t *)Z_MEM(0x97300);
+    return nav ? *(uint32_t *)Z_MEM(nav + 0x70) : 0;
+}
 static uint32_t about(void) {
     uint32_t r = z_call(0x1c284)(0x50, 0x16908);   /* UI__Navigator__OpenSceneGlobal: the About page */
     if ((int32_t)r >= 0)
         r = z_call(0x1c284)(0x56, 0x16294);   /* and its Zune page: Zune's item + 2 */
+    if ((int32_t)r >= 0 && (about_top = on_top()))
+        about_list = z_call(0x41838230u)(about_top);
     return r;
+}
+void z_tailor_frame(void) {
+    if (!about_top)
+        return;
+    if (on_top() != about_top || !about_list) {   /* gone back, or elsewhere, before it settled */
+        about_top = about_list = 0;
+        return;
+    }
+    if (z_call(0x41831f1cu)(about_top) || z_call(0x41831f1cu)(about_list))
+        return;
+    uint32_t menu = z_call(0x41838230u)(about_list);
+    if (menu) {
+        z_call(0x41830cecu)(about_top, menu);
+        z_call(0x41830cecu)(about_list, 0);
+        z_call(0x41828e7cu)(about_list);          /* XuiDestroyObject */
+        fprintf(stderr, "zrt: tailor: about: back goes to the main menu\n");
+    }
+    about_top = about_list = 0;
 }
 /* display (1060): the main menu's item for the scale. It asks the host app, through the line
  * web links take ($ZOPEN, android/shim/browser.c), to show its pop-up with the slider; the app

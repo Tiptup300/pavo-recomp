@@ -697,7 +697,9 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
         /* a page made while the loop draws without waiting (its way in, an animation) is
          * fitted after its first frame, not when the loop next waits (1065, 1066) */
         void z_xui_fit(void);                  /* xuitree.c */
+        void z_tailor_frame(void);             /* android/runtime/zload.c */
         z_xui_fit();
+        z_tailor_frame();
     }
     if ((pages || hud) && z_screen_off()) {
         struct timespec t = {0, DARK_MS * 1000000L};
