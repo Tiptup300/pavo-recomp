@@ -250,7 +250,8 @@ void z_xui_tree_poll(void) {
  *    own, an album's songs, scaled to their size: a narrow one would stretch; a square
  *    one, a picture, stays); a small or square one that ends there moves right with the
  *    edge, and so does a strip as tall as the screen with no parts (quickplay's way back);
- *    a small one hanging over the old right edge moves with it (the HUD's next button); a small or square one centred on the old screen moves to the new centre.
+ *    a small one hanging over the old right edge moves with it (the HUD's next button); a
+ *    button as wide as the screen holding only a centred icon moves to the new middle (1070); a small or square one centred on the old screen moves to the new centre.
  * One xuidll keeps at the bottom (anchor 8) that was centred on the old screen moves up by
  * half instead, centred again (the open picture's play button, over the picture's middle).
  * A list's rows are the list's, a pivot's headings (XuiTwist) the pivot's, and a touch
@@ -552,6 +553,28 @@ static int wheel(uint32_t e) {
 
 /* The parts of e, which grew by dw across and dh down, its corner at left, top on the
  * screen (as it was at the old size). */
+/* A button as wide as the screen that only holds an icon in its middle (the HUD's volume + and
+ * -: 272 wide, an 88 by 88 picture at 92 anchored to all four sides, 1070): its parts are
+ * either as wide as it is at its left, or narrower than half of it and centred in it, and
+ * one is. Grown, xuidll would stretch the icon across; it moves to the new middle instead. */
+static int icon_only(uint32_t c, float wc, float off, int depth, int *found) {
+    for (uint32_t k = U32(c)[2]; ok(k) && depth < 4; k = U32(k)[4]) {
+        float x = off + f32(k, 11), w = f32(k, 9);
+        if (fabsf(x) < 0.5f && fabsf(w - wc) < 0.5f) {
+            if (!icon_only(k, wc, x, depth + 1, found))
+                return 0;
+        } else if (w < wc / 2 && fabsf(x + w / 2 - wc / 2) < 1)
+            *found = 1;
+        else
+            return 0;
+    }
+    return 1;
+}
+static int icon_button(uint32_t c) {
+    int found = 0;
+    return ok(U32(c)[2]) && icon_only(c, f32(c, 9), 0, 0, &found) && found;
+}
+
 static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int depth) {
     said("the parts of", e, left, top, depth);
     if (depth > 40 || is_class(e, "XuiList") || is_class(e, "XuiTwist"))
@@ -612,6 +635,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                     to[2] = x + dw / 2;      /* a group of buttons (some the firmware slides into place) */
                 else if (reaches && w < BIG && ax + w > old_w + NEAR_W)
                     to[2] = x + dw;          /* hanging over the old right edge (the HUD's next button) */
+                else if (reaches && ax < 0.5f && icon_button(c))
+                    to[2] = x + dw / 2;      /* an icon in a button as wide as the screen (volume + and -) */
                 else if (reaches && !square && (w >= BIG || (edge && !small && (parts || h <= 4)))) {
                     if (ax + w < new_w - NEAR_W || (w >= BIG && is_class(c, "XuiTouch")))
                         to[0] = w + dw, cw = dw;   /* (a scroller sliding in: the artists' from 80, to rest at 0) */
