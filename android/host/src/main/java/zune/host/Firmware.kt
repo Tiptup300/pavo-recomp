@@ -36,9 +36,40 @@ object Firmware {
      *  it ($ZWIDTH and $ZHEIGHT: android/shim/gwes.c and egl.c, and xuitree.c fits each page to
      *  it; 1027). The Zune HD's own was 272 by 480; a Pixel 7's 1080 by 2400, less the status
      *  bar, gives 408 by about 843. Screen.kt maps touches back to it. */
-    const val WIDTH = 408
+    @Volatile var width = 408
+        private set
     @Volatile var height = 480
         private set
+
+    /** The scale the owner picks on the main menu's display (1060): the firmware's screen is
+     *  the Zune HD's 272 wide times it (1x the Zune's own, 1.5x the 408 above, at most 2x, the
+     *  544 gwes.c takes), so a bigger scale draws everything smaller. Kept in the app's
+     *  preferences; the firmware fits each page once as it is made, so a new one takes effect
+     *  when the firmware starts again (MainActivity restarts the app). */
+    const val SCALE_LOW = 1f
+    const val SCALE_HIGH = 2f
+    private const val SCALE_DEFAULT = 1.5f
+    fun picked(context: Context): Float =
+        context.getSharedPreferences("zune", Context.MODE_PRIVATE).getFloat("scale", SCALE_DEFAULT)
+            .coerceIn(SCALE_LOW, SCALE_HIGH)
+    fun pick(context: Context, scale: Float) {
+        context.getSharedPreferences("zune", Context.MODE_PRIVATE).edit().putFloat("scale", scale).commit()
+    }
+    private fun width(context: Context) = ((272 * picked(context) / 2).roundToInt() * 2).coerceIn(272, 544)
+
+    @Volatile private var process: Process? = null
+    @Volatile private var generation = 0
+
+    /** Stops the firmware, for a start again at a new scale: zrun, and its processes with it
+     *  (android/runtime/zrun.c: each forked with PR_SET_PDEATHSIG). */
+    fun stop() {
+        generation++
+        process?.let {
+            it.destroyForcibly()
+            it.waitFor()
+        }
+        process = null
+    }
 
     /** The phone's screen below the status bar, portrait: width and height in pixels. */
     private fun room(context: Context): Pair<Float, Float> {
@@ -51,14 +82,14 @@ object Firmware {
 
     fun height(context: Context): Int {
         val (w, h) = room(context)
-        return (WIDTH * h / w).roundToInt().coerceIn(480, 1280)
+        return (width(context) * h / w).roundToInt().coerceIn(480, 1280)
     }
 
     /** How many times bigger zrun draws ($ZSCALE, android/shim/egl.c): the screen at the
      *  phone's own resolution, as large as it fits (a Pixel 7: 1080 / 408, about 2.65). */
     fun scale(context: Context): Float {
         val (w, h) = room(context)
-        return minOf(w / WIDTH, h / height(context)).coerceIn(1f, 8f)
+        return minOf(w / width(context), h / height(context)).coerceIn(1f, 8f)
     }
 
     /** Copies the images and the firmware's files out of the APK when they changed. */
@@ -89,6 +120,7 @@ object Firmware {
     /** Starts zrun on a thread of its own and logs how it ended; again when the address
      * range it needs was taken, as zrun.py does (the emulator's ARM translator can sit there). */
     fun start(context: Context, root: File) {
+        val mine = generation
         val dir = install(context, root)
         val run = run(context)
         run.mkdirs()
@@ -110,12 +142,16 @@ object Firmware {
                 p.environment()["ZOPEN"] = open(context).path
                 p.environment()["ZVOLUME"] = "phone"  // Android's volume buttons and overlay
                 p.environment()["ZSCALE"] = String.format(Locale.ROOT, "%.4f", scale(context))
+                width = width(context)
                 height = height(context)
-                p.environment()["ZWIDTH"] = WIDTH.toString()
+                p.environment()["ZWIDTH"] = width.toString()
                 p.environment()["ZHEIGHT"] = height.toString()
-                val code = p.start().waitFor()
+                if (generation != mine) break
+                val proc = p.start()
+                process = proc
+                val code = proc.waitFor()
                 Log.i(MainActivity.TAG, "firmware: zrun ended with $code (launch $attempt)")
-                if (!log.readText().contains("address range taken")) break
+                if (generation != mine || !runCatching { log.readText() }.getOrDefault("").contains("address range taken")) break
             }
         }.start()
     }

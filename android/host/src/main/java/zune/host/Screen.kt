@@ -218,9 +218,9 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         val rise = ((t - RISE_FROM) / 32 * 5).coerceIn(0L, bar.height.toLong()).toInt()
         if (rise == 0) return
         val alpha = if (t < FADE_FROM) 1f else (1f - (t - FADE_FROM) / 16 * 0.05f).coerceAtLeast(0f)
-        val r = place(Firmware.WIDTH, Firmware.height)
-        val s = r.width().toFloat() / Firmware.WIDTH
-        val left = r.left + (Firmware.WIDTH - BAR_WIDTH) / 2f * s
+        val r = place(Firmware.width, Firmware.height)
+        val s = r.width().toFloat() / Firmware.width
+        val left = r.left + (Firmware.width - BAR_WIDTH) / 2f * s
         val bottom = r.top + (Firmware.height + bar.height) / 2f * s
         rampFrom.set(0, bar.height - rise, bar.width, bar.height)
         rampTo.set(left, bottom - rise * s, left + BAR_WIDTH * s, bottom)
@@ -256,7 +256,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         // in the firmware's pixels, whatever the scale the frame was drawn at, with the time
         // the finger was there: the firmware's flicks take their speed from those times
         fun at(word: String, ex: Float, ey: Float, t: Long) {
-            val x = ((ex - r.left) * Firmware.WIDTH / r.width()).toInt().coerceIn(0, Firmware.WIDTH - 1)
+            val x = ((ex - r.left) * Firmware.width / r.width()).toInt().coerceIn(0, Firmware.width - 1)
             val y = ((ey - r.top) * Firmware.height / r.height()).toInt().coerceIn(0, Firmware.height - 1)
             val line = "$word $x $y $t"
             held?.add(line) ?: send(line)

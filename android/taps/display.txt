@@ -1,25 +1,5 @@
-# Phase 2 of 1047: the display off and on, as the app says when it goes out of sight and
-# comes back (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with android/library/videos.tsv): Now Playing,
-# whose art keeps moving, then ten seconds with the display off (touch.c logs the frames the
-# pages and the HUD drew meanwhile), then on again
-15000 snap               # the main menu (no lock screen since 1021)
-3000 110 100             # music
-4000 165 85              # the ARTISTS heading
-3000 120 218             # the first artist (Harbor Lights): the artist page
-3000 36 157              # its play button
-4000 snap                # Now Playing
-0 screen on              # a baseline: the frames drawn in ten seconds with the display on
-10000 screen on
-0 screen off
-10000 snap               # ten seconds later, the display still off
-0 screen on
-3000 snap                # back on: Now Playing drawn again
-0 screen off
-5000 screen on           # and once more, shorter
-2000 snap
-1500 key back
-1500 key back
-1500 key back
-2000 snap                # the main menu
-1000 115 163             # videos
-4000 snap                # the videos page
+# 1060: the main menu's display item (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843"): the menu, then a tap
+# on display, which asks the host app for its scale pop-up ($ZOPEN gets "zune:display")
+15000 snap               # the main menu: music, videos, pictures, podcasts, audiobooks, display, about
+1000 130 411             # display
+1500 snap

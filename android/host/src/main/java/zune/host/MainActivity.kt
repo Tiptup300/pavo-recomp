@@ -7,6 +7,7 @@ package zune.host
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -21,8 +22,13 @@ import android.view.SurfaceView
 import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
 import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.SeekBar
 import android.widget.TextView
 import java.io.File
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -47,6 +53,11 @@ class MainActivity : Activity() {
             if (f.exists()) {
                 val url = f.readText().trim()
                 f.delete()
+                if (url == DISPLAY) {
+                    pickScale()
+                    handler.postDelayed(this, LINKS_MS)
+                    return
+                }
                 try {
                     startActivity(
                         if (url.isEmpty()) Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_BROWSER)
@@ -58,6 +69,57 @@ class MainActivity : Activity() {
             }
             handler.postDelayed(this, LINKS_MS)
         }
+    }
+
+    /** The main menu's display (1060, android/runtime/zload.c): a plain pop-up with one slider,
+     *  1x the Zune's own size to 2x; OK keeps the scale and starts the app again at it (the
+     *  firmware fits each page once, as it is made, so a new scale isn't live). */
+    private fun pickScale() {
+        val was = Firmware.picked(this)
+        val label = TextView(this).apply { textSize = 20f; setPadding(48, 32, 48, 0) }
+        val steps = ((Firmware.SCALE_HIGH - Firmware.SCALE_LOW) / SCALE_STEP).roundToInt()
+        fun scaleAt(p: Int) = Firmware.SCALE_LOW + p * SCALE_STEP
+        val bar = SeekBar(this).apply {
+            max = steps
+            progress = ((was - Firmware.SCALE_LOW) / SCALE_STEP).roundToInt()
+            setPadding(48, 32, 48, 32)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(b: SeekBar, p: Int, user: Boolean) {
+                    label.text = String.format(Locale.ROOT, "%.2fx", scaleAt(p))
+                }
+                override fun onStartTrackingTouch(b: SeekBar) {}
+                override fun onStopTrackingTouch(b: SeekBar) {}
+            })
+        }
+        label.text = String.format(Locale.ROOT, "%.2fx", scaleAt(bar.progress))
+        AlertDialog.Builder(this)
+            .setTitle("Scale")
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(label)
+                addView(bar)
+            })
+            .setPositiveButton("OK") { _, _ ->
+                val now = scaleAt(bar.progress)
+                if (abs(now - was) > 0.001f) {
+                    Firmware.pick(this, now)
+                    restart()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    /** The firmware again at the new scale: zrun stopped (its processes with it), started anew,
+     *  and the activity made again, so its screen takes the new run's frames and touch pipe. */
+    private fun restart() {
+        Log.i(TAG, "display: the firmware again at scale ${Firmware.picked(this)}")
+        val root = root(this)
+        Thread {                             // off the UI thread: zrun's end can take seconds
+            Firmware.stop()
+            Firmware.start(this, root)       // (a window's context: Firmware reads its size)
+        }.start()
+        recreate()
     }
 
     override fun onCreate(state: Bundle?) {
@@ -152,6 +214,9 @@ class MainActivity : Activity() {
     }
 
     companion object {
+        /** The line the main menu's display writes where web links go (zload.c's display()). */
+        private const val DISPLAY = "zune:display"
+        private const val SCALE_STEP = 0.05f
         private val KEYS = mapOf(
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
             KeyEvent.KEYCODE_MEDIA_NEXT to "next",

@@ -15,6 +15,7 @@
  * every process, and services can read the buffers a caller passes them. */
 #define _GNU_SOURCE
 #include <errno.h>
+#include <fcntl.h>
 #include <inttypes.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -78,8 +79,9 @@ static void change(const char *module, uint32_t at, const uint32_t *was, size_t 
  *
  * Podcasts and Audiobooks always (1053): their records are added only when the library
  * has some (FUN_000762dc(0xf) and (0xb4), its count of a query), so their records go into
- * the two places FUN_0006105c always adds, which 1022 emptied: Podcasts' into Social's,
- * Audiobooks' into Internet's (the same order as before), and their own get flags 0. The
+ * places FUN_0006105c always adds, which 1022 emptied: Podcasts' into Radio's, Audiobooks'
+ * into Social's (the order: Music, Videos, Pictures, Radio, then Social), and their own get
+ * flags 0; Internet's, the last always added before Settings, is Display's (1060, below). The
  * menu copies a record into its list (FUN_00060db8, 0x1c bytes), and nothing else reads
  * them, so a record's place is only its turn in the order.
  *
@@ -102,8 +104,22 @@ static uint32_t about(void) {
         r = z_call(0x1c284)(0x56, 0x16294);   /* and its Zune page: Zune's item + 2 */
     return r;
 }
-static const struct z_ent tailor_tab[] = {{Z_TAILOR_LO, (z_fn *)about}};
-const struct z_mod z_mod_tailor = {"tailor", Z_TAILOR_LO, Z_TAILOR_LO + 16, 0, tailor_tab, 1, 0};
+/* display (1060): the main menu's item for the scale. It asks the host app, through the line
+ * web links take ($ZOPEN, android/shim/browser.c), to show its pop-up with the slider; the app
+ * keeps the scale and starts the firmware again at it ($ZWIDTH, Firmware.kt). */
+static uint32_t display(void) {
+    const char *f = getenv("ZOPEN");
+    int fd = f ? open(f, O_WRONLY | O_CREAT | O_TRUNC, 0600) : -1;
+    if (fd >= 0) {
+        if (write(fd, "zune:display\n", 13) < 0)
+            fprintf(stderr, "zrt: tailor: the display pop-up not asked for\n");
+        close(fd);
+    }
+    fprintf(stderr, "zrt: tailor: display: the scale pop-up asked for%s\n", fd >= 0 ? "" : " (no ZOPEN)");
+    return 0;
+}
+static const struct z_ent tailor_tab[] = {{Z_TAILOR_LO, (z_fn *)about}, {Z_TAILOR_LO + 4, (z_fn *)display}};
+const struct z_mod z_mod_tailor = {"tailor", Z_TAILOR_LO, Z_TAILOR_LO + 16, 0, tailor_tab, 2, 0};
 
 static void tailor(void) {
     static const uint32_t settings_was[] = {
@@ -117,17 +133,19 @@ static void tailor(void) {
     CHANGE("zhud_serv.dll", 0x419b1a3c, lock_was, lock_now, "lock screen's scene");
     static const uint32_t radio_was[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 3, 0};
     static const uint32_t radio_now[] = {0x246, 0x60494, 0xffffffffu, 0, 0, 0, 0};
-    CHANGE("gemstone.exe", 0x96d8c, radio_was, radio_now, "main menu's Radio");
+    (void)radio_now;
     static const uint32_t podcasts_was[] = {0x245, 0x60610, 5, 0x97350, 0x7ff, 0xb, 0};
     static const uint32_t podcasts_now[] = {0x245, 0x60610, 5, 0x97350, 0x7ff, 0, 0};
     static const uint32_t books_was[] = {0x23e, 0x60634, 0xffffffffu, 0, 0, 9, 0};
     static const uint32_t books_now[] = {0x23e, 0x60634, 0xffffffffu, 0, 0, 0, 0};
     static const uint32_t social_was[] = {0x248, 0x60488, 6, 0x9735c, 0x800, 1, 0};
     static const uint32_t internet_was[] = {0x23f, 0x606b4, 0xffffffffu, 0, 0, 1, 0};
-    CHANGE("gemstone.exe", 0x96d70, social_was, podcasts_was, "main menu's Social (now Podcasts)");
+    static const uint32_t display_now[] = {0x1eb, Z_TAILOR_LO + 4, 0xffffffffu, 0, 0, 9, 0};   /* "Display" */
+    CHANGE("gemstone.exe", 0x96d8c, radio_was, podcasts_was, "main menu's Radio (now Podcasts)");
+    CHANGE("gemstone.exe", 0x96d70, social_was, books_was, "main menu's Social (now Audiobooks)");
     CHANGE("gemstone.exe", 0x96de0, podcasts_was, podcasts_now, "main menu's Podcasts");
     CHANGE("gemstone.exe", 0x96dfc, books_was, books_now, "main menu's Audiobooks");
-    CHANGE("gemstone.exe", 0x96e18, internet_was, books_was, "main menu's Internet (now Audiobooks)");
+    CHANGE("gemstone.exe", 0x96e18, internet_was, display_now, "main menu's Internet (now Display, 1060)");
     static const uint32_t settings_item_was[] = {0x247, 0x6069c, 0xffffffffu, 0, 0, 9, 0};
     static const uint32_t settings_item_now[] = {0x1b8, Z_TAILOR_LO, 0xffffffffu, 0, 0, 9, 0};
     CHANGE("gemstone.exe", 0x96e34, settings_item_was, settings_item_now, "main menu's Settings (now About)");
