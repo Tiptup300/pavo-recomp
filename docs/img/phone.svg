@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="250" viewBox="0 0 960 250" role="img" aria-label="On the phone: the APK asks for your firmware file once, checks it, rebuilds the firmware's files on the phone, then runs">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d5d66"/></marker>
+    <linearGradient id="ramp" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#3a4a5c"/><stop offset="0.5" stop-color="#7f9bb8"/><stop offset="1" stop-color="#e8eef5"/></linearGradient>
+  </defs>
+  <style>
+    .box{fill:#17171b;stroke:#2c2c33;stroke-width:1.5}
+    .key{fill:#17171b;stroke:#7f9bb8;stroke-width:1.5}
+    .t{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:17px;fill:#ececf1;text-anchor:middle}
+    .s{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:13px;fill:#8d8d97;text-anchor:middle}
+    .h{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:14px;fill:#9a9aa3;letter-spacing:2px}
+    .l{stroke:#5d5d66;stroke-width:1.5;fill:none}
+  </style>
+  <rect width="960" height="250" rx="18" fill="#0d0d0f"/>
+  <text x="40" y="48" class="h">ON YOUR PHONE · FIRST RUN</text>
+  <rect x="40" y="90" width="160" height="80" rx="10" class="box"/><text x="120" y="126" class="t">the APK</text><text x="120" y="148" class="s">program and recipe</text>
+  <rect x="240" y="90" width="160" height="80" rx="10" class="key"/><text x="320" y="126" class="t">your firmware</text><text x="320" y="148" class="s">picked once, kept</text>
+  <rect x="440" y="90" width="160" height="80" rx="10" class="box"/><text x="520" y="126" class="t">zfirm</text><text x="520" y="148" class="s">every piece checked</text>
+  <rect x="640" y="90" width="280" height="80" rx="10" class="box"/>
+  <rect x="664" y="104" width="8" height="52" rx="2" fill="url(#ramp)"/>
+  <text x="796" y="126" class="t">the Zune's own interface</text><text x="796" y="148" class="s">on the phone's screen</text>
+  <path d="M200 130H236" class="l" marker-end="url(#a)"/><path d="M400 130H436" class="l" marker-end="url(#a)"/><path d="M600 130H636" class="l" marker-end="url(#a)"/>
+  <text x="480" y="218" class="s">a few seconds, once; nothing leaves the phone</text>
+</svg>

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="250" viewBox="0 0 960 250" role="img" aria-label="On the PC: your firmware file goes through unpack, Ghidra, fix rules and link, and comes out as an APK with no firmware inside">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5d5d66"/></marker>
+  </defs>
+  <style>
+    .box{fill:#17171b;stroke:#2c2c33;stroke-width:1.5}
+    .key{fill:#17171b;stroke:#7f9bb8;stroke-width:1.5}
+    .t{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:17px;fill:#ececf1;text-anchor:middle}
+    .s{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:13px;fill:#8d8d97;text-anchor:middle}
+    .h{font-family:Segoe UI,Helvetica Neue,Arial,sans-serif;font-size:14px;fill:#9a9aa3;letter-spacing:2px}
+    .l{stroke:#5d5d66;stroke-width:1.5;fill:none}
+  </style>
+  <rect width="960" height="250" rx="18" fill="#0d0d0f"/>
+  <text x="40" y="48" class="h">ON YOUR PC · tools/build.sh</text>
+  <rect x="40" y="90" width="140" height="80" rx="10" class="key"/><text x="110" y="126" class="t">your firmware</text><text x="110" y="148" class="s">PavoBaseline.cab</text>
+  <rect x="220" y="90" width="140" height="80" rx="10" class="box"/><text x="290" y="126" class="t">unpack</text><text x="290" y="148" class="s">modules and files</text>
+  <rect x="400" y="90" width="140" height="80" rx="10" class="box"/><text x="470" y="126" class="t">Ghidra</text><text x="470" y="148" class="s">ARM code to C</text>
+  <rect x="580" y="90" width="140" height="80" rx="10" class="box"/><text x="650" y="126" class="t">fix and link</text><text x="650" y="148" class="s">rules, for arm64</text>
+  <rect x="760" y="90" width="160" height="80" rx="10" class="box"/><text x="840" y="126" class="t">the APK</text><text x="840" y="148" class="s">no firmware inside</text>
+  <path d="M180 130H216" class="l" marker-end="url(#a)"/><path d="M360 130H396" class="l" marker-end="url(#a)"/>
+  <path d="M540 130H576" class="l" marker-end="url(#a)"/><path d="M720 130H756" class="l" marker-end="url(#a)"/>
+  <text x="480" y="218" class="s">every change to the decompiled C is a rule that runs again on each build; nothing is edited by hand</text>
+</svg>
