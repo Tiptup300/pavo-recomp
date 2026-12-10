@@ -436,7 +436,7 @@ def main():
 
     # The images, with every import slot filled, and each module's import thunks.
     shim_addr = {n: SHIM_BASE + 16 * i for i, n in enumerate(names)}
-    blocks, thunks, nslots = [], {}, 0
+    blocks, thunks, nslots, fills = [], {}, 0, []
     for m in mods:
         imps, fill, slot_names = imports(heads[m]), {}, {}
         for slot, dll, name in slots(pes[m]):
@@ -447,6 +447,7 @@ def main():
             fill[slot] = pes[src].export_addrs()[name] if src else shim_addr[name]
             slot_names[slot] = name
         nslots += len(fill)
+        fills += sorted(fill.items())
         thunks[m] = import_thunks(m, slot_names)
         blocks += image_blocks(pes[m], fill)
     with open(os.path.join(OUT, "image.bin"), "wb") as bin_, \
@@ -454,6 +455,10 @@ def main():
         for a, data, prot in blocks:
             txt.write(f"{a:08x} {len(data):x} {bin_.tell():x} {prot}\n")
             bin_.write(data)
+    # what the phone needs to make image.bin itself from the owner's firmware (tools/recipe.py,
+    # android/host/src/main/c/zfirm.c): the modules in order, and each import slot's value
+    write(os.path.join(OUT, "fills.txt"), "".join(f"module {m}\n" for m in mods)
+          + "".join(f"fill {slot:08x} {value:08x}\n" for slot, value in fills))
 
     cc = [fixc.tool("clang"), fixc.TARGET, "-O2", "-fPIC", "-w", "-I" + RUNTIME]
     objcopy, lld = fixc.tool("llvm-objcopy"), fixc.tool("ld.lld")
