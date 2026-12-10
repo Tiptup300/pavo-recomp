@@ -1,0 +1,4 @@
+# 1070: the volume page in the app (apptest.py --live): the menu, then the phone's volume up
+20000 snap
+1000 shell input keyevent 24
+2000 snap
