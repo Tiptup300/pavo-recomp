@@ -1,5 +1,6 @@
 // The host app's start (PLAN.md step 6): asks for the music, video and picture permissions, scans the library
-// into the firmware's file system root, then starts the firmware (Firmware.kt) and shows
+// into the firmware's file system root, asks the first time for the owner's own firmware file
+// and makes the firmware's files from it (1072: Firmware.unpack), then starts the firmware (Firmware.kt) and shows
 // its screen (Screen.kt, over the SurfaceView whose layers show the frames: Zscreen.kt),
 // the status line on top until the first frame; every few seconds the log and the screen
 // go to Download/Zune (Report.kt).
@@ -21,6 +22,7 @@ import android.view.KeyEvent
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.window.OnBackInvokedDispatcher
+import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -34,6 +36,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var choose: Button
+    private var songs = 0
     private lateinit var screen: Screen
     private val handler = Handler(Looper.getMainLooper())
     private val reporter = Executors.newSingleThreadExecutor()
@@ -126,7 +130,15 @@ class MainActivity : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        status = TextView(this)
+        status = TextView(this).apply {
+            textSize = 16f
+            setOnApplyWindowInsetsListener { v, insets ->   // below the status bar and the camera
+                val top = insets.getInsets(android.view.WindowInsets.Type.systemBars() or
+                    android.view.WindowInsets.Type.displayCutout()).top
+                v.setPadding(48, top + 32, 48, 0)
+                insets
+            }
+        }
         screen = Screen(this, Firmware.screen(this), Firmware.input(this))
         screen.onFirstFrame = { status.visibility = TextView.GONE }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)  // a music player stays lit
@@ -134,10 +146,17 @@ class MainActivity : Activity() {
         Zscreen.start()                      // before the firmware: zrun finds its socket
         Zscreen.fastest(display?.supportedModes?.maxOfOrNull { it.refreshRate } ?: 0f)
         val layers = SurfaceView(this).apply { holder.addCallback(Zscreen) }
+        choose = Button(this).apply {
+            text = "Choose the firmware file"
+            visibility = Button.GONE
+            setOnClickListener { pickFirmware() }
+        }
         setContentView(FrameLayout(this).apply {
             addView(layers)
             addView(screen)
             addView(status)
+            addView(choose, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
         })
         // Back comes this way on Android 16, not as a key: a press and release for the firmware
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
@@ -170,8 +189,71 @@ class MainActivity : Activity() {
 
     private fun boot(songs: Int) {
         if (started.getAndSet(true)) return  // once per process
+        this.songs = songs
+        when {
+            Firmware.ready(this) -> go()
+            Firmware.cab(this).exists() -> unpack()
+            else -> ask(null)
+        }
+    }
+
+    private fun go() {
+        choose.visibility = Button.GONE
         status.text = "Library: $songs songs. Starting the firmware."
         Thread { Firmware.start(this, root(this)) }.start()
+    }
+
+    /** No firmware yet (1072): the owner's own Zune HD 4.5 firmware file is asked for; the
+     *  app makes what it needs from it, on the phone. */
+    private fun ask(problem: String?) {
+        status.text = (if (problem != null) "That file didn't work: $problem.\n\n" else "") +
+            "This app needs your own copy of the Zune HD 4.5 firmware, the file named " +
+            "PavoBaseline.cab. It is unpacked on this phone and stays here; nothing is sent anywhere."
+        choose.visibility = Button.VISIBLE
+    }
+
+    private fun pickFirmware() {
+        try {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*"), PICK_FIRMWARE)
+        } catch (e: ActivityNotFoundException) {
+            ask("this phone has no file picker")
+        }
+    }
+
+    @Deprecated("the platform's own; this app has no AndroidX")
+    override fun onActivityResult(code: Int, result: Int, data: Intent?) {
+        super.onActivityResult(code, result, data)
+        val uri = data?.data
+        if (code != PICK_FIRMWARE || result != RESULT_OK || uri == null) return
+        choose.visibility = Button.GONE
+        status.text = "Copying the firmware file."
+        Thread {
+            val cab = Firmware.cab(this)
+            val part = File(cab.path + ".part")
+            val copied = runCatching {
+                contentResolver.openInputStream(uri)!!.use { input -> part.outputStream().use { input.copyTo(it) } }
+                part.renameTo(cab)
+            }.getOrDefault(false)
+            runOnUiThread { if (copied) unpack() else ask("it didn't copy") }
+        }.start()
+    }
+
+    private fun unpack() {
+        choose.visibility = Button.GONE
+        status.text = "Unpacking the firmware."
+        Thread {
+            val problem = Firmware.unpack(this, root(this)) { line ->
+                runOnUiThread { status.text = "Unpacking the firmware.\n" + line.removePrefix("zfirm: ") }
+            }
+            runOnUiThread {
+                if (problem == null) go()
+                else {
+                    Firmware.cab(this).delete()
+                    ask(problem)
+                }
+            }
+        }.start()
     }
 
     /** Back in sight after being out of it: the firmware's display on again (phase 2 of 1047). */
@@ -221,6 +303,7 @@ class MainActivity : Activity() {
         private const val SCALE_STEP = 0.05f
         /** How long the firmware gets to save the history, out of sight, before a restart. */
         private const val SAVE_MS = 2000L
+        private const val PICK_FIRMWARE = 2
         private val KEYS = mapOf(
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE to "play",
             KeyEvent.KEYCODE_MEDIA_NEXT to "next",

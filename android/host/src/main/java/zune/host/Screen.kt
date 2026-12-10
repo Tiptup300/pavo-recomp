@@ -13,7 +13,6 @@ package zune.host
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -208,7 +207,7 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     }
 
     /** zsplash.exe's start (FUN_00011e48, FUN_00011c84), over and over until a frame comes: its
-     *  bitmap (the colour ramp, 1 by 380: tools/splash.py, staged by apk.sh) stretched 48 wide,
+     *  bitmap (the colour ramp, 1 by 380, made by zfirm from the owner's firmware) stretched 48 wide,
      *  its bottom rising from the bottom of a 380-high band in the screen's middle, 5 pixels
      *  every 32 ms after a quarter second; held a second at full height, then faded out in
      *  steps of 0.05 every 16 ms. */
@@ -228,10 +227,43 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
         canvas.drawBitmap(bar, rampFrom, rampTo, rampPaint)
     }
 
-    private val ramp: Bitmap? = try {
-        context.assets.open("firmware/splash.png").use { BitmapFactory.decodeStream(it) }
-    } catch (e: Exception) {
-        null
+    /** The bar's bitmap, zsplash.exe's (Firmware.splash, made from the owner's firmware):
+     *  a 32-bit device-independent bitmap, bottom-up when its height is positive. Looked for
+     *  until it is there (the first run makes it after this screen shows). */
+    private var rampData: Bitmap? = null
+    private var rampLooked = 0L
+    private val ramp: Bitmap?
+        get() {
+            val now = SystemClock.uptimeMillis()
+            if (rampData == null && now - rampLooked > 1000) {
+                rampLooked = now
+                rampData = try {
+                    Firmware.splash(context)?.readBytes()?.let { dib(it) }
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            return rampData
+        }
+
+    private fun dib(d: ByteArray): Bitmap? {
+        val b = java.nio.ByteBuffer.wrap(d).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val head = b.getInt(0)
+        val w = b.getInt(4)
+        val h = b.getInt(8)
+        if (b.getShort(14).toInt() != 32 || b.getInt(16) != 0 || w <= 0 || h == 0) return null
+        val rows = abs(h)
+        if (head + 4 * w * rows > d.size) return null
+        val px = IntArray(w * rows)
+        for (y in 0 until rows) {
+            val row = if (h > 0) rows - 1 - y else y
+            for (x in 0 until w) {
+                val at = head + 4 * (row * w + x)
+                val c = (d[at].toInt() and 255) or ((d[at + 1].toInt() and 255) shl 8) or ((d[at + 2].toInt() and 255) shl 16)
+                px[y * w + x] = c or (0xff shl 24)
+            }
+        }
+        return Bitmap.createBitmap(px, w, rows, Bitmap.Config.ARGB_8888)
     }
     private val rampPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val rampFrom = Rect()

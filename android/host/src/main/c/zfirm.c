@@ -12,6 +12,8 @@
  *     fill VA VALUE                an import slot and what goes in it (tools/zlink.py)
  *     image SHA1 SIZE              the image.bin that comes out
  *     file NAME SHA1 SIZE          a file for OUT/Windows
+ *     bytes OUT MODULE RVA SIZE SHA1   a module's bytes as loaded, to OUT/OUT (the start-up
+ *                                  bar's bitmap, for the app's loading screen)
  *
  * The same steps as the PC's tools, in C:
  *   - the cabinet's one folder, LZX with a 64K window (type 0x1003), to NK.bin and EXT.bin;
@@ -794,6 +796,27 @@ int main(int argc, char **argv) {
         } else if (!strncmp(p, "image ", 6)) {
             if (sscanf(p + 6, "%40s %u", want_image, &image_size) != 2)
                 fail("a bad recipe line: %s", p);
+        } else if (!strncmp(p, "bytes ", 6)) {
+            char name[256], mod[128], sum[41];
+            uint32_t rva, size, done = 0;
+            if (sscanf(p + 6, "%255s %127s %x %u %40s", name, mod, &rva, &size, sum) != 5)
+                fail("a bad recipe line: %s", p);
+            struct module m;
+            memset(&m, 0, sizeof m);
+            if (!find_module(&roms[1], mod, &m) && !find_module(&roms[0], mod, &m))
+                fail("the ROM has no module %s", mod);
+            uint8_t *d = grab(size);
+            for (int s = 0; s < m.objcnt && !done; s++)
+                if (m.sec[s].rva <= rva && rva + size <= m.sec[s].rva + m.sec[s].vsize)
+                    memcpy(d, m.sec[s].data + (rva - m.sec[s].rva), size), done = 1;
+            for (int s = 0; s < m.objcnt; s++)
+                free(m.sec[s].data);
+            sha1_hex(d, size, got);
+            if (!done || strcmp(got, sum))
+                fail("%s's bytes for %s don't come out as they should", mod, name);
+            snprintf(path, sizeof path, "%s/%s", out_dir, name);
+            write_file(path, d, size);
+            free(d);
         } else if (!strncmp(p, "file ", 5)) {
             char name[256], sum[41];
             uint32_t size, n = 0;

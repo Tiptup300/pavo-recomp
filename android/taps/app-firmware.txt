@@ -1,0 +1,5 @@
+# 1072: the first run (apptest.py --live): no firmware yet, the question and its button, a tap
+# on it, Android's file picker
+15000 snap
+1000 shell input tap 540 1200
+4000 snap

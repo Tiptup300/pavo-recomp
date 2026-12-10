@@ -92,25 +92,57 @@ object Firmware {
         return minOf(w / width(context), h / height(context)).coerceIn(1f, 8f)
     }
 
-    /** Copies the images and the firmware's files out of the APK when they changed. */
-    fun install(context: Context, root: File): File {
-        val dir = File(context.filesDir, "firmware")
-        val stamp = context.assets.open("$ASSETS/stamp").use { it.readBytes() }.decodeToString()
-        val mark = File(dir, "stamp")
-        if (!mark.exists() || mark.readText() != stamp) {
-            dir.deleteRecursively()
-            dir.mkdirs()
-            for (name in listOf("image.txt", "image.bin")) copy(context, "$ASSETS/$name", File(dir, name))
-            val windows = File(root, "Windows")
-            windows.deleteRecursively()
-            windows.mkdirs()
-            val files = context.assets.open("$ASSETS/files.txt").use { it.readBytes() }.decodeToString()
-            for (name in files.lines().filter { it.isNotBlank() }) copy(context, "$ASSETS/Windows/$name", File(windows, name))
-            mark.writeText(stamp)
-            Log.i(MainActivity.TAG, "firmware: installed ${files.lines().count { it.isNotBlank() }} files")
+    /** The firmware file the owner picked (1072: the Zune HD 4.5 firmware, PavoBaseline.cab),
+     *  kept, so a new APK makes the firmware's files again without asking. The APK carries no
+     *  part of the firmware: zfirm (android/host/src/main/c/zfirm.c, lib/arm64-v8a/libzfirm.so)
+     *  makes image.bin, the Windows files and the start-up bar's bitmap from it, by the
+     *  APK's recipe (tools/recipe.py), each checked by its SHA-1. */
+    fun cab(context: Context) = File(context.filesDir, "firmware.cab")
+    private fun dir(context: Context) = File(context.filesDir, "firmware")
+    private fun stamp(context: Context) = context.assets.open("$ASSETS/stamp").use { it.readBytes() }.decodeToString()
+
+    /** Whether the firmware's files are made, for this APK. */
+    fun ready(context: Context): Boolean {
+        val mark = File(dir(context), "stamp")
+        return mark.exists() && mark.readText() == stamp(context) && File(dir(context), "image.bin").exists()
+    }
+
+    /** Makes the firmware's files from the kept firmware file; each line zfirm prints goes to
+     *  progress. Null when done, else what went wrong (the file isn't the right firmware, say). */
+    fun unpack(context: Context, root: File, progress: (String) -> Unit): String? {
+        val dir = dir(context)
+        dir.deleteRecursively()
+        dir.mkdirs()
+        for (name in listOf("image.txt", "recipe.txt")) copy(context, "$ASSETS/$name", File(dir, name))
+        val out = File(dir, "out")
+        val program = File(context.applicationInfo.nativeLibraryDir, "libzfirm.so")
+        val p = ProcessBuilder(program.path, cab(context).path, File(dir, "recipe.txt").path, out.path)
+            .redirectErrorStream(true).start()
+        var last = ""
+        p.inputStream.bufferedReader().forEachLine {
+            last = it
+            Log.i(MainActivity.TAG, it)
+            progress(it)
         }
+        if (p.waitFor() != 0) return last.removePrefix("zfirm: error: ")
+        for (name in listOf("image.bin", "splash.dib")) File(out, name).renameTo(File(dir, name))
+        val windows = File(root, "Windows")
+        windows.deleteRecursively()
+        root.mkdirs()
+        if (!File(out, "Windows").renameTo(windows)) return "the firmware's files didn't move into place"
+        out.deleteRecursively()
+        File(dir, "stamp").writeText(stamp(context))
+        Log.i(MainActivity.TAG, "firmware: made from ${cab(context)}")
+        return null
+    }
+
+    /** The start-up bar's bitmap (zsplash.exe's, made by zfirm), or null before it is made. */
+    fun splash(context: Context) = File(dir(context), "splash.dib").takeIf { it.exists() }
+
+    /** The firmware's files, made (ready()), and the flash volumes. */
+    fun install(context: Context, root: File): File {
         for (v in VOLUMES) File(root, v).mkdirs()
-        return dir
+        return dir(context)
     }
 
     private fun copy(context: Context, asset: String, to: File) {
