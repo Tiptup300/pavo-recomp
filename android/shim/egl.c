@@ -693,6 +693,12 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     int pages = w && !strcmp(who, "gemstone"), hud = w == LAYER_W && h == LAYER_H && !strcmp(who, "services");
     if (pages || hud)
         __atomic_add_fetch(&layer->drawn[hud], 1, __ATOMIC_RELAXED);
+    if (pages || hud) {
+        /* a page made while the loop draws without waiting (its way in, an animation) is
+         * fitted after its first frame, not when the loop next waits (1065, 1066) */
+        void z_xui_fit(void);                  /* xuitree.c */
+        z_xui_fit();
+    }
     if ((pages || hud) && z_screen_off()) {
         struct timespec t = {0, DARK_MS * 1000000L};
         nanosleep(&t, 0);
@@ -700,6 +706,15 @@ uint32_t shim_eglSwapBuffers(uint32_t dpy, uint32_t s) {
     /* a presenter failed somewhere: this frame is read back from the app's buffer the old
      * way, and the surface goes the old way after it */
     int old = pr && __atomic_load_n(&layer->old, __ATOMIC_ACQUIRE);
+    /* ZEVERY=FROM-TO: each of gemstone's frames in that range saved too (a transition's) */
+    static int every_lo = -1, every_hi;
+    if (every_lo < 0 && sscanf(getenv("ZEVERY") ? getenv("ZEVERY") : "", "%d-%d", &every_lo, &every_hi) != 2)
+        every_lo = 0, every_hi = -1;
+    if (pages && (int)n >= every_lo && (int)n <= every_hi && (n & (n - 1)) && frames_on()) {
+        char ppm[48];
+        snprintf(ppm, sizeof ppm, "%s-s%u-%04u.ppm", who, i + 1, n);
+        save(ppm, w, h);
+    }
     if (w && !(n & (n - 1))) {
         name[0] = 0;
         if (frames_on()) {

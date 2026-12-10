@@ -492,16 +492,29 @@ static int clear(uint32_t e) {
 }
 
 static void rest_of(uint32_t e, float *x, float *y);
+static float rest_w_of(uint32_t e, float w);
 static void shot_of(uint32_t e, float *w, float *h);
 
 /* Whether e's timeline slides a part of it by the old width either way (1059: Now Playing's
- * art, 20a013c0's timeline moving its control's PositionOffset 0, 272, 0, -272, 0). The
- * firmware places the songs either side at the old width, at every frame (the next one's art at
- * 288, which showed at the right of the wider screen), so the strip keeps the old width and
- * clips its parts (ClipChildren, flag 0x1000, set by xuidll FUN_4182efe8 from a handle, which its timeline sets only while it
- * slides), as the Zune's own screen edge hid them; its timeline's ClipChildren keyframes say
- * so too. */
-#define SET_CLIP 0x4182efe8u
+ * art, 20a013c0's timeline moving its control's PositionOffset 0, 272, 0, -272, 0); if so,
+ * those keyframes become the new width. The firmware keeps the songs either side at the old
+ * width from the middle one, at every frame, and moves the group under the control by the
+ * finger and by the old width when the song changes; so fit_parts scales the control across
+ * (xuidll's XuiElementSetPivot 0, XuiElementSetScale) to put them a screen away, and scales each
+ * song back, its art its own size: the next song's art comes in from the screen's edge
+ * (1067), and the firmware's own clip, set only while the strip slides, is the screen's width
+ * (the strip grown), so nothing shows beside the art at rest or as the page comes in (1066).
+ * xuidll maps a touch into the control's own space, so the art still follows the finger. */
+#define SET_PIVOT_ 0x4182fb50u   /* XuiElementSetPivot(handle, vector) */
+#define SET_SCALE  0x4182f968u   /* XuiElementSetScale(handle, vector) */
+
+static void scale_x(uint32_t e, float sx) {
+    float zero[3] = {0, 0, 0}, sc[3] = {sx, 1, 1};
+    memcpy(U32(vec), zero, 12);
+    z_call(SET_PIVOT_)(U32(e)[0], vec);
+    memcpy(U32(vec), sc, 12);
+    z_call(SET_SCALE)(U32(e)[0], vec);
+}
 
 static int wheel(uint32_t e) {
     int keys, props, found = 0;
@@ -524,14 +537,16 @@ static int wheel(uint32_t e) {
         for (int p = 0; sub > 1 && p < props; p++) {
             char name[32];
             prop_name(sub, p, name, sizeof name);
-            for (int k = 0; !strcmp(name, "ClipChildren") && k < keys; k++) {
+            for (int k = 0; !strcmp(name, "PositionOffset") && k < keys; k++) {
                 uint32_t v = value_of(sub, k, p);
-                if (v && U32(v)[0] == 1)
-                    U32(v)[1] = 1;
+                if (v && U32(v)[0] == 7 && fabsf(fabsf(f32v(v, 1)) - old_w) < 0.5f) {
+                    float x = f32v(v, 1) > 0 ? wide : -wide;
+                    memcpy(U32(v) + 1, &x, 4);
+                }
             }
         }
     if (found)
-        fprintf(stderr, "zrt: xui: %08x slides its parts by %g either way: kept %g wide, clipped\n", e, old_w, old_w);
+        fprintf(stderr, "zrt: xui: %08x slides its parts by %g either way: by %g, its control scaled across\n", e, old_w, wide);
     return found;
 }
 
@@ -555,7 +570,8 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
             continue;                        /* a sideways scene: fit_turned's */
         float w = f32(c, 9), h = f32(c, 10), x = f32(c, 11), y = f32(c, 12), rx = x, ry = y, sw = w, sh = h;
         rest_of(c, &rx, &ry);                /* judged where it rests, moved from where it is */
-        if (left + rx >= old_w - 0.5f || top + ry >= old_h - 0.5f || left + rx + w <= 0.5f || top + ry + h <= 0.5f)
+        float rw = rest_w_of(c, w), rh = h * rw / w;   /* its size there */
+        if (left + rx >= old_w - 0.5f || top + ry >= old_h - 0.5f || left + rx + rw <= 0.5f || top + ry + rh <= 0.5f)
             rx = x, ry = y;                  /* resting off the screen (its timeline shows it): where it is */
         shot_of(c, &sw, &sh);
         float ax = left + rx, ay = top + ry, cw = 0, ch = 0;
@@ -578,12 +594,19 @@ static void fit_parts(uint32_t e, float left, float top, float dw, float dh, int
                 if ((a & 5) == 5)
                     cw = dw;                 /* stretched by xuidll: its parts */
             } else if (dw && wheel(c)) {
-                z_call(SET_CLIP)(U32(c)[0], 1);   /* keeps the old width, its neighbours out of sight */
+                to[0] = w + dw;              /* its own clip, while it slides, the screen's width */
+                for (uint32_t k1 = U32(c)[2]; ok(k1); k1 = U32(k1)[4]) {
+                    scale_x(k1, wide / old_w);   /* the songs either side a screen away */
+                    for (uint32_t k2 = U32(k1)[2]; ok(k2); k2 = U32(k2)[4])
+                        for (uint32_t k3 = U32(k2)[2]; ok(k3); k3 = U32(k3)[4])
+                            scale_x(k3, old_w / wide);   /* each song's art its own size */
+                }
             } else if (dw) {
                 int reaches = ax < old_w - 0.5f && ax + w >= old_w - NEAR_W;
                 int edge = reaches && ax + w <= old_w + NEAR_W, small = w <= SMALL;
                 int square = w <= old_w + 0.5f && w - h < 0.5f && h - w < 0.5f;
-                int centred = ax > 0.5f && ax + w / 2 - old_w / 2 < 1 && old_w / 2 - ax - w / 2 < 1;
+                float jw = rest_w_of(c, w);  /* judged at its resting width (the album's art, 1065) */
+                int centred = ax > 0.5f && ax + jw / 2 - old_w / 2 < 1 && old_w / 2 - ax - jw / 2 < 1;
                 int parts = ok(U32(c)[2]);
                 if (sideways && reaches && w >= BIG && parts && clear(c))
                     to[2] = x + dw / 2;      /* a group of buttons (some the firmware slides into place) */
@@ -720,7 +743,7 @@ static void shoot(uint32_t e, int depth) {
  * Playing and Pins below the old bottom moved down and showed 363 pixels low). */
 static struct rest {
     uint32_t e;
-    float x, y;
+    float x, y, w;                       /* w: its Width there, when its timeline sets it (else 0) */
 } rests[256];
 static int nrests;
 
@@ -734,17 +757,18 @@ static void find_rests(void) {
             int seen = 0;
             for (int j = 0; j < nrests && !seen; j++)
                 seen = rests[j].e == t;
-            int p = -1, scale = -1;
+            int p = -1, scale = -1, wq = -1;
             for (int q = 0; t && !seen && q < props; q++) {
                 char name[32];
                 prop_name(sub, q, name, sizeof name);
                 p = strcmp(name, "Position") ? p : q, scale = strcmp(name, "Scale") ? scale : q;
+                wq = strcmp(name, "Width") ? wq : q;
             }
             if (p >= 0 && scale >= 0 && (U32(t)[7] & 0x400) && f32(t, 14) < 0.99f) {   /* zoomed out now */
                 for (int k = 0; k < keys; k++) {
                     uint32_t v = value_of(sub, k, scale), u = value_of(sub, k, p);
                     if (v && U32(v)[0] == 7 && f32v(v, 1) == 1 && u && U32(u)[0] == 7) {
-                        rests[nrests++] = (struct rest){t, f32v(u, 1), f32v(u, 2)};
+                        rests[nrests++] = (struct rest){t, f32v(u, 1), f32v(u, 2), 0};
                         break;
                     }
                 }
@@ -768,10 +792,16 @@ static void find_rests(void) {
                         fabsf(f32v(u, 2) - f32(t, 12)) < 0.5f)
                         now++, at = k;
                 }
-                if (best >= 0 && most >= 2 && now == 1 && at > 0 && at < keys - 1) {   /* passing */
-                    uint32_t v = value_of(sub, best, p);
-                    rests[nrests++] = (struct rest){t, f32v(v, 1), f32v(v, 2)};
-                }
+                uint32_t b = best >= 0 ? value_of(sub, best, p) : 0, k0 = value_of(sub, 0, p), kn = value_of(sub, keys - 1, p);
+                int ends = b && k0 && kn && U32(k0)[0] == 7 && U32(kn)[0] == 7 && U32(k0)[1] == U32(b)[1] &&
+                           U32(k0)[2] == U32(b)[2] && U32(kn)[1] == U32(b)[1] && U32(kn)[2] == U32(b)[2];
+                int away = b && (fabsf(f32v(b, 1) - f32(t, 11)) > 0.5f || fabsf(f32v(b, 2) - f32(t, 12)) > 0.5f);
+                if (best >= 0 && most >= 2 && ((now == 1 && at > 0 && at < keys - 1) || (ends && away && now >= 1)))
+                {
+                    uint32_t bw = wq >= 0 ? value_of(sub, best, wq) : 0;
+                    rests[nrests++] = (struct rest){t, f32v(b, 1), f32v(b, 2), bw && U32(bw)[0] == 4 ? f32v(bw, 1) : 0};
+                }                                /* passing, or in another
+                                         * state (an album's art at the artist page's art, 1065) */
             }
         }
     }
@@ -783,6 +813,14 @@ static void rest_of(uint32_t e, float *x, float *y) {
             *x = rests[i].x, *y = rests[i].y;
             return;
         }
+}
+
+/* e's width at its resting place, when its timeline sets it there (else w as it is) */
+static float rest_w_of(uint32_t e, float w) {
+    for (int i = 0; i < nrests; i++)
+        if (rests[i].e == e && rests[i].w > 0)
+            return rests[i].w;
+    return w;
 }
 
 /* e's size before its page's fit: one the firmware sized with its parent since (a control's
@@ -850,6 +888,33 @@ static void carry(void) {
                 continue;
             done[next][0] = U32(sub)[8], done[next][1] = U32(sub)[6];
             next = (next + 1) % 256;
+            int wp = -1;                     /* its Width, if its timeline sets it */
+            for (int p = 0; p < props; p++) {
+                char name[32];
+                prop_name(sub, p, name, sizeof name);
+                wp = strcmp(name, "Width") ? wp : p;
+            }
+            float rest_w = 0, rx = shots[j].box[2], ry = shots[j].box[3];   /* the width it rests at: */
+            rest_of(t, &rx, &ry);            /* at the keyframe of its resting place */
+            int pp = -1;
+            for (int p = 0; p < props; p++) {
+                char name[32];
+                prop_name(sub, p, name, sizeof name);
+                pp = strcmp(name, "Position") ? pp : p;
+            }
+            for (int k = 0; wp >= 0 && pp >= 0 && k < keys && !rest_w; k++) {
+                uint32_t u = value_of(sub, k, pp), v = value_of(sub, k, wp);
+                if (u && U32(u)[0] == 7 && fabsf(f32v(u, 1) - rx) < 0.5f && fabsf(f32v(u, 2) - ry) < 0.5f &&
+                    v && U32(v)[0] == 4)
+                    rest_w = f32v(v, 1);
+            }
+            if (!rest_w)
+                wp = -1;                     /* Width tells nothing */
+            uint8_t skip[256] = {0};         /* the keyframes at another part's place and size */
+            for (int k = 0; wp >= 0 && k < keys && k < 256; k++) {
+                uint32_t v = value_of(sub, k, wp);
+                skip[k] = v && U32(v)[0] == 4 && fabsf(f32v(v, 1) - rest_w) > 0.5f;
+            }
             for (int p = 0; p < props; p++) {
                 char name[32];
                 prop_name(sub, p, name, sizeof name);
@@ -863,6 +928,9 @@ static void carry(void) {
                         float x = f32(v, 1) + (width ? d[0] : d[1]);
                         memcpy(U32(v) + 1, &x, 4);
                     } else if (v && U32(v)[0] == 7 && place) {
+                        if (k < 256 && skip[k])
+                            continue;        /* another part's place and size (the artist page's art
+                                              * an album's flies from, 1065): not this page's to fit */
                         float xy[2] = {f32(v, 1) + d[2], f32(v, 2) + d[3]};
                         memcpy(U32(v) + 1, xy, sizeof xy);
                     }
@@ -967,8 +1035,9 @@ static int fit_walk(uint32_t e, float top, int depth) {
             peek(wide - OLD_W);
             nrests = nshots = 0;             /* (a sideways scene's are its own) */
             fitted += fit_turned(c, 3);
-        } else if (h == tall)
-            fitted += fit_walk(c, y, depth + 1);
+        } else if (h == tall || (w == 60 && h == 30))
+            fitted += fit_walk(c, y, depth + 1);   /* (60 by 30: xuidll's size for a part not sized yet,
+                                                  * Now Playing's holder as it comes in, 1066) */
     }
     return fitted;
 }
@@ -1007,8 +1076,10 @@ void z_xui_fit(void) {
     static uint32_t roots[8], last;
     static int nroots;
     uint32_t now = shim_GetTickCount();
-    if (!nroots || now - last > 2000) {  /* the trees' tops, found again now and then */
-        last = now;
+    static uint32_t count;
+    if (!nroots || now - last > 2000 || U32(COUNT)[0] != count) {   /* the trees' tops, found again
+                                         * now and then, and when xuidll's handles change (a page made) */
+        last = now, count = U32(COUNT)[0];
         table();
         nroots = 0;
         for (int i = 0; i < n && nroots < 8; i++)

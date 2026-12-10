@@ -1,0 +1,11 @@
+# 1066, 1067: a swipe to the next song on Now Playing (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/wide.tsv): frames through the swipe and its animation
+15000 snap               # the main menu
+3000 30 100              # play all: Now Playing
+9000 snap
+1000 drag 300 250 30 250 400
+0 snap
+100 snap
+150 snap
+300 snap
+1500 snap

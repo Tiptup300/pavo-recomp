@@ -1,0 +1,17 @@
+# 1065: an album opened from an artist's page (ZRUN_ENV="ZWIDTH=408 ZHEIGHT=843", with
+# android/library/artist.tsv): frames through the album's way in
+15000 snap               # the main menu
+3000 110 92              # music
+4000 165 85              # the ARTISTS heading
+9000 120 218             # Harbor Lights: the artist page
+6000 snap
+0 tree
+1000 150 250             # its first album's title (Coastal Roads)
+0 snap
+80 snap
+80 snap
+80 snap
+150 snap
+300 snap
+2000 snap
+0 tree
