@@ -1,6 +1,7 @@
-<p align="center"><img src="docs/img/hero.svg" alt="zune-decomp: the Zune HD's own software, rebuilt to run on Android" width="100%"></p>
+<p align="center"><img src="docs/img/hero.svg" alt="Pavo Recompiled: the Zune HD's own software, rebuilt to run on Android" width="100%"></p>
 
-The Zune HD's interface, running natively on an Android phone. This isn't a lookalike or an
+**Pavo Recompiled** (Pavo was the Zune HD's code name) is the Zune HD's interface, running
+natively on an Android phone. This isn't a lookalike or an
 emulator. The firmware's own programs were decompiled to C and recompiled for arm64, on top
 of a small layer that stands in for Windows CE. Music, videos, pictures, podcasts,
 audiobooks, Now Playing, quickplay and its history work from the phone's own library.
