@@ -72,7 +72,7 @@ Fitting the 272-by-480 pages to taller and wider screens is done by rules in
 This project isn't affiliated with or endorsed by Microsoft. Zune is a trademark of
 Microsoft Corporation. The repository and its releases contain no firmware code or assets,
 and building or running it requires a copy of the firmware that you got lawfully. The code
-here is this project's own (no license has been chosen yet), apart from the third-party
+here is this project's own, under the [MIT license](LICENSE), apart from the third-party
 tools that you fetch yourself
 ([Ghidra](https://github.com/NationalSecurityAgency/ghidra), Apache 2.0;
 [wince-decompr](https://github.com/KodaSec/wince-decompr), MIT).
