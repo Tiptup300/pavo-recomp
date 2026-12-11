@@ -10,6 +10,22 @@ It needs Android 13 or later on an arm64 phone.
 > **You need your own copy of the Zune HD 4.5 firmware.** This repository and its releases
 > contain no part of it: no code, no pictures, no fonts.
 
+## Legal
+
+This project isn't affiliated with or endorsed by Microsoft. Zune is a trademark of
+Microsoft Corporation. The repository and its releases contain no firmware code or assets,
+and building or running it requires a copy of the firmware that you got lawfully. The code
+here is this project's own, under the [MIT license](LICENSE), apart from the third-party
+tools that you fetch yourself
+([Ghidra](https://github.com/NationalSecurityAgency/ghidra), Apache 2.0;
+[wince-decompr](https://github.com/KodaSec/wince-decompr), MIT).
+
+## AI agent usage disclaimer
+
+AI agents were used in creating this project: in the decompiling and fixing work, the
+code, the tools and the documentation. Their work was directed and tested by the project's
+author, but expect mistakes, and check anything that matters to you.
+
 ## How it works
 
 <p align="center"><img src="docs/img/build.svg" alt="On the PC: your firmware file is unpacked, decompiled by Ghidra, fixed by rules and linked into an APK with no firmware inside" width="100%"></p>
@@ -67,13 +83,3 @@ Fitting the 272-by-480 pages to taller and wider screens is done by rules in
 | `ghidra/scripts` | the headless Ghidra scripts |
 | `names` | function names found so far, applied on each decompile |
 | `docs` | notes on the firmware's structure and on testing |
-
-## Legal
-
-This project isn't affiliated with or endorsed by Microsoft. Zune is a trademark of
-Microsoft Corporation. The repository and its releases contain no firmware code or assets,
-and building or running it requires a copy of the firmware that you got lawfully. The code
-here is this project's own, under the [MIT license](LICENSE), apart from the third-party
-tools that you fetch yourself
-([Ghidra](https://github.com/NationalSecurityAgency/ghidra), Apache 2.0;
-[wince-decompr](https://github.com/KodaSec/wince-decompr), MIT).
