@@ -619,6 +619,21 @@ TAILOR = [
     }
 """,
      "1049: frames up to 90 a second"),
+    # 1062: Smart DJ's start (FUN_00050410) shows "Smart DJ is picking music..." (string
+    # 0x13b) as a HUD notice of kind 4 (FUN_00072db8, zhud_serv request 0xe), its handle
+    # at +0xac; the mix is made at once from the phone's songs (android/shim/smartdj.c),
+    # so the notice only flashes. Without it the start goes on as after a shown one: the
+    # wait's end dismisses +0xac (FUN_00072954) and the scene's "notice gone" (FUN_00050a48,
+    # which cancels the mix) matches no handle. Its three other callers start op 0x10041,
+    # which the stand-in refuses, so they show their failure (0x150), never 0x13b.
+    ("gemstone.exe", "FUN_00050410",
+     """  pwVar2 = (wchar_t *)FUN_0001c3e0(0x13b);
+  puVar3 = (undefined1 *)
+           FUN_00072db8(*(undefined4 *)(param_1 + 4),pwVar2,4,1,0,(undefined4 *)(param_1 + 0xac));
+""",
+     """  puVar3 = (undefined1 *)0x0;               /* 1062: no "picking music" notice */
+""",
+     "1062: no \"Smart DJ is picking music\" notice"),
 ]
 
 
