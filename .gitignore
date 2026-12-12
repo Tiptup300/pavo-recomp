@@ -15,3 +15,9 @@ android/host/build/
 android/host/.gradle/
 android/host/.kotlin/
 android/host/local.properties
+
+# the working notes: kept on this PC only, never in git
+NEXT.md
+QUEUE.md
+PLAN.md
+CLAUDE.md
