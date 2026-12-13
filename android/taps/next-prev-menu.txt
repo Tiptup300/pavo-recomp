@@ -1,0 +1,14 @@
+# 1073: next and previous as Android skips them (touch.c skip()), with Now Playing out of view
+15000 snap                       # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (android/library/next-prev.tsv)
+3000 36 160              # its play arrow: the first song
+3000 key back            # back to music
+2000 key back            # back to the main menu
+3000 snap
+500 skip next            # next: song 2
+3000 snap
+500 skip next            # next: song 3
+3000 snap
+500 skip prev            # previous, early in song 3: song 2
+3000 snap

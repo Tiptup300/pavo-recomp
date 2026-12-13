@@ -1,0 +1,12 @@
+# 1073: next and previous with the display off (the app out of sight, as with Bluetooth
+# buttons or the notification's): each press moves one song (zrun's log: dshow's opens)
+15000 snap                       # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (android/library/next-prev.tsv)
+3000 36 160              # its play arrow: the first song
+3000 screen off          # the app out of sight
+2000 key next            # next: song 2
+4000 key next            # next: song 3
+4000 key prev            # previous (early in the song): song 2
+4000 screen on
+3000 snap

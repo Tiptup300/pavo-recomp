@@ -283,19 +283,31 @@ class MainActivity : Activity() {
     }
 
     /** The Zune's other buttons, to the firmware (play, next, previous) instead of Android.
-     *  Volume stays Android's, with its overlay (the firmware plays at full, ZVOLUME). Next and previous pass their repeats on too: a held one is a scrub (gemstone
+     *  Volume stays Android's, with its overlay (the firmware plays at full, ZVOLUME). A short
+     *  press of next or previous is a skip in the playback queue (touch.c skip(), 1073: as a
+     *  key it acted only with Now Playing in front and its up within half a second). Held,
+     *  it goes on as the key from its first repeat, with the repeats: a scrub (gemstone
      *  fast-forwards or rewinds on a repeat that comes after half a second, FUN_0004f72c). */
     override fun onKeyDown(code: Int, e: KeyEvent): Boolean {
         val name = KEYS[code] ?: return super.onKeyDown(code, e)
-        if (e.repeatCount == 0 || name == "next" || name == "prev") screen.key(name, true)
+        if (name == "next" || name == "prev") {
+            if (e.repeatCount > 0) {
+                held.add(name)
+                screen.key(name, true)
+            }
+        } else if (e.repeatCount == 0) screen.key(name, true)
         return true
     }
 
     override fun onKeyUp(code: Int, e: KeyEvent): Boolean {
         val name = KEYS[code] ?: return super.onKeyUp(code, e)
-        screen.key(name, false)
+        if ((name == "next" || name == "prev") && !held.remove(name)) screen.skip(name)
+        else screen.key(name, false)
         return true
     }
+
+    /** Next or previous held past its first repeat: a scrub, as the key. */
+    private val held = mutableSetOf<String>()
 
     companion object {
         /** The line the main menu's display writes where web links go (zload.c's display()). */

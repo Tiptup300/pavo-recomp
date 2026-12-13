@@ -71,8 +71,8 @@ class Playback : Service() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { if (state != "play") key("play") }
                 override fun onPause() { if (state == "play") key("play") }
-                override fun onSkipToNext() = key("next")
-                override fun onSkipToPrevious() = key("prev")
+                override fun onSkipToNext() = send("skip next")
+                override fun onSkipToPrevious() = send("skip prev")
             })
             isActive = true
         }
@@ -193,17 +193,22 @@ class Playback : Service() {
     }
 
     /** A firmware button (touch.c's names), pressed and let go, down zrun's input pipe. */
-    private fun key(name: String) {
+    private fun key(name: String) = send("key $name down\nkey $name up")
+
+    /** Lines down zrun's input pipe (touch.c live()). Next and previous are skips in the
+     *  playback queue itself (touch.c skip()): as keys they acted only with Now Playing in
+     *  front, and only when the up came within half a second (1073: "takes two presses"). */
+    private fun send(lines: String) {
         try {
             val fd = Os.open(Firmware.input(this).path, OsConstants.O_RDWR or OsConstants.O_NONBLOCK, 0)
             try {
-                val bytes = "key $name down\nkey $name up\n".toByteArray()
+                val bytes = "$lines\n".toByteArray()
                 Os.write(fd, bytes, 0, bytes.size)
             } finally {
                 Os.close(fd)
             }
         } catch (e: Exception) {
-            Log.w(MainActivity.TAG, "playback: key $name: $e")
+            Log.w(MainActivity.TAG, "playback: $lines: $e")
         }
     }
 

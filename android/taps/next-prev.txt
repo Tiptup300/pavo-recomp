@@ -1,0 +1,14 @@
+# 1073: next and previous each move one song, on the first press (Bluetooth and the
+# notification's buttons reach the firmware as these keys, Playback.kt); zrun's log names
+# each song dshow opens, and each snap shows Now Playing's title
+15000 snap                       # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (the first tile's name)
+3000 36 160              # its play arrow: the first song
+3000 snap                # song 1
+500 key next             # next: song 2
+2500 snap
+500 key next             # next: song 3
+2500 snap
+500 key prev             # previous: song 2 again
+2500 snap

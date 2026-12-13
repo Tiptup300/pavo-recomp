@@ -38,6 +38,7 @@
  *   WAIT key VK [HOLD]         a button: back, home, play, volup, voldown, next, prev or a
  *                              number, held HOLD ms (repeating)
  *   WAIT hud N                 a request to the HUD (hud(): 0 the media controller)
+ *   WAIT skip next|prev        a skip in the queue playing, as Android's (skip())
  *   WAIT screen off|on         the display off or on, as the app says it (display())
  *   WAIT down X Y | WAIT up X Y  the finger down, or up, alone: snaps in between see a press
  *   WAIT snap                  nothing but the frame
@@ -52,6 +53,7 @@
  *                              times the finger was there, taken onto the tick count at
  *                              each down, so a flick's speed survives the pipe's bunching
  *   key VK down | key VK up           a button, by name as above or a number
+ *   skip next | skip prev             the next or previous song (skip())
  *   screen off | screen on            the app out of sight and back: the display (display()) */
 #include <fcntl.h>
 #include <stdio.h>
@@ -113,6 +115,52 @@ static void post(int x, int y, uint32_t flags) {
  * drawn. The app says so when it goes out of sight and comes back (MainActivity). */
 #define IOCTL_ZAM_API 0x204u
 #define ZAM_POST 0x26u
+
+/* A skip to the next or previous song, as the media service's own (1073). Next and previous
+ * as keys act only where a scene listens: Now Playing (FUN_0004f7ac), whose press starts a
+ * 500 ms timer and skips at the up only while the timer hasn't fired (FUN_0004f72c,
+ * FUN_0004f4d8): elsewhere (the main menu) a press did nothing, and an up that came late
+ * (the app out of sight, the pipe's bunching) made it a scrub of nothing. A skip from
+ * Android (the media session's next and previous: a headset, the notification; a short
+ * press of the media keys) goes straight to the playback queue instead, as Now Playing's
+ * up does (FUN_00075d08): ZME0: playback request 0x5c, the queue's type at +12 and 1 for
+ * next, 0 for previous, at +16 (the service decides whether previous starts the song again).
+ * The queue playing is request 0x56's answer at +12, the request passed as the output
+ * buffer (FUN_00075ca4, FUN_0006fe2c: a mask, 1 << type, as Now Playing reads it,
+ * FUN_0004f428). */
+#define IOCTL_ZME_PLAYBACK 0x201u
+#define ZME_ACTIVE 0x56u
+#define ZME_SKIP 0x5cu
+
+static void skip(int next) {
+    static const uint16_t dev[] = {'Z', 'M', 'E', '0', ':', 0};
+    static uint32_t zme, req;
+    if (!zme)
+        zme = z_open_device(dev, 0, 0);
+    if (!req)
+        req = z_alloc(0x14);
+    if (!zme || zme == INVALID_HANDLE_VALUE || !req) {
+        fprintf(stderr, "zrt: touch: skip: no ZME0:\n");
+        return;
+    }
+    uint32_t *r = U32(req);
+    memset(r, 0, 0x14);
+    r[0] = ZME_ACTIVE;
+    r[4] = req + 0xc;                        /* where the caller wants it: nonzero, or E_INVALIDARG */
+    uint32_t mask = shim_DeviceIoControl(zme, IOCTL_ZME_PLAYBACK, 0, 0, req, 0x14, 0, 0) && (int32_t)r[1] >= 0 ? r[3] : 0;
+    if (!mask || (mask & (mask - 1))) {
+        fprintf(stderr, "zrt: touch: skip: no queue playing (0x%x)\n", mask);
+        return;
+    }
+    uint32_t type = (uint32_t)__builtin_ctz(mask);
+    memset(r, 0, 0x14);
+    r[0] = ZME_SKIP;
+    r[3] = type;
+    r[4] = (uint32_t)next;
+    uint32_t ok = shim_DeviceIoControl(zme, IOCTL_ZME_PLAYBACK, req, 0x14, 0, 0, 0, 0);
+    fprintf(stderr, "zrt: touch: skip %s in queue %u%s\n", next ? "next" : "previous", type,
+            ok && (int32_t)r[1] >= 0 ? "" : " (refused)");
+}
 
 
 static void display(int on) {
@@ -246,6 +294,10 @@ static void *run(void *arg) {
                 post(x, y, word[0] == 'd' ? DOWN : UP);
             continue;
         }
+        if (!strcmp(word, "skip")) {
+            skip(!strncmp(line + at, "next", 4));
+            continue;
+        }
         if (!strcmp(word, "hud")) {
             if (sscanf(line + at, "%d", &x) == 1)
                 hud((unsigned)x);
@@ -291,7 +343,9 @@ static void *live(void *arg) {
             display(!strncmp(line + 7, "on", 2));
             continue;
         }
-        if (sscanf(line, "key %15s %15s", word, what) == 2) {
+        if (sscanf(line, "skip %15s", word) == 1) {
+            skip(!strcmp(word, "next"));
+        } else if (sscanf(line, "key %15s %15s", word, what) == 2) {
             key_to(live_packet, (unsigned)key_code(word), !strcmp(what, "up") ? KEY_UP : KEY_DOWN);
         } else {
             int n = sscanf(line, "%15s %d %d %lld", word, &x, &y, &t);

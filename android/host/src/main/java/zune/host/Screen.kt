@@ -394,6 +394,9 @@ class Screen(context: Context, private val file: File, private val pipe: File) :
     /** A button by touch.c's name (back, home, play, volup, voldown). */
     fun key(name: String, down: Boolean) = send("key $name ${if (down) "down" else "up"}")
 
+    /** The next or previous song, in the playback queue itself (touch.c skip(), 1073). */
+    fun skip(name: String) = send("skip $name")
+
     /** The firmware's display off while the app is out of sight, on again when it's back
      *  (touch.c display(): the firmware then draws nothing on its own, as with the Zune's
      *  screen off, and the video's pictures aren't shown). */

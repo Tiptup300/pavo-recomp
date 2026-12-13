@@ -1,0 +1,13 @@
+# 1073 (apptest.py --live): Android's next and previous reach the playback queue as skips
+# (Playback.kt, touch.c skip(): zrun's log says "touch: skip" and dshow opens the next song),
+# with the app in front (the activity's keys) and behind (the media session's)
+15000 snap                       # the main menu
+3000 110 92              # music
+5000 190 150             # the first album
+5000 104 183             # its play arrow (the first row's, at 1.5x)
+4000 key KEYCODE_MEDIA_NEXT      # in front: a short press, a skip
+3000 key home            # the app goes to the background
+3000 key KEYCODE_MEDIA_NEXT      # behind: the media session's next
+3000 key KEYCODE_MEDIA_PREVIOUS  # and previous
+3000 front
+3000 snap

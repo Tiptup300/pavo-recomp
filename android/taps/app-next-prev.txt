@@ -1,0 +1,13 @@
+# 1073 (apptest.py --live): Android's next and previous (a Bluetooth headset's buttons, the
+# notification's) through the media session, in the background: each press moves one song
+# (zrun's log: dshow's opens)
+15000 snap                       # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album
+3000 36 160              # its play arrow: the first song
+2000 key home            # the app goes to the background
+2000 key KEYCODE_MEDIA_NEXT      # next: song 2
+3000 key KEYCODE_MEDIA_NEXT      # next: song 3
+3000 key KEYCODE_MEDIA_PREVIOUS  # previous
+3000 front
+3000 snap
