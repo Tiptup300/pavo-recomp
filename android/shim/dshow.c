@@ -192,10 +192,11 @@ static uint32_t make(int kind, int n, uint32_t graph) {
     return o;
 }
 
-/* IBasicAudio's level, the device's and the gain (wave.c): above 0 only through a song's
- * own decoding (sound.c), OpenSL's player stopping at full */
+/* IBasicAudio's level and the device's, and the gain (wave.c): above 0 only through a
+ * song's own decoding (sound.c, which adds the gain itself at each block, so a change of
+ * Android's volume reaches a song playing out of sight), OpenSL's player stopping at full */
 static void set_level(struct player *p, int force) {   /* p is locked */
-    int32_t mb = p->volume + z_wave_volume() + z_wave_gain();
+    int32_t mb = p->volume + z_wave_volume() + (p->snd ? 0 : z_wave_gain());
     if (mb < SL_MILLIBEL_MIN)
         mb = SL_MILLIBEL_MIN;
     if (p->snd && (force || mb != p->level)) {

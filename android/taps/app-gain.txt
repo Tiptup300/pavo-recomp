@@ -1,0 +1,12 @@
+# 1028 (apptest.py --live): Android's music volume in its top half sends the gain (Playback.kt
+# boost(): zrun's log says "touch: gain"): none at the middle and below, up to +15 dB at the
+# top. The emulator's music volume goes 0 to 15 (7 the middle) and starts at 5; the volume
+# keys raise it (`shell cmd media_session volume --set` is ignored there)
+45000 snap                       # the firmware running (the first run unpacks it)
+1000 key volup           # 6
+1000 key volup           # 7: the middle, still 0
+1000 key volup           # 8
+1000 key volup           # 9
+1000 key volup           # 10
+1000 key volup           # 11: 4 of the top half's 8 steps, 750 mB
+6000 snap

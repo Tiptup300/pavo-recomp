@@ -58,7 +58,24 @@ class Playback : Service() {
     private val poll = object : Runnable {
         override fun run() {
             read()
+            boost()
             handler.postDelayed(this, POLL_MS)
+        }
+    }
+    private var gain = -1             // the gain last sent (millibels), -1 none yet
+    private var polls = 0
+
+    /** The gain on top of full (1028, the owner's choice): the top half of Android's music
+     *  volume adds up to +15 dB, through the songs' limiter (android/shim/wave.c, sound.c);
+     *  the bottom half stays Android's own. Sent when it changes, and again every few seconds
+     *  for a zrun started since (a restart at a new scale). */
+    private fun boost() {
+        val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        val now = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val half = max / 2
+        val mb = if (max > half && now > half) MAX_BOOST_MB * (now - half) / (max - half) else 0
+        if (mb != gain || ++polls % RESEND_POLLS == 0) {
+            gain = if (send("gain $mb")) mb else -1
         }
     }
 
@@ -71,8 +88,8 @@ class Playback : Service() {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { if (state != "play") key("play") }
                 override fun onPause() { if (state == "play") key("play") }
-                override fun onSkipToNext() = send("skip next")
-                override fun onSkipToPrevious() = send("skip prev")
+                override fun onSkipToNext() { send("skip next") }
+                override fun onSkipToPrevious() { send("skip prev") }
             })
             isActive = true
         }
@@ -198,7 +215,7 @@ class Playback : Service() {
     /** Lines down zrun's input pipe (touch.c live()). Next and previous are skips in the
      *  playback queue itself (touch.c skip()): as keys they acted only with Now Playing in
      *  front, and only when the up came within half a second (1073: "takes two presses"). */
-    private fun send(lines: String) {
+    private fun send(lines: String): Boolean {
         try {
             val fd = Os.open(Firmware.input(this).path, OsConstants.O_RDWR or OsConstants.O_NONBLOCK, 0)
             try {
@@ -207,8 +224,10 @@ class Playback : Service() {
             } finally {
                 Os.close(fd)
             }
+            return true
         } catch (e: Exception) {
-            Log.w(MainActivity.TAG, "playback: $lines: $e")
+            if (!lines.startsWith("gain")) Log.w(MainActivity.TAG, "playback: $lines: $e")   // no zrun yet
+            return false
         }
     }
 
@@ -216,5 +235,7 @@ class Playback : Service() {
         private const val CHANNEL = "playing"
         private const val NOTIFICATION = 1
         private const val POLL_MS = 300L
+        private const val MAX_BOOST_MB = 1500   // +15 dB at the top of the slider
+        private const val RESEND_POLLS = 10     // 3 s
     }
 }

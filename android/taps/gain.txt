@@ -1,0 +1,9 @@
+# 1028: the gain from the app's slider ("gain MB", touch.c) reaches a song already playing
+# (sound.c reads it each block): with ZSOUNDDUMP, the dump's level goes up 15 dB and back
+15000 snap                       # the main menu
+3000 110 92              # music
+4000 190 150             # the Coastal Roads album (android/library/next-prev.tsv)
+3000 36 160              # its play arrow: the first song
+4000 gain 1500           # the top of the slider: +15 dB
+4000 gain 0              # the middle: none
+4000 snap

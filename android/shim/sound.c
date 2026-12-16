@@ -31,6 +31,8 @@
 #include "shim.h"
 #include "sound.h"
 
+int32_t z_wave_gain(void);                   /* wave.c: the gain on top, millibels */
+
 #define LOOK 256                             /* frames looked ahead (5.3 ms at 48 kHz) */
 #define CHANNELS 8
 #define CEILING 0.966f                       /* -0.3 dBFS */
@@ -203,7 +205,7 @@ static int limit(struct sound *s) {
             for (int i = 0; i < frames * ch; i++)
                 s->in[i] = ((const int16_t *)from)[i] / 32768.0f;
         pthread_mutex_lock(&s->lock);
-        float g0 = s->gain, g1 = powf(10, s->gain_mb / 2000.0f);
+        float g0 = s->gain, g1 = powf(10, (s->gain_mb + z_wave_gain()) / 2000.0f);   /* the gain now (1028) */
         s->gain = g1;
         pthread_mutex_unlock(&s->lock);
         lim_run(&s->lim, s->in, s->block, frames, ch, g0, g1);

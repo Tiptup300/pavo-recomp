@@ -39,6 +39,7 @@
  *                              number, held HOLD ms (repeating)
  *   WAIT hud N                 a request to the HUD (hud(): 0 the media controller)
  *   WAIT skip next|prev        a skip in the queue playing, as Android's (skip())
+ *   WAIT gain MB               the gain on top of full, in millibels (wave.c, 1028)
  *   WAIT screen off|on         the display off or on, as the app says it (display())
  *   WAIT down X Y | WAIT up X Y  the finger down, or up, alone: snaps in between see a press
  *   WAIT snap                  nothing but the frame
@@ -54,6 +55,8 @@
  *                              each down, so a flick's speed survives the pipe's bunching
  *   key VK down | key VK up           a button, by name as above or a number
  *   skip next | skip prev             the next or previous song (skip())
+ *   gain MB                           the gain on top of full (wave.c: the top half of
+ *                                     Android's music volume, Playback.kt)
  *   screen off | screen on            the app out of sight and back: the display (display()) */
 #include <fcntl.h>
 #include <stdio.h>
@@ -72,6 +75,8 @@
 #define CALIBRATED 0x1000u
 
 uint32_t shim_GetTickCount(void);
+int32_t z_wave_gain(void);                   /* wave.c */
+void z_wave_set_gain(int32_t mb);
 
 static void wait_ms(unsigned ms) {
     struct timespec t = {ms / 1000, (long)(ms % 1000) * 1000000L};
@@ -294,6 +299,11 @@ static void *run(void *arg) {
                 post(x, y, word[0] == 'd' ? DOWN : UP);
             continue;
         }
+        if (!strcmp(word, "gain")) {
+            z_wave_set_gain(atoi(line + at));
+            fprintf(stderr, "zrt: touch: gain %d mB\n", z_wave_gain());
+            continue;
+        }
         if (!strcmp(word, "skip")) {
             skip(!strncmp(line + at, "next", 4));
             continue;
@@ -343,7 +353,10 @@ static void *live(void *arg) {
             display(!strncmp(line + 7, "on", 2));
             continue;
         }
-        if (sscanf(line, "skip %15s", word) == 1) {
+        if (sscanf(line, "gain %d", &x) == 1) {
+            z_wave_set_gain(x);
+            fprintf(stderr, "zrt: touch: gain %d mB\n", z_wave_gain());
+        } else if (sscanf(line, "skip %15s", word) == 1) {
             skip(!strcmp(word, "next"));
         } else if (sscanf(line, "key %15s %15s", word, what) == 2) {
             key_to(live_packet, (unsigned)key_code(word), !strcmp(what, "up") ? KEY_UP : KEY_DOWN);
